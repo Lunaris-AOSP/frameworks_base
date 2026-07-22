@@ -91,6 +91,7 @@ public abstract class SQLiteClosable implements Closeable {
         if (refCountIsZero) {
             onAllReferencesReleased();
         }
+        java.lang.ref.Reference.reachabilityFence(this);
     }
 
     /**
