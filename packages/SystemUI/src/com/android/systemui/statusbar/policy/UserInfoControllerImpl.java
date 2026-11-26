@@ -145,9 +145,12 @@ public class UserInfoControllerImpl implements UserInfoController {
         final boolean lightIcon = mContext.getThemeResId() != R.style.Theme_SystemUI_LightWallpaper;
 
         final Resources res = mContext.getResources();
+        final int minHighResAvatarSize = Math.round(48f * res.getDisplayMetrics().density);
         final int avatarSize = Math.max(
-                res.getDimensionPixelSize(R.dimen.multi_user_avatar_expanded_size),
-                res.getDimensionPixelSize(R.dimen.multi_user_avatar_keyguard_size));
+                minHighResAvatarSize,
+                Math.max(
+                        res.getDimensionPixelSize(R.dimen.multi_user_avatar_expanded_size),
+                        res.getDimensionPixelSize(R.dimen.multi_user_avatar_keyguard_size)));
 
         final Context context = currentUserContext;
         mUserInfoTask = new AsyncTask<Void, Void, UserInfoQueryResult>() {

@@ -34,6 +34,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,21 +42,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,8 +89,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -104,7 +115,9 @@ import com.android.systemui.kairos.buildSpec
 import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.privacy.OngoingPrivacyChip
 import com.android.systemui.privacy.PrivacyItem
+import com.android.systemui.privacy.PrivacyType
 import com.android.systemui.qs.panels.shared.model.AxQsLayoutPadding
+import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.res.R
 import com.android.systemui.shade.ui.composable.LocalStatusIconContext
 import com.android.systemui.shade.ui.composable.ShadeHeader
@@ -271,6 +284,214 @@ internal fun axCompactQsHorizontalInsets(): WindowInsets =
     WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal)
 
 @Composable
+internal fun AxSeparatePanelHeader(
+    viewModel: ShadeHeaderViewModel,
+    quickSettings: Boolean,
+    isTransitioning: Boolean,
+    carrierText: String,
+    sidePadding: Dp,
+    toolbarViewModel: ToolbarViewModel,
+    swipeProgress: () -> Float,
+    openSettings: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tint = ShadeHeader.Colors.textColor
+    val buttonColor = if (tint.luminance() > 0.5f) Color.Black.copy(alpha = 0.38f)
+        else Color.White.copy(alpha = 0.55f)
+    Column(
+        modifier
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = sidePadding, vertical = 6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).graphicsLayer {
+                val progress = swipeProgress()
+                alpha = if (progress < 0f) 1f else kotlin.math.abs(2f * progress - 1f)
+            },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (quickSettings) {
+                val sideClearance =
+                    if (toolbarViewModel.userSwitcherViewModel != null) 96.dp else 50.dp
+                Box(Modifier.fillMaxWidth()) {
+                    Box(Modifier.align(Alignment.CenterStart)) {
+                        AxEditButton(
+                            toolbarViewModel,
+                            containerColor = buttonColor,
+                            buttonSize = 40.dp,
+                        )
+                    }
+                    if (viewModel.isPrivacyChipVisible) {
+                        AxSeparatePrivacyPill(
+                            privacyItems = viewModel.privacyItems,
+                            background = buttonColor,
+                            textColor = tint,
+                            onClick = { viewModel.onPrivacyChipClicked(null) },
+                            modifier =
+                                Modifier.align(Alignment.Center)
+                                    .padding(horizontal = sideClearance),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        FooterIconButton(
+                            model = toolbarViewModel.userSwitcherViewModel,
+                            containerColor = Color.Transparent,
+                            iconColor = Color.Unspecified,
+                            iconModifier = Modifier.fillMaxSize().clip(CircleShape),
+                            buttonSize = 40.dp,
+                            modifier = Modifier.miuiQsHeaderMotion(),
+                        )
+                        FooterIconButton(
+                            model = toolbarViewModel.settingsButtonViewModel,
+                            containerColor = buttonColor,
+                            buttonSize = 40.dp,
+                            modifier = Modifier.miuiQsHeaderMotion(),
+                        )
+                    }
+                }
+            } else {
+                Column(Modifier.weight(1f)) {
+                    AxQuickSettingsDate(viewModel, textSize = 14f)
+                    AxHeaderClock(viewModel::onClockClicked, tint, Modifier.miuiQsHeaderMotion(), textSize = 40f, bold = true)
+                }
+                NotificationSettingsButton(tint, buttonColor) {
+                    openSettings(Settings.ACTION_NOTIFICATION_SETTINGS)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                carrierText,
+                modifier = Modifier.weight(1f).miuiQsHeaderMotion().clickable(onClick = viewModel::onShadeCarrierGroupClicked),
+                color = tint,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.size(4.dp))
+            AxStatusIcons(viewModel, isTransitioning, tint.toArgb(), Color.Transparent.toArgb(),
+                showMobileIcons = true)
+            Spacer(Modifier.size(4.dp))
+            AxBatteryInfo(viewModel, showIcon = true, useExpandedFormat = false, textColor = tint,
+                iconTint = tint, iconBackgroundColor = Color.Transparent, onClick = viewModel::onBatteryClicked)
+            if (!quickSettings && viewModel.isPrivacyChipVisible) {
+                AxPrivacyChip(viewModel.privacyItems, viewModel::onPrivacyChipClicked)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AxSeparatePrivacyPill(
+    privacyItems: List<PrivacyItem>,
+    background: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (privacyItems.isEmpty()) return
+    val context = LocalContext.current
+    val types = remember(privacyItems) { privacyItems.map { it.privacyType }.distinct().sorted() }
+    val primaryItem =
+        remember(privacyItems) {
+            privacyItems.firstOrNull { it.privacyType != PrivacyType.TYPE_LOCATION }
+                ?: privacyItems.first()
+        }
+    val extraApps =
+        remember(privacyItems) {
+            (privacyItems.map { it.application }.distinct().size - 1).coerceAtLeast(0)
+        }
+    val appLabel =
+        remember(primaryItem.application, extraApps) {
+            val pkg = primaryItem.application.packageName
+            val userId = UserHandle.getUserId(primaryItem.application.uid)
+            val label =
+                try {
+                    val pm = context.packageManager
+                    pm.getApplicationLabel(pm.getApplicationInfoAsUser(pkg, 0, userId)).toString()
+                } catch (_: Exception) {
+                    pkg
+                }
+            if (extraApps > 0) "$label +$extraApps" else label
+        }
+    val locationOnly = types.size == 1 && types[0] == PrivacyType.TYPE_LOCATION
+    val badgeColor = if (locationOnly) Color(0xFF2B7FFF) else Color(0xFF34C759)
+    Row(
+        modifier =
+            modifier
+                .miuiQsHeaderMotion()
+                .height(32.dp)
+                .clip(CircleShape)
+                .background(background)
+                .clickable(onClick = onClick)
+                .padding(start = 6.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier.height(20.dp)
+                    .background(badgeColor, CircleShape)
+                    .padding(horizontal = if (types.size == 1) 3.5.dp else 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            types.forEach { type ->
+                Icon(
+                    painter =
+                        painterResource(
+                            when (type) {
+                                PrivacyType.TYPE_CAMERA -> R.drawable.ic_privacy_camera
+                                PrivacyType.TYPE_MICROPHONE -> R.drawable.ic_privacy_mic
+                                PrivacyType.TYPE_LOCATION -> R.drawable.ic_privacy_location
+                                else -> type.iconId
+                            }
+                        ),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+        Text(
+            text = appLabel,
+            color = textColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun NotificationSettingsButton(tint: Color, background: Color, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.miuiQsHeaderMotion()) {
+        Box(Modifier.size(40.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(20.dp)) {
+                Icon(
+                    painterResource(R.drawable.ic_notification_bell),
+                    stringResource(R.string.notification_settings_button_description),
+                    Modifier.size(18.dp).align(Alignment.BottomStart),
+                    tint = tint,
+                )
+                Icon(
+                    painterResource(R.drawable.ic_settings), null,
+                    Modifier.size(10.dp).align(Alignment.TopEnd), tint = tint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun AxQuickSettingsHeader(
     viewModel: ShadeHeaderViewModel,
     isTransitioning: Boolean,
@@ -410,6 +631,11 @@ private fun AxPrivacyChip(
     AndroidView(
         factory = { context ->
             OngoingPrivacyChip(context, null).also { chip ->
+                chip.layoutParams =
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
                 chip.useGroupedStyle = true
                 chip.privacyList = privacyList
                 chip.setOnClickListener { onClick(chip) }
@@ -657,6 +883,7 @@ private fun AxHeaderClock(
     textColor: Color,
     modifier: Modifier = Modifier,
     textSize: Float = AX_CLOCK_TEXT_SIZE,
+    bold: Boolean = false,
 ) {
     val configuration = LocalConfiguration.current
     key(configuration.densityDpi, configuration.fontScale) {
@@ -672,7 +899,7 @@ private fun AxHeaderClock(
                     )
                     .apply {
                         isSingleLine = true
-                        setIncludeFontPadding(true)
+                        setIncludeFontPadding(!bold)
                         setUseBoundsForWidth(true)
                         setShiftDrawingOffsetForStartOverhang(true)
                         textDirection = View.TEXT_DIRECTION_LOCALE
@@ -688,7 +915,8 @@ private fun AxHeaderClock(
                         R.dimen.status_bar_clock_end_padding
                     )
                 view.setTextColor(textColor.toArgb())
-                view.setTypeface(view.typeface, Typeface.NORMAL)
+                view.includeFontPadding = !bold
+                view.setTypeface(view.typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
                 view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
                 view.setPaddingRelative(0, 0, clockEndPadding, 0)
             },
