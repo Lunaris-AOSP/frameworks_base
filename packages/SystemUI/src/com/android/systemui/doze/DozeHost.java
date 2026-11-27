@@ -42,6 +42,11 @@ public interface DozeHost {
     boolean isPulsingBlocked();
     boolean isProvisioned();
 
+    /** Returns whether a biometric unlock is waking the device. */
+    default boolean isBiometricWakeAndUnlock() {
+        return false;
+    }
+
     /**
      * Whether there's a pulse that's been requested but hasn't started transitioning to pulsing
      * states yet.
