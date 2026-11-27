@@ -557,6 +557,13 @@ constructor(
                 ?.callStartTimeMs
         return PopupChipModel.Shown(
             chipId = PopupChipId.SystemEvent(event.id),
+            requiresFullIsland =
+                when (event) {
+                    is IslandEvent.Call -> event.callType == "Phone:incoming"
+                    is IslandEvent.Alarm -> event.isRinging
+                    is IslandEvent.Notification -> true
+                    else -> false
+                },
             sourceNotificationKey =
                 when (event) {
                     is IslandEvent.Call -> event.sbn.key

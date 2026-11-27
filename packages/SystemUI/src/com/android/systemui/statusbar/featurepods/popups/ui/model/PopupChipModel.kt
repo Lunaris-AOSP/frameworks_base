@@ -178,6 +178,7 @@ sealed class PopupChipModel {
         val notificationCount: Int? = null,
         val onNotificationPopupReplyChanged: (Boolean) -> Unit = {},
         val onNotificationPopupTouchChanged: (Boolean) -> Unit = {},
+        val requiresFullIsland: Boolean = false,
     ) : PopupChipModel() {
         override val logName = "Shown(id=$chipId, toggled=$isPopupShown)"
     }

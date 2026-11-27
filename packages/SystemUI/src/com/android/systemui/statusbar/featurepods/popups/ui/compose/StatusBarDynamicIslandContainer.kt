@@ -32,6 +32,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -60,17 +62,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.internal.util.lunaris.LunarisBarSettings
@@ -103,6 +112,7 @@ fun StatusBarDynamicIslandContainer(
     onIslandMotionChanged: (Boolean, Float) -> Unit = { _, _ -> },
     mediaTransitionChip: PopupChipModel.Shown? = null,
     collapseForShade: Boolean = false,
+    onIslandSwipeBoundsChanged: ((Rect?) -> Unit)? = null,
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
@@ -116,6 +126,7 @@ fun StatusBarDynamicIslandContainer(
                 onIslandMotionChanged,
                 mediaTransitionChip,
                 collapseForShade,
+                onIslandSwipeBoundsChanged,
             )
         }
     }
@@ -131,6 +142,7 @@ private fun LunarisBarContainer(
     onIslandMotionChanged: (Boolean, Float) -> Unit,
     mediaTransitionChip: PopupChipModel.Shown?,
     collapseForShade: Boolean,
+    onIslandSwipeBoundsChanged: ((Rect?) -> Unit)?,
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
@@ -156,11 +168,13 @@ private fun LunarisBarContainer(
         )
     val currentOnIslandBoundsChanged by rememberUpdatedState(onIslandBoundsChanged)
     val currentOnIslandActiveChanged by rememberUpdatedState(onIslandActiveChanged)
+    val currentOnIslandSwipeBoundsChanged by rememberUpdatedState(onIslandSwipeBoundsChanged)
     val currentMediaVisibilityChanged by rememberUpdatedState(onMediaControlPopupVisibilityChanged)
     DisposableEffect(Unit) {
         onDispose {
             currentOnIslandBoundsChanged(android.graphics.Rect())
             currentOnIslandActiveChanged(false)
+            currentOnIslandSwipeBoundsChanged?.invoke(null)
             currentMediaVisibilityChanged(false)
         }
     }
@@ -324,6 +338,35 @@ private fun LunarisBarContainer(
         mainChipBounds
             ?.takeUnless { it.isEmpty }
             ?.takeIf { chips.any { it.chipId == measuredMainChipId } }
+    val chipIds = chips.map { it.chipId }
+    val requiresFullIsland = chips.any { it.requiresFullIsland }
+    var minimized by remember(camera, chipIds, selectedChip?.chipId, requiresFullIsland) {
+        mutableStateOf(false)
+    }
+    var minimizedBounds by remember(camera, minimized) { mutableStateOf<Rect?>(null) }
+    val canMinimize =
+        onIslandSwipeBoundsChanged != null && camera != null && !requiresFullIsland &&
+            !collapseForShade
+
+    fun minimizeOnSwipeUp(): Boolean {
+        if (shownChip != null) {
+            shownChip.hidePopup()
+            return true
+        }
+        if (!canMinimize) return false
+        // Preserve an explicitly configured swipe action.
+        if (settings.text("gesture_swipe_up", "minimize") != "minimize") return false
+        minimized = true
+        return true
+    }
+
+    val onSwipeUp by rememberUpdatedState(::minimizeOnSwipeUp)
+
+    SideEffect {
+        currentOnIslandSwipeBoundsChanged?.invoke(
+            visiblePillBounds?.takeIf { canMinimize && !minimized },
+        )
+    }
     val isPopupAnchorRedacted =
         chips.any {
             it.chipId == popupAnchorChip?.chipId && it.popupContent == PopupContentModel.None
@@ -509,8 +552,12 @@ private fun LunarisBarContainer(
                         (bounds.bottom - dy).toInt(),
                     )
                 }
-                if (includeMain) include(mainChipBounds)
-                if (includeCompanion) include(companionChipBounds)
+                if (minimized) {
+                    include(minimizedBounds)
+                } else {
+                    if (includeMain) include(mainChipBounds)
+                    if (includeCompanion) include(companionChipBounds)
+                }
             }
         }
         if (!hasPublishedCoverage || lastPublishedCoverage != coverageRect) {
@@ -590,6 +637,21 @@ private fun LunarisBarContainer(
             }
 
         if (selectedChip == null) return@Box
+        if (minimized && camera != null && !collapseForShade) {
+            MinimizedIsland(
+                camera = camera,
+                description = selectedChip.contentDescription.orEmpty(),
+                onBoundsChanged = { bounds ->
+                    minimizedBounds = bounds
+                    publishIslandBounds()
+                },
+                onRestore = {
+                    minimized = false
+                    mainChipBounds = null
+                },
+            )
+            return@Box
+        }
 
         LunarisBarPositionedContent(
             cutoutSpec,
@@ -610,6 +672,9 @@ private fun LunarisBarContainer(
                     diameter = companionDiameter,
                     collapseForShade = collapseForShade,
                     onGesture = { x, y ->
+                        if (y <= -threshold && abs(y) > abs(x) && minimizeOnSwipeUp()) {
+                            return@LunarisBarOriginalChips
+                        }
                         val gesture =
                             when {
                                 abs(y) >= threshold && abs(y) > abs(x) ->
@@ -831,21 +896,25 @@ private fun LunarisBarContainer(
                                                     abs(verticalDragAccumulator) >= thresholdPx &&
                                                         abs(verticalDragAccumulator) >
                                                             abs(dragAccumulator) -> {
-                                                        lunarisBarAction(
-                                                            settings.text(
-                                                                if (verticalDragAccumulator < 0)
-                                                                    "gesture_swipe_up"
-                                                                else "gesture_swipe_down",
-                                                                if (verticalDragAccumulator < 0)
-                                                                    "expand"
-                                                                else "notifications",
-                                                            ),
-                                                            context,
-                                                            currentChip,
-                                                            currentChip.showPopup,
-                                                            ::selectRelative,
-                                                            ::selectCard,
-                                                        )
+                                                        if (verticalDragAccumulator >= 0 ||
+                                                            !onSwipeUp()
+                                                        ) {
+                                                            lunarisBarAction(
+                                                                settings.text(
+                                                                    if (verticalDragAccumulator < 0)
+                                                                        "gesture_swipe_up"
+                                                                    else "gesture_swipe_down",
+                                                                    if (verticalDragAccumulator < 0)
+                                                                        "expand"
+                                                                    else "notifications",
+                                                                ),
+                                                                context,
+                                                                currentChip,
+                                                                currentChip.showPopup,
+                                                                ::selectRelative,
+                                                                ::selectCard,
+                                                            )
+                                                        }
                                                         true
                                                     }
                                                     dragAccumulator <= -thresholdPx -> {
@@ -965,6 +1034,69 @@ private fun LunarisBarContainer(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MinimizedIsland(
+    camera: Rect,
+    description: String,
+    onBoundsChanged: (Rect) -> Unit,
+    onRestore: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val width = with(density) { camera.width.toDp() + 12.dp }
+    val height = with(density) { camera.height.toDp() + 12.dp }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Layout(
+        modifier = Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
+            val position = coordinates.positionOnScreen()
+            if (position.x.isFinite() && position.y.isFinite()) origin = position
+        },
+        content = {
+            Canvas(
+                Modifier.size(width, height)
+                    .onGloballyPositioned { coordinates ->
+                        val position = coordinates.positionOnScreen()
+                        if (position.x.isFinite() && position.y.isFinite()) {
+                            onBoundsChanged(
+                                Rect(
+                                    position,
+                                    Size(
+                                        coordinates.size.width.toFloat(),
+                                        coordinates.size.height.toFloat(),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                    .semantics { contentDescription = description }
+                    .clickable(onClick = onRestore)
+            ) {
+                val inset = 2.dp.toPx()
+                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                for (index in 0..1) {
+                    drawArc(
+                        color = Color.Black,
+                        startAngle = -48f + index * 180f,
+                        sweepAngle = 96f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = stroke,
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val arcs = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, arcs.height) {
+            arcs.place(
+                (camera.center.x - origin.x - arcs.width / 2f).roundToInt(),
+                (camera.center.y - origin.y - arcs.height / 2f).roundToInt(),
+            )
         }
     }
 }
