@@ -193,6 +193,7 @@ constructor(
 
         return PopupChipModel.Shown(
             chipId = PopupChipId.Alarm,
+            requiresFullIsland = activeNotification?.hasSnoozeAction() == true,
             sourcePackageName = activeNotification?.sbn?.packageName ?: alarm?.showIntent?.creatorPackage,
             sourceUserId = activeNotification?.sbn?.userId ?: alarm?.showIntent?.creatorUserHandle?.identifier,
             icons =

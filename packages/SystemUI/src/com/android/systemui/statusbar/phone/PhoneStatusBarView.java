@@ -22,6 +22,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Region;
 import android.inputmethodservice.InputMethodService;
 import android.os.RemoteException;
@@ -95,6 +96,10 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
     private float mFontScale;
     private StatusBarLongPressGestureDetector mStatusBarLongPressGestureDetector;
     private final Region mTouchableRegion = Region.obtain();
+    @Nullable private RectF mIslandSwipeBounds;
+    private float mIslandDownX;
+    private float mIslandDownY;
+    private boolean mIslandGesture;
 
     private int mStatusBarPaddingStart = 0;
     private int mStatusBarPaddingTop = 0;
@@ -403,7 +408,21 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
-        return mTouchEventHandler.onInterceptTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mIslandDownX = event.getRawX();
+            mIslandDownY = event.getRawY();
+            mIslandGesture = mIslandSwipeBounds != null
+                    && mIslandSwipeBounds.contains(mIslandDownX, mIslandDownY);
+        } else if (mIslandGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            float dx = event.getRawX() - mIslandDownX;
+            float dy = event.getRawY() - mIslandDownY;
+            if (dy < -Math.abs(dx)) return false;
+        }
+        return mTouchEventHandler != null && mTouchEventHandler.onInterceptTouchEvent(event);
+    }
+
+    public void setIslandSwipeBounds(@Nullable RectF bounds) {
+        mIslandSwipeBounds = bounds;
     }
 
     @Override
