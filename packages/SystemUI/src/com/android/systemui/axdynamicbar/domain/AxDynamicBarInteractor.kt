@@ -5,6 +5,8 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.UserHandle
 import com.android.systemui.axdynamicbar.data.IslandEventRepository
+import com.android.systemui.islandevents.data.ForegroundApp
+import com.android.systemui.islandevents.data.observeForegroundApp
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.model.IslandState
 import com.android.systemui.axdynamicbar.model.IslandUiState
@@ -30,10 +32,14 @@ import com.android.systemui.util.settings.GlobalSettings
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +73,18 @@ constructor(
     override val chargerReadings = repository.system.chargerReadings
 
     private val _lockscreenPrivacyTick = MutableStateFlow(0)
+    private val foregroundApp = MutableStateFlow<ForegroundApp?>(null)
+
+    private fun IslandEvent.isOwnedBy(app: ForegroundApp?): Boolean =
+        app != null && owner?.matches(app.packageName, app.userId) == true
+
+    private fun IslandEvent.staysVisibleInOwnerApp(): Boolean =
+        when (this) {
+            is IslandEvent.Call -> callType == "Phone:incoming"
+            is IslandEvent.Alarm -> isRinging
+            is IslandEvent.Notification -> isActiveCall()
+            else -> false
+        }
 
     private val autoDismissJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var notifAlertJob: Job? = null
@@ -117,11 +135,24 @@ constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun init() {
         if (isInitialized) return
         isInitialized = true
 
         settings.init()
+
+        applicationScope.launch {
+            settings.isEnabled.flatMapLatest { enabled ->
+                if (enabled) observeForegroundApp().onStart { emit(null) } else flowOf(null)
+            }.collect { app ->
+                foregroundApp.value = app
+                val alert = _uiState.value.notificationAlert
+                if (alert != null && !alert.staysVisibleInOwnerApp() && alert.isOwnedBy(app)) {
+                    dismissNotificationAlert()
+                }
+            }
+        }
 
         repository.system.onChargingStarted = { scheduleAutoDismiss(it) }
         repository.system.onRingerChanged = { scheduleAutoDismiss(it) }
@@ -296,8 +327,8 @@ constructor(
                 combine(settings.isKeyguardMusicPillEnabled, _lockscreenPrivacyTick) { pill, tick ->
                     pill to tick
                 },
-                _isOnKeyguard,
-            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), kg ->
+                combine(_isOnKeyguard, foregroundApp) { kg, app -> kg to app },
+            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app) ->
                 raw.filter { e ->
                     if (kg && e is IslandEvent.Media) {
                         // The lock screen music pill has its own switch and event source.
@@ -305,12 +336,15 @@ constructor(
                     } else {
                         (if (kg) kgEnabled else enabled) && settings.isEventEnabled(e, kg)
                     }
-                } to kg
-            }.collect { (rawEvents, onKeyguard) ->
+                }.let { Triple(it, kg, app) }
+            }.collect { (rawEvents, onKeyguard, app) ->
                 dismissedEventIds.removeAll { id -> rawEvents.none { it.id == id } }
                 val events = rawEvents.mapNotNull { e ->
                     if (e.id in dismissedEventIds) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.Notification) return@mapNotNull null
+                    if (!onKeyguard && !e.staysVisibleInOwnerApp() && e.isOwnedBy(app)) {
+                        return@mapNotNull null
+                    }
                     if (onKeyguard && e is IslandEvent.Charging) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.AppSwitch) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.KeyguardIndication) return@mapNotNull null
@@ -532,6 +566,9 @@ constructor(
         if (!settings.isNotificationEventsActive()) return
         if (panelBlocking || statusBlocking || _isOnKeyguard.value) return
         if (shouldSuppressForDndOrRinger(notification)) return
+        if (!notification.staysVisibleInOwnerApp() && notification.isOwnedBy(foregroundApp.value)) {
+            return
+        }
         val current = _uiState.value
         val existingAlert = current.notificationAlert
         if (existingAlert != null &&

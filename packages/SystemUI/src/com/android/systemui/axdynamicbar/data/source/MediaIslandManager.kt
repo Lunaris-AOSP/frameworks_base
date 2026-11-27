@@ -13,8 +13,10 @@ import android.media.session.MediaSessionManager as SystemMediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.SystemClock
+import android.os.UserHandle
 import android.util.Log
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -310,6 +312,9 @@ constructor(
                             appIcon = appIcon,
                             packageName = pkg ?: "",
                             mediaColor = sessionMediaColor,
+                            owner = controller?.let {
+                                IslandEventOwner(it.packageName, UserHandle.getUserId(it.sessionToken.uid))
+                            },
                         )
                 } else {
                     _mediaEvent.update { event ->

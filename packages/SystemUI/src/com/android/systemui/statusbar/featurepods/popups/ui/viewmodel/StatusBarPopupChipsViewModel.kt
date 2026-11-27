@@ -43,8 +43,8 @@ import com.android.systemui.statusbar.featurepods.livescore.ui.viewmodel.LiveSco
 import com.android.systemui.statusbar.featurepods.media.ui.viewmodel.MediaControlChipViewModel
 import com.android.systemui.statusbar.featurepods.popups.StatusBarPopupChips
 import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandState
-import com.android.systemui.statusbar.featurepods.popups.data.repository.LunarisBarForegroundApp
-import com.android.systemui.statusbar.featurepods.popups.data.repository.observeLunarisBarForegroundApp
+import com.android.systemui.islandevents.data.ForegroundApp
+import com.android.systemui.islandevents.data.observeForegroundApp
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.CALLS
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.HIDE_NOTIFICATION_CONTENT_ON_LOCKSCREEN
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.LOCKSCREEN
@@ -106,7 +106,7 @@ constructor(
     private val avControlsChip by lazy { avControlsChipFactory.create() }
     private val shareScreenPrivacyIndicator by lazy { shareScreenPrivacyIndicatorFactory.create() }
     private var isDynamicIslandEnabled by mutableStateOf(readDynamicIslandEnabled(context))
-    private var foregroundApp by mutableStateOf<LunarisBarForegroundApp?>(null)
+    private var foregroundApp by mutableStateOf<ForegroundApp?>(null)
     private var mediaHiddenAfterPause by mutableStateOf(false)
     private var lunarisBarState by mutableStateOf(readLunarisBarState(context))
     private var isCallsEnabled by
@@ -325,7 +325,9 @@ constructor(
             )
 
     private fun hiddenByForeground(chip: PopupChipModel.Shown): Boolean {
-        if (isOnLockscreen) return false
+        if (isOnLockscreen ||
+            (chip.requiresFullIsland && !chip.popupContent.isNotificationPopup)
+        ) return false
         if (chip.chipId == currentShownPopupChipId && chip.popupContent.isNotificationPopup) {
             return false
         }
@@ -434,7 +436,7 @@ constructor(
 
     override suspend fun onActivated(): Nothing {
         coroutineScope {
-            launch { observeLunarisBarForegroundApp().collect { foregroundApp = it } }
+            launch { observeForegroundApp().collect { foregroundApp = it } }
             launch {
                 snapshotFlow { visiblePopupChips.map { it.chipId } }
                     .collect { ids ->
