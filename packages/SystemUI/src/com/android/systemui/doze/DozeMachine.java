@@ -84,7 +84,7 @@ public class DozeMachine {
         /** Device is awake and showing authentication UI (any relevant biometric UI and auth
          * messages. */
         DOZE_PULSING_AUTH_UI,
-        /** Pulse is done showing. Followed by transition to DOZE or DOZE_AOD. */
+        /** Pulse is done showing. Followed by a return to ambient display or the end of doze. */
         DOZE_PULSE_DONE,
         /** Doze is done. DozeService is finished. */
         FINISH,
@@ -471,6 +471,10 @@ public class DozeMachine {
                 } else if (state != State.INITIALIZED && (wakefulness == WAKEFULNESS_AWAKE
                         || wakefulness == WAKEFULNESS_WAKING)) {
                     nextState = State.FINISH;
+                } else if (state == State.DOZE_PULSE_DONE && mDozeHost.isBiometricWakeAndUnlock()) {
+                    // Biometric unlock can end the pulse before wakeUp() updates wakefulness.
+                    // Keep the current display state until the dream stops on wake.
+                    return;
                 } else if (mDockManager.isDocked()) {
                     nextState = mDockManager.isHidden() ? State.DOZE : State.DOZE_AOD_DOCKED;
                 } else if (mAmbientDisplayConfig.screenOffAodEnabled(mUserTracker.getUserId())) {
