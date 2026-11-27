@@ -75,77 +75,83 @@ internal fun LunarisAlbumCoverMediaPlayer(
     val title =
         session?.title?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.lunaris_qs_media_not_playing)
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(
-                    start = 16.dp,
-                    top = 16.dp,
-                    end = 16.dp,
-                    bottom = if (hasMultipleSessions) 14.dp else 6.dp,
-                )
-    ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val artworkSize = minOf(48.dp, maxHeight, maxWidth * 0.42f)
-            AlbumCoverArtwork(
-                artwork = session?.background,
-                motionArt = motionArt,
-                motionArtPlaying = motionArtPlaying,
-                modifier = Modifier.align(Alignment.TopStart).size(artworkSize),
-            )
-            AlbumCoverMediaOutput(
-                session = session,
-                viewModel = viewModel,
-                interactive = interactive,
-                modifier = Modifier.align(Alignment.TopEnd).size(minOf(48.dp, maxHeight)),
-                foreground = foreground,
-            )
-        }
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                text = title,
-                color = foreground,
-                style =
-                    MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            session
-                ?.subtitle
-                ?.takeIf { it.isNotBlank() }
-                ?.let { subtitle ->
-                    Text(
-                        text = subtitle,
-                        color =
-                            if (lockscreen) foreground.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style =
-                            MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                            ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val horizontalPadding = (maxWidth * 0.085f).coerceIn(10.dp, 16.dp)
+        Column(
+            modifier =
+                Modifier.fillMaxSize()
+                    .padding(
+                        start = horizontalPadding,
+                        top = 16.dp,
+                        end = horizontalPadding,
+                        bottom = if (hasMultipleSessions) 14.dp else 6.dp,
                     )
-                }
-        }
-        if (lockscreen && glassColors != null) {
-            MediaSeekBar(
+        ) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val artworkSize = minOf(48.dp, maxHeight, maxWidth * 0.42f)
+                AlbumCoverArtwork(
+                    artwork = session?.background,
+                    motionArt = motionArt,
+                    motionArtPlaying = motionArtPlaying,
+                    modifier = Modifier.align(Alignment.TopStart).size(artworkSize),
+                )
+                AlbumCoverMediaOutput(
+                    session = session,
+                    viewModel = viewModel,
+                    interactive = interactive,
+                    modifier = Modifier.align(Alignment.TopEnd).size(minOf(48.dp, maxHeight)),
+                    foreground = foreground,
+                )
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    color = foreground,
+                    style =
+                        MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                        ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                session
+                    ?.subtitle
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { subtitle ->
+                        Text(
+                            text = subtitle,
+                            color =
+                                if (lockscreen) foreground.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style =
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+            }
+            if (lockscreen && glassColors != null) {
+                MediaSeekBar(
+                    session = session,
+                    viewModel = viewModel,
+                    colors = glassColors,
+                    dense = true,
+                    interactive = interactive,
+                    showTimestamps = true,
+                )
+            }
+            CompactMediaActions(
                 session = session,
                 viewModel = viewModel,
-                colors = glassColors,
-                dense = true,
+                foreground = foreground,
                 interactive = interactive,
-                showTimestamps = true,
+                animatePlayPause = lockscreen,
             )
         }
-        CompactMediaActions(
-            session = session,
-            viewModel = viewModel,
-            foreground = foreground,
-            interactive = interactive,
-            animatePlayPause = lockscreen,
-        )
     }
 }
 

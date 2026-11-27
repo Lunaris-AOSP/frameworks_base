@@ -434,13 +434,14 @@ fun <T> AxQsTileGrid(
             } else {
                 itemHeight * rows + spacing * (rows - 1)
             }
+        val hasMotionOverflow = swipeOverflow > 0.dp || entranceOverflow > 0.dp
         val pagerPadding = spacing + maxOf(swipeOverflow, entranceOverflow)
         HorizontalPager(
             state = pagerState,
             modifier =
                 Modifier.fillMaxWidth()
                     .height(pageHeight)
-                    .qsTouchBounds()
+                    .then(if (hasMotionOverflow) Modifier.qsTouchBounds() else Modifier)
                     .padding(
                         start = { -pagerPadding.roundToPx() },
                         end = { -pagerPadding.roundToPx() },
