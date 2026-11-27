@@ -29,6 +29,8 @@ internal class LunarisQsElementMotion(
     val controlRows: Int,
     val tileRows: Int,
     val miuiAnimation: MiuiQsPanelMotion? = null,
+    val onePlusAnimation: OnePlusQsPanelMotion? = null,
+    val onePlusOverScroll: OnePlusQsOverScrollState? = null,
 ) {
     fun panelRowTranslation(row: Int): Float {
         val swipe = swipeProgress()
@@ -68,11 +70,27 @@ internal fun qsMiuiEntranceOverflow(): Dp {
     } else 0.dp
 }
 
+@Composable
+internal fun qsOverScrollOverflow(): Dp {
+    val motion = LocalLunarisQsElementMotion.current
+    val active by remember(motion) {
+        derivedStateOf {
+            motion?.onePlusOverScroll?.isOverscrolling == true ||
+                motion?.onePlusAnimation?.isSettling == true
+        }
+    }
+    return if (active) 128.dp else 0.dp
+}
+
 internal fun Modifier.lunarisQsElementMotion(
     motion: LunarisQsElementMotion?,
     row: Int,
 ): Modifier {
     if (motion == null) return this
+    val onePlus = motion.onePlusAnimation
+    if (onePlus != null) {
+        return onePlusQsElementEntrance(motion, onePlus, row)
+    }
     val depth = ((row + 1f) / (motion.controlRows + motion.tileRows + 1f)).coerceIn(0f, 1f)
     return graphicsLayer {
         val expansion = motion.expansion()

@@ -480,9 +480,51 @@ internal fun ContentScope.AxQsMixedGrid(
                 resetSequence = animationResetSequence,
             )
         } else null
+    val onePlusMotion =
+        if (
+            miuiMotion == null &&
+                layoutOverride == null &&
+                viewModel.statusBarState == StatusBarState.SHADE &&
+                !viewModel.isEditing &&
+                !viewModel.isTransitioningToFullShade
+        ) {
+            rememberOnePlusQsPanelMotion(
+                expansion = {
+                    when {
+                        axQsViewModel.panelMode == AxQsPanelMode.SEPARATE &&
+                            !viewModel.isInSplitShade -> viewModel.panelExpansionFraction
+                        qqs || sharedLayout || splitShade ->
+                            viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                        else ->
+                            minOf(viewModel.panelExpansionFraction, viewModel.expansionState.progress)
+                    }
+                },
+                isTracking = { axQsViewModel.isShadeTracking },
+                visible = { contentVisible },
+            )
+        } else null
+    val onePlusOverScroll =
+        rememberOnePlusQsOverScrollState(
+            shadeOverScrollPx = {
+                if (!viewModel.isEditing) {
+                    viewModel.overScrollAmount.toFloat()
+                } else 0f
+            },
+            isShadeActive = {
+                contentVisible &&
+                    !viewModel.isEditing &&
+                    panelSwipeProgress() < 0f
+            },
+            isScrollActive = {
+                contentVisible &&
+                    viewModel.isQsFullyExpanded &&
+                    !viewModel.isEditing &&
+                    panelSwipeProgress() < 0f
+            },
+        )
     val elementMotion = remember(
         viewModel, axQsViewModel, panelView, controlRowCount, rows.tiles,
-        panelSwipeProgress, panelSwipeFromQs, miuiMotion,
+        panelSwipeProgress, panelSwipeFromQs, miuiMotion, onePlusMotion, onePlusOverScroll,
     ) {
         LunarisQsElementMotion(
             expansion = {
@@ -498,6 +540,8 @@ internal fun ContentScope.AxQsMixedGrid(
             controlRows = controlRowCount,
             tileRows = rows.tiles,
             miuiAnimation = miuiMotion,
+            onePlusAnimation = onePlusMotion,
+            onePlusOverScroll = onePlusOverScroll,
         )
     }
     CompositionLocalProvider(LocalLunarisQsElementMotion provides elementMotion) {
@@ -620,6 +664,7 @@ internal fun ContentScope.AxQsMixedGrid(
                                                 axQsViewModel.notificationMediaStyle
                                             )
                                         )
+                                        .onePlusQsRowOverScroll(elementMotion, 0)
                                         .miuiQsHeaderMotion(motion = miuiMotion),
                                     contentAlignment = Alignment.Center,
                                 ) {

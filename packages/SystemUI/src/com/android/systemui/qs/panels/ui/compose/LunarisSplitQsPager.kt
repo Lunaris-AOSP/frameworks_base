@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -214,12 +215,20 @@ internal fun ContentScope.LunarisSplitQsPager(
 
     Box(modifier = modifier.fillMaxSize()) {
         val sidePadding = axQsViewModel.spacing.sidePadding.dp
-        VerticalPager(
-            state = pagerState,
-            beyondViewportPageCount = LunarisSplitQsPage.entries.lastIndex,
-            flingBehavior = flingBehavior,
-            modifier = Modifier.fillMaxSize(),
-        ) { pageIndex ->
+        CompositionLocalProvider(
+            LocalOnePlusQsVerticalPagerEdges provides {
+                (pagerState.currentPage == 0 && !pagerState.canScrollBackward) to
+                    (pagerState.currentPage >= pagerState.pageCount - 1 &&
+                        !pagerState.canScrollForward)
+            }
+        ) {
+            VerticalPager(
+                state = pagerState,
+                beyondViewportPageCount = LunarisSplitQsPage.entries.lastIndex,
+                flingBehavior = flingBehavior,
+                overscrollEffect = null,
+                modifier = Modifier.fillMaxSize().onePlusVerticalPagerEdgeOverscroll(pagerState),
+            ) { pageIndex ->
             val page = LunarisSplitQsPage.fromIndex(pageIndex)
             val iconPivotY = 0.38f + pageIndex * 0.08f
             val isPageVisible = {
@@ -441,6 +450,7 @@ internal fun ContentScope.LunarisSplitQsPager(
                     }
                 }
             }
+        }
         }
 
         LunarisSplitQsPageRail(

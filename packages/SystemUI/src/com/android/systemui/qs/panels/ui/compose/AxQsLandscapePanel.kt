@@ -95,6 +95,9 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
             )
         val tileGridWidth =
             tileCellSize * visibleTileColumns + spacing * (visibleTileColumns - 1)
+        val elementMotion = LocalLunarisQsElementMotion.current
+        val overScrollOverflow = qsOverScrollOverflow()
+        val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
         Row(
             modifier = Modifier.fillMaxSize().element(AxQsGridContent),
             horizontalArrangement = Arrangement.spacedBy(paneSpacing),
@@ -107,9 +110,11 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         .dynamicPadding(
                             start = { -scrollOverflow.roundToPx() },
                             end = { -scrollOverflow.roundToPx() },
-                            top = { -entranceOverflow.roundToPx() },
+                            top = { -verticalTopOverflow.roundToPx() },
+                            bottom = { -overScrollOverflow.roundToPx() },
                         )
                         .clipScrollableContainer(Orientation.Vertical)
+                        .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
                         .verticalScroll(scrollState, overscrollEffect = null)
                         .motionEventSpy { event ->
                             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -127,7 +132,10 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .padding(
-                                    start = scrollOverflow, end = scrollOverflow, top = entranceOverflow
+                                    start = scrollOverflow,
+                                    end = scrollOverflow,
+                                    top = verticalTopOverflow,
+                                    bottom = overScrollOverflow,
                                 ),
                         content = controlContent,
                     )
@@ -144,9 +152,14 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                             .dynamicPadding(
                                 start = { -scrollOverflow.roundToPx() },
                                 end = { -scrollOverflow.roundToPx() },
-                                top = { -entranceOverflow.roundToPx() },
+                                top = { -verticalTopOverflow.roundToPx() },
+                                bottom = { -overScrollOverflow.roundToPx() },
                             )
                             .clipScrollableContainer(Orientation.Vertical)
+                            .onePlusQsScrollOverscroll(
+                                elementMotion?.onePlusOverScroll,
+                                tilePaneScrollState,
+                            )
                             .verticalScroll(
                                 tilePaneScrollState,
                                 overscrollEffect = null,
@@ -160,7 +173,10 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                 ) {
                     Column(
                         Modifier.padding(
-                            start = scrollOverflow, end = scrollOverflow, top = entranceOverflow
+                            start = scrollOverflow,
+                            end = scrollOverflow,
+                            top = verticalTopOverflow,
+                            bottom = overScrollOverflow,
                         )
                             .width(tileGridWidth)
                     ) {
@@ -181,7 +197,10 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                             pagerState = pagerState,
                             autoHide = autoHideTilePageIndicator,
                             isVisible = isFullyVisible,
-                            modifier = Modifier.fillMaxWidth().padding(top = spacing),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .onePlusQsRowOverScroll(elementMotion, visibleTileRows)
+                                    .padding(top = spacing),
                         )
                     }
                 }

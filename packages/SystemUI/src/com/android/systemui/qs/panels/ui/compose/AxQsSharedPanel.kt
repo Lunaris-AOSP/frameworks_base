@@ -127,6 +127,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
         LaunchedEffect(collapsedHeight, onCollapsedHeightChanged) {
             onCollapsedHeightChanged(collapsedHeight)
         }
+        val elementMotion = LocalLunarisQsElementMotion.current
+        val overScrollOverflow = qsOverScrollOverflow()
         Column(Modifier.fillMaxSize()) {
             if (!compactStyle) {
                 AxQsDateHeader(
@@ -136,7 +138,9 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     showWeather = showWeather,
                     isFullyVisible = isFullyVisible,
                     editButtonProgress = { sharedQsRevealAlpha(expansionProgress()) },
-                    modifier = Modifier.onSizeChanged { headerHeight = it.height },
+                    modifier =
+                        Modifier.onSizeChanged { headerHeight = it.height }
+                            .onePlusQsHeaderOverScroll(elementMotion),
                     bottomSpacing =
                         if (controlItems.isNotEmpty() || tileItems.isNotEmpty()) spacing else 0.dp,
                 )
@@ -148,16 +152,21 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     .dynamicPadding(
                         start = { -entranceOverflow.roundToPx() },
                         end = { -entranceOverflow.roundToPx() },
-                        top = { -entranceOverflow.roundToPx() },
+                        top = { -maxOf(entranceOverflow, overScrollOverflow).roundToPx() },
+                        bottom = { -overScrollOverflow.roundToPx() },
                     )
                     .clipScrollableContainer(Orientation.Vertical)
+                    .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
                     .verticalScroll(
                         state = scrollState,
                         enabled = fullyExpanded || hasScroll,
                         overscrollEffect = null,
                     )
                     .padding(
-                        start = entranceOverflow, end = entranceOverflow, top = entranceOverflow
+                        start = entranceOverflow,
+                        end = entranceOverflow,
+                        top = maxOf(entranceOverflow, overScrollOverflow),
+                        bottom = overScrollOverflow,
                     ),
                 verticalArrangement = Arrangement.spacedBy(spacing),
             ) {
@@ -229,7 +238,9 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                             expandedInteraction = expandedInteraction,
                             scrollState = scrollState,
                             progress = expansionProgress,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .onePlusQsRowOverScroll(elementMotion, controlRows + tileRows),
                         ) {
                             AxQsPagerIndicator(
                                 pagerState = pagerState,

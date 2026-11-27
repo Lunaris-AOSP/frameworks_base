@@ -121,6 +121,10 @@ fun <T> AxQsGrid(
                             }
                         Box(
                             itemModifier.fillMaxSize()
+                                .onePlusQsRowOverScroll(
+                                    elementMotion,
+                                    motionRowOffset + placement.row,
+                                )
                                 .then(entranceModifier)
                         ) { content(placement.item) }
                     }
@@ -434,18 +438,20 @@ fun <T> AxQsTileGrid(
             } else {
                 itemHeight * rows + spacing * (rows - 1)
             }
-        val hasMotionOverflow = swipeOverflow > 0.dp || entranceOverflow > 0.dp
+        val overScrollOverflow = qsOverScrollOverflow()
+        val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
         val pagerPadding = spacing + maxOf(swipeOverflow, entranceOverflow)
         HorizontalPager(
             state = pagerState,
             modifier =
                 Modifier.fillMaxWidth()
                     .height(pageHeight)
-                    .then(if (hasMotionOverflow) Modifier.qsTouchBounds() else Modifier)
+                    .qsTouchBounds()
                     .padding(
                         start = { -pagerPadding.roundToPx() },
                         end = { -pagerPadding.roundToPx() },
-                        top = { -entranceOverflow.roundToPx() },
+                        top = { -verticalTopOverflow.roundToPx() },
+                        bottom = { -overScrollOverflow.roundToPx() },
                     )
                     .motionEventSpy { event ->
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -459,7 +465,12 @@ fun <T> AxQsTileGrid(
                         }
                     },
             contentPadding =
-                PaddingValues(start = pagerPadding, end = pagerPadding, top = entranceOverflow),
+                PaddingValues(
+                    start = pagerPadding,
+                    end = pagerPadding,
+                    top = verticalTopOverflow,
+                    bottom = overScrollOverflow,
+                ),
             beyondViewportPageCount = 1,
             pageSpacing = spacing,
             verticalAlignment = Alignment.Top,

@@ -131,6 +131,7 @@ internal fun <T> ContentScope.AxQQS(
     controlContent: @Composable (AxQsGridItem<T>) -> Unit,
     tileContent: @Composable (AxQsGridItem<T>) -> Unit,
 ) {
+    val elementMotion = LocalLunarisQsElementMotion.current
     val statusBarHeight =
         ShadeHeader.Dimensions.StatusBarHeight
     Column(
@@ -144,6 +145,7 @@ internal fun <T> ContentScope.AxQQS(
                 showWeather = showWeather,
                 isFullyVisible = isFullyVisible,
                 editButtonProgress = editButtonProgress,
+                modifier = Modifier.onePlusQsHeaderOverScroll(elementMotion),
                 bottomSpacing =
                     if (!separateMode && (controlItems.isNotEmpty() || tileItems.isNotEmpty())) spacing
                     else 0.dp,
@@ -211,8 +213,10 @@ internal fun <T> ContentScope.AxQS(
     tileLabel: @Composable (AxQsGridItem<T>) -> Unit,
 ) {
     val pagerState = rememberAxQsTilePagerState(tileItems, tileColumns, tileRows)
+    val elementMotion = LocalLunarisQsElementMotion.current
     val swipeOverflow = qsPanelSwipeOverflow()
     val entranceOverflow = qsMiuiEntranceOverflow()
+    val overScrollOverflow = qsOverScrollOverflow()
     val scrollOverflow = maxOf(swipeOverflow, entranceOverflow)
     Column(
         modifier = modifier.fillMaxSize(),
@@ -226,23 +230,25 @@ internal fun <T> ContentScope.AxQS(
                 showWeather = showWeather,
                 isFullyVisible = isFullyVisible,
                 editButtonProgress = editButtonProgress,
+                modifier = Modifier.onePlusQsHeaderOverScroll(elementMotion),
                 bottomSpacing = spacing,
             )
         }
-        val useTouchBounds = scrollOverflow > 0.dp
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val minContentHeight =
                 if (centerVertically && constraints.hasBoundedHeight) maxHeight else 0.dp
             Column(
                 modifier =
                     Modifier.fillMaxSize()
-                        .then(if (useTouchBounds) Modifier.qsTouchBounds() else Modifier)
+                        .qsTouchBounds()
                         .dynamicPadding(
                             start = { -scrollOverflow.roundToPx() },
                             end = { -scrollOverflow.roundToPx() },
-                            top = { -entranceOverflow.roundToPx() },
+                            top = { -maxOf(entranceOverflow, overScrollOverflow).roundToPx() },
+                            bottom = { -overScrollOverflow.roundToPx() },
                         )
                         .clipScrollableContainer(Orientation.Vertical)
+                        .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
                         .verticalScroll(scrollState, overscrollEffect = null),
             ) {
                 Column(
@@ -250,7 +256,10 @@ internal fun <T> ContentScope.AxQS(
                         Modifier.fillMaxWidth()
                             .heightIn(min = minContentHeight)
                             .padding(
-                                start = scrollOverflow, end = scrollOverflow, top = entranceOverflow
+                                start = scrollOverflow,
+                                end = scrollOverflow,
+                                top = maxOf(entranceOverflow, overScrollOverflow),
+                                bottom = overScrollOverflow,
                             )
                             .then(if (attachSceneElement) Modifier.element(AxQsGridContent) else Modifier),
                     verticalArrangement =
@@ -290,7 +299,13 @@ internal fun <T> ContentScope.AxQS(
                                 pagerState = pagerState,
                                 autoHide = autoHideTilePageIndicator,
                                 isVisible = isFullyVisible,
-                                modifier = Modifier.fillMaxWidth().padding(top = spacing),
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .onePlusQsRowOverScroll(
+                                            elementMotion,
+                                            (elementMotion?.controlRows ?: 0) + tileRows,
+                                        )
+                                        .padding(top = spacing),
                             )
                         }
                     }
