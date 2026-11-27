@@ -47,15 +47,20 @@ internal fun CompactMediaActions(
     val secondaryOnly =
         session?.actionButtonLayout == MediaCardActionButtonLayout.SecondaryActionsOnly
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, playPauseSize))) {
-            val showNavigation = maxWidth >= 96.dp + maxOf(48.dp, playPauseSize)
+        BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = maxOf(44.dp, playPauseSize))) {
+            val showNavigation = maxWidth >= 100.dp
+            val slotWidth = if (showNavigation) minOf(48.dp, maxWidth / 3f) else maxOf(48.dp, playPauseSize)
+            val compactPrimarySize = if (showNavigation) minOf(playPauseSize, slotWidth) else playPauseSize
+            val compactNavIconSize = if (slotWidth < 44.dp) 22.dp else 24.dp
+            val compactPrimaryIconSize =
+                if (slotWidth < 44.dp) minOf(playPauseIconSize, 26.dp) else playPauseIconSize
             val actions =
                 when {
                     secondaryOnly ->
                         session
                             ?.additionalActions
                             .orEmpty()
-                            .take((maxWidth / 48.dp).toInt().coerceIn(0, 3))
+                            .take((maxWidth / 44.dp).toInt().coerceIn(0, 3))
                     showNavigation ->
                         listOf(session?.leftAction, session?.playPauseAction, session?.rightAction)
                     else -> listOf(session?.playPauseAction)
@@ -67,9 +72,14 @@ internal fun CompactMediaActions(
             ) {
                 actions.forEachIndexed { index, action ->
                     val primary = !secondaryOnly && (!showNavigation || index == 1)
-                    val size = if (primary) playPauseSize else 48.dp
+                    val size = if (primary) compactPrimarySize else slotWidth
                     Box(
-                        modifier = Modifier.size(maxOf(48.dp, size)),
+                        modifier =
+                            if (showNavigation && !secondaryOnly) {
+                                Modifier.weight(1f).heightIn(min = maxOf(44.dp, compactPrimarySize))
+                            } else {
+                                Modifier.size(maxOf(44.dp, size))
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (secondaryOnly && action != null) {
@@ -77,7 +87,7 @@ internal fun CompactMediaActions(
                                 action = action,
                                 viewModel = viewModel,
                                 width = size,
-                                iconSize = 24.dp,
+                                iconSize = compactNavIconSize,
                                 tint = foreground,
                                 background = buttonBackground,
                                 interactive = interactive,
@@ -110,7 +120,7 @@ internal fun CompactMediaActions(
                                     primary && session?.state == MediaSessionState.Buffering,
                                 viewModel = viewModel,
                                 width = size,
-                                iconSize = if (primary) playPauseIconSize else 24.dp,
+                                iconSize = if (primary) compactPrimaryIconSize else compactNavIconSize,
                                 tint = foreground,
                                 background = if (primary) playPauseBackground else buttonBackground,
                                 interactive = interactive,
