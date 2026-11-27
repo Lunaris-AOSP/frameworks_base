@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.islandevents.shared.CallNotificationInfo
 import com.android.systemui.islandevents.shared.isSportsNotification
@@ -320,6 +321,7 @@ constructor(
                         recorderNotifKey = sbn.key
                         _audioRecordingEvent.value =
                             IslandEvent.AudioRecording(
+                                owner = IslandEventOwner(sbn),
                                 appName = appName,
                                 state =
                                     if (isPaused) RecordingState.PAUSED
@@ -678,6 +680,7 @@ constructor(
         }
         val event =
             IslandEvent.Timer(
+                owner = IslandEventOwner(sbn),
                 label = label,
                 endTimeMs = endTimeMs,
                 endElapsedRealtimeMs = endElapsed,
@@ -735,6 +738,7 @@ constructor(
         val actions = extractNotificationActions(sbn)
         val event =
             IslandEvent.Stopwatch(
+                owner = IslandEventOwner(sbn),
                 label = label,
                 startTimeMs = startTimeMs,
                 isRunning = isRunning,
@@ -798,6 +802,7 @@ constructor(
             }
         val event =
             IslandEvent.Alarm(
+                owner = IslandEventOwner(sbn),
                 label = label,
                 triggerTimeMs = sbn.notification.`when`,
                 isRinging = isRinging,

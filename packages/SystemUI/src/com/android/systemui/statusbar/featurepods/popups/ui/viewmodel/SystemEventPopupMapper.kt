@@ -571,40 +571,8 @@ constructor(
                     is IslandEvent.PromotedOngoing -> event.sbn.key
                     else -> null
                 },
-            sourcePackageName =
-                when (event) {
-                    is IslandEvent.Call -> event.sbn.packageName
-                    is IslandEvent.Notification -> event.sbn.packageName
-                    is IslandEvent.PromotedOngoing -> event.sbn.packageName
-                    is IslandEvent.NowPlaying -> event.sbn?.packageName
-                    is IslandEvent.Timer ->
-                        event.actions.firstOrNull()?.action?.actionIntent?.creatorPackage
-                    is IslandEvent.AudioRecording ->
-                        event.actions.firstOrNull()?.action?.actionIntent?.creatorPackage
-                    else -> null
-                },
-            sourceUserId =
-                when (event) {
-                    is IslandEvent.Call -> event.sbn.userId
-                    is IslandEvent.Notification -> event.sbn.userId
-                    is IslandEvent.PromotedOngoing -> event.sbn.userId
-                    is IslandEvent.NowPlaying -> event.sbn?.userId
-                    is IslandEvent.Timer ->
-                        event.actions
-                            .firstOrNull()
-                            ?.action
-                            ?.actionIntent
-                            ?.creatorUserHandle
-                            ?.identifier
-                    is IslandEvent.AudioRecording ->
-                        event.actions
-                            .firstOrNull()
-                            ?.action
-                            ?.actionIntent
-                            ?.creatorUserHandle
-                            ?.identifier
-                    else -> null
-                },
+            sourcePackageName = event.owner?.packageName,
+            sourceUserId = event.owner?.userId,
             icons = listOf(ChipIcon(icon = compactIcon, tint = compactIcon is Icon.Resource)),
             notificationCount = notificationCount.takeIf { event is IslandEvent.Notification },
             chipText =

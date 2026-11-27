@@ -16,60 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.data.repository
 
-import android.app.ActivityManager
-import android.app.ActivityTaskManager
-import com.android.systemui.shared.system.TaskStackChangeListener
-import com.android.systemui.shared.system.TaskStackChangeListeners
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapNotNull
+import com.android.systemui.islandevents.data.observeForegroundApp
+import kotlinx.coroutines.flow.filterNotNull
 
-internal data class LunarisBarForegroundApp(val packageName: String, val userId: Int)
-
-internal fun observeLunarisBarForegroundApp() =
-    callbackFlow {
-            val listener =
-                object : TaskStackChangeListener {
-                    override fun onTaskStackChanged() {
-                        trySend(Unit)
-                    }
-
-                    override fun onTaskMovedToFront(taskInfo: ActivityManager.RunningTaskInfo) {
-                        trySend(Unit)
-                    }
-
-                    override fun onTaskRemoved(taskId: Int) {
-                        trySend(Unit)
-                    }
-
-                    override fun onActivityUnpinned() {
-                        trySend(Unit)
-                    }
-
-                    override fun onTaskDisplayChanged(taskId: Int, newDisplayId: Int) {
-                        trySend(Unit)
-                    }
-                }
-            val listeners = TaskStackChangeListeners.getInstance()
-            listeners.registerTaskStackListener(listener)
-            trySend(Unit)
-            awaitClose { listeners.unregisterTaskStackListener(listener) }
-        }
-        .buffer(Channel.CONFLATED)
-        .mapNotNull {
-            runCatching {
-                    ActivityTaskManager.getService().focusedRootTaskInfo?.let { task ->
-                        task.topActivity?.let {
-                            LunarisBarForegroundApp(it.packageName, task.userId)
-                        }
-                    }
-                }
-                .getOrNull()
-        }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+internal fun observeLunarisBarForegroundApp() = observeForegroundApp(displayId = null).filterNotNull()
