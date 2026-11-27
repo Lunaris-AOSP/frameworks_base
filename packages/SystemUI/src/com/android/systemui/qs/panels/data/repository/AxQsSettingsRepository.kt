@@ -293,6 +293,7 @@ constructor(
     val showSliderPercentage: StateFlow<Boolean> = boolSetting(SHOW_SLIDER_PERCENTAGE, false)
     val smoothVolumeSlider: StateFlow<Boolean> = boolSetting(SMOOTH_VOLUME_SLIDER, false)
     val fluidSliderAnimation: StateFlow<Boolean> = boolSetting(FLUID_SLIDER_ANIMATION, false)
+    val arcFlashlight: StateFlow<Boolean> = boolSetting(ARC_FLASHLIGHT, false)
     val tileStrokeStyle: StateFlow<Boolean> = strokeStyleSetting(TILE_STROKE_STYLE)
     val tileStrokeWidth: StateFlow<Int> =
         strokeWidthSetting(TILE_STROKE_WIDTH, LunarisQsStrokeWidths.DEFAULT_TILE)
@@ -629,6 +630,9 @@ constructor(
     fun setSmoothVolumeSlider(show: Boolean) = putInt(SMOOTH_VOLUME_SLIDER, show.toSetting())
     fun setFluidSliderAnimation(enabled: Boolean) =
         putInt(FLUID_SLIDER_ANIMATION, enabled.toSetting())
+
+    fun setArcFlashlight(enabled: Boolean) =
+        putInt(ARC_FLASHLIGHT, enabled.toSetting())
 
     fun setTileStrokeStyle(enabled: Boolean) = putInt(TILE_STROKE_STYLE, enabled.toSetting())
 
@@ -1148,6 +1152,7 @@ constructor(
         const val SHOW_SLIDER_PERCENTAGE = "ax_qs_show_slider_percentage"
         const val SMOOTH_VOLUME_SLIDER = "ax_qs_smooth_volume_slider"
         const val FLUID_SLIDER_ANIMATION = "lunaris_qs_fluid_slider_animation"
+        const val ARC_FLASHLIGHT = "lunaris_qs_arc_flashlight"
         private const val LEGACY_STROKE_STYLE = "ax_qs_stroke_style"
         private const val TILE_STROKE_STYLE = "ax_qs_tile_stroke_style"
         private const val TILE_STROKE_WIDTH = "ax_qs_tile_stroke_width"

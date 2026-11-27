@@ -159,4 +159,9 @@
     <string name="ax_qs_settings_layout_network">Network page</string>
     <string name="ax_qs_settings_layout_custom">Custom page</string>
     <string name="lunaris_qs_media_not_playing">Not playing</string>
+    <string name="lunaris_qs_settings_arc_flashlight">Arc flashlight</string>
+    <string name="lunaris_qs_settings_arc_flashlight_summary">Use the OnePlus-style arc gesture panel instead of the flashlight strength slider</string>
+    <string name="lunaris_arc_flashlight_on">Flashlight: on</string>
+    <string name="lunaris_arc_flashlight_off">Flashlight: off</string>
+    <string name="lunaris_arc_flashlight_hint">Swipe up or down to adjust</string>
 </resources>
