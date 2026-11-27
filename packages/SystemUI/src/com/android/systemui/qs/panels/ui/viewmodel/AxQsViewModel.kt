@@ -592,6 +592,12 @@ constructor(
             initialValue = repository.fluidSliderAnimation.value,
             source = repository.fluidSliderAnimation,
         )
+    val arcFlashlight by
+        hydrator.hydratedStateOf(
+            traceName = "arcFlashlight",
+            initialValue = repository.arcFlashlight.value,
+            source = repository.arcFlashlight,
+        )
     val showDataUsage by
         hydrator.hydratedStateOf(
             traceName = "showDataUsage",
@@ -1004,6 +1010,8 @@ constructor(
     fun setShowSliderPercentage(show: Boolean) = repository.setShowSliderPercentage(show)
     fun setSmoothVolumeSlider(show: Boolean) = repository.setSmoothVolumeSlider(show)
     fun setFluidSliderAnimation(enabled: Boolean) = repository.setFluidSliderAnimation(enabled)
+
+    fun setArcFlashlight(enabled: Boolean) = repository.setArcFlashlight(enabled)
 
     fun setTileStrokeStyle(enabled: Boolean) = repository.setTileStrokeStyle(enabled)
 
