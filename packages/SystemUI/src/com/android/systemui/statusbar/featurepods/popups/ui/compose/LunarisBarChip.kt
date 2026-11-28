@@ -240,6 +240,7 @@ private fun LunarisBarChipContent(
     }
     val hideForPopup =
         viewModel.isPopupShown ||
+            (settings.isStackedCompact && popupAttached) ||
             (original && (popupAttached || originalHidden)) ||
             (!state.alternativeAnimation &&
                 settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_COLOR_OS &&

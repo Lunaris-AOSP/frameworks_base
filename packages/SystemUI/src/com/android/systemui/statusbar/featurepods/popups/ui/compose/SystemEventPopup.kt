@@ -464,7 +464,7 @@ private fun LunarisBarChargingDetails(details: List<ChargingDetailModel>) {
     }
 }
 
-private val SystemEventKind.glyph: ImageVector
+internal val SystemEventKind.glyph: ImageVector
     get() =
         when (this) {
             SystemEventKind.Charging -> Icons.Filled.BatteryChargingFull

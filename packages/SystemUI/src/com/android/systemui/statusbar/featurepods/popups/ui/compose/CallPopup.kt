@@ -59,6 +59,7 @@ internal fun CallPopup(
     model: PopupContentModel.SystemEvent,
     modifier: Modifier = Modifier,
     onDismissNotification: () -> Unit = {},
+    compact: Boolean = false,
 ) {
     val status = model.prominentText ?: stringResource(R.string.dynamic_island_event_call)
     val callStatus = model.callStartTimeMs?.let { rememberCallDurationText(it) } ?: status
@@ -162,9 +163,9 @@ internal fun CallPopup(
             }
         }
 
-    LunarisBarCard(modifier) {
+    LunarisBarCard(modifier, compact = compact, fullWidth = compact) {
         Box(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(end = if (model.appIcon != null) 36.dp else 0.dp)) {
+            Box(Modifier.padding(end = if (model.appIcon != null) (if (compact) 30.dp else 36.dp) else 0.dp)) {
                 LunarisBarCardHeader(
                     title = model.title,
                     subtitle = subtitle,
@@ -179,7 +180,7 @@ internal fun CallPopup(
                     it,
                     modifier =
                         Modifier.align(Alignment.TopEnd)
-                            .size(28.dp)
+                            .size(if (compact) 22.dp else 28.dp)
                             .clip(
                                 lunarisBarIconShape(settings.integer("card_icon_shape", 2, 0, 31))
                             ),
@@ -196,6 +197,7 @@ internal fun CallPopup(
                 }
             },
             LocalLunarisBarColors.current.accent,
+            compact = compact,
         )
     }
 }

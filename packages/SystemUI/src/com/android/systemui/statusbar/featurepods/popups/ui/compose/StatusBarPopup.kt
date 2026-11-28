@@ -85,6 +85,7 @@ fun StatusBarPopup(
     onPage: (Int) -> Unit = {},
     onHidden: () -> Unit = {},
     chipIsCompanion: Boolean = false,
+    stackedChips: List<PopupChipModel.Shown> = emptyList(),
 ) {
     LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
         LunarisBarPopupWindow(
@@ -96,6 +97,7 @@ fun StatusBarPopup(
             onPage,
             onHidden,
             chipIsCompanion,
+            stackedChips,
         )
     }
 }
@@ -110,11 +112,15 @@ private fun LunarisBarPopupWindow(
     onPage: (Int) -> Unit,
     onHidden: () -> Unit,
     chipIsCompanion: Boolean,
+    stackedChips: List<PopupChipModel.Shown>,
 ) {
     val density = LocalDensity.current
     val settings = LocalLunarisBarState.current.settings
     val notification = viewModel.popupContent.isNotificationPopup
-    var notificationReplyExpanded by remember(viewModel.chipId) { mutableStateOf(false) }
+    val unlock =
+        (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
+    val stackedMode = settings.isStackedCompact && !notification && !unlock && stackedChips.isNotEmpty()
+    var notificationReplyExpanded by remember(viewModel.chipId, stackedMode) { mutableStateOf(false) }
     val currentNotification by rememberUpdatedState(notification)
     val currentChipId by rememberUpdatedState(viewModel.chipId)
     val topInsetPx =
@@ -145,7 +151,8 @@ private fun LunarisBarPopupWindow(
                                 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         } else {
                             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                                if (notificationReplyExpanded) 0
+                                else WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
                         },
                 dismissOnBackPress = !notification,
                 dismissOnClickOutside = !notification,
@@ -185,6 +192,25 @@ private fun LunarisBarPopupWindow(
                 }
             }
         }
+        if (stackedMode) {
+            LunarisBarStackedPopupMotion(
+                chips = stackedChips,
+                anchorChipId = viewModel.chipId,
+                isVisible = isVisible,
+                chipBoundsInScreen = chipBoundsInScreen,
+                topInsetPx = topInsetPx,
+                onDismissRequest = { currentHidePopup() },
+                onHidden = onHidden,
+                onReplyInputExpanded = { chipId, expanded ->
+                    notificationReplyExpanded = expanded
+                    stackedChips
+                        .firstOrNull { it.chipId == chipId }
+                        ?.onNotificationPopupReplyChanged
+                        ?.invoke(expanded)
+                },
+            )
+            return@Popup
+        }
         val currentDismissNotification by rememberUpdatedState(viewModel.dismissNotification)
         val dismissNotification: () -> Unit = {
             currentHidePopup()
@@ -202,21 +228,22 @@ private fun LunarisBarPopupWindow(
             compactOrigin = chipIsCompanion,
             onNotificationSwipeDismiss = dismissNotification,
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
-            fastEnter =
-                (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind ==
-                    SystemEventKind.Unlock,
+            fastEnter = unlock,
             useRedesignedMediaBackground =
-                LocalLunarisBarState.current.alternativeMedia &&
+                !settings.isStackedCompact &&
+                    LocalLunarisBarState.current.alternativeMedia &&
                     (viewModel.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
                         true,
             secondaryContent = {
-                val media = viewModel.popupContent as? PopupContentModel.Media
-                if (
-                    media != null &&
-                        (!media.model.lyrics.isNullOrBlank() ||
-                            !media.model.syncedLyrics.isNullOrBlank())
-                ) {
-                    LyricsCard(model = media.model, useRedesignedMedia = false)
+                if (!settings.isStackedCompact) {
+                    val media = viewModel.popupContent as? PopupContentModel.Media
+                    if (
+                        media != null &&
+                            (!media.model.lyrics.isNullOrBlank() ||
+                                !media.model.syncedLyrics.isNullOrBlank())
+                    ) {
+                        LyricsCard(model = media.model, useRedesignedMedia = false)
+                    }
                 }
             },
         ) {
@@ -370,6 +397,14 @@ private fun IslandPopupContent(
     viewModel: PopupChipModel.Shown,
     onReplyInputExpanded: (Boolean) -> Unit = {},
 ) {
+    if (LocalLunarisBarState.current.settings.isStackedCompact) {
+        LunarisBarCompactPopupContent(
+            viewModel = viewModel,
+            onDismiss = viewModel.hidePopup,
+            onReplyInputExpanded = onReplyInputExpanded,
+        )
+        return
+    }
     when (val popupContent = viewModel.popupContent) {
         is PopupContentModel.Utility ->
             LunarisBarUtilityCard(popupContent.card, viewModel.hidePopup)

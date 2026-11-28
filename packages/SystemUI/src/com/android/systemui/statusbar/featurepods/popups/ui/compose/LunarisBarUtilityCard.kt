@@ -110,7 +110,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 @Composable
-internal fun LunarisBarUtilityCard(card: LunarisBarSettings.Card, close: () -> Unit) {
+internal fun LunarisBarUtilityCard(
+    card: LunarisBarSettings.Card,
+    close: () -> Unit,
+    compact: Boolean = false,
+) {
     val colors = LocalLunarisBarColors.current
     val haptics = LocalLunarisBarState.current.settings.isHapticsEnabled
     val view = LocalView.current
@@ -126,7 +130,7 @@ internal fun LunarisBarUtilityCard(card: LunarisBarSettings.Card, close: () -> U
     Column(
         Modifier.widthIn(max = 480.dp)
             .fillMaxWidth()
-            .heightIn(max = 540.dp)
+            .heightIn(max = if (compact) 260.dp else 540.dp)
             .pointerInput(card.id, haptics) {
                 awaitPointerEventScope {
                     while (true) {
@@ -140,10 +144,17 @@ internal fun LunarisBarUtilityCard(card: LunarisBarSettings.Card, close: () -> U
                 }
             }
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(
+                horizontal = if (compact) 14.dp else 16.dp,
+                vertical = if (compact) 10.dp else 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
-        LunarisBarCardHeader(card.title, glyph = lunarisBarUtilityGlyph(card.type))
+        LunarisBarCardHeader(
+            card.title,
+            glyph = lunarisBarUtilityGlyph(card.type),
+            compact = compact,
+        )
         when (card.type) {
             "shortcuts" -> LunarisBarShortcuts(card, close)
             "widget" -> LunarisBarWidget(card, close)

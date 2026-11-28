@@ -50,8 +50,9 @@ public final class LunarisBarSettings {
     private static final int MAX_CONFIG_LENGTH = 131072;
     public static final String[] PROFILE_KEYS = {
             "mini_alignment", "mini_scale_alignment", "mini_scale", "offset_x", "offset_y",
-            "expanded_mode", "expanded_width", "expanded_shape", "corner_radius", "custom_radius",
-            "collapsed_opacity", "collapsed_border", "camera_width", "camera_height", "mini_fade"
+            "expanded_mode", "expanded_width", "expanded_shape", "stacked_compact",
+            "corner_radius", "custom_radius", "collapsed_opacity", "collapsed_border",
+            "camera_width", "camera_height", "mini_fade"
     };
     private final JSONObject values;
 
@@ -207,6 +208,7 @@ public final class LunarisBarSettings {
     public int getOffsetY() { return integer("offset_y", 0, -24, 100); }
     public int getExpandedMode() { return integer("expanded_mode", 1, 0, 1); }
     public boolean isFullWidth() { return integer("expanded_width", 1, 0, 1) == 0; }
+    public boolean isStackedCompact() { return enabled("stacked_compact", false); }
     public int getCornerRadius() { return enabled("custom_radius", true) ? integer("corner_radius", 42, 0, 64) : 32; }
     public int getExpandedShape() { return integer("expanded_shape", 1, 0, 2); }
     public int getAnimationStyle() { return integer("animation_style", 0, 0, ANIMATION_STYLE_COLOR_OS); }
