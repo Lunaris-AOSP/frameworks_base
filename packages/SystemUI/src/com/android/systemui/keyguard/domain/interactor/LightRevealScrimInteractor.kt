@@ -147,9 +147,12 @@ constructor(
             screenIsShowingContent() || it == 1f || it == 0f
         }
 
-    private fun screenIsShowingContent() =
-        powerInteractor.get().screenPowerState.value != ScreenPowerState.SCREEN_OFF &&
-            powerInteractor.get().screenPowerState.value != ScreenPowerState.SCREEN_TURNING_ON
+    private fun screenIsShowingContent(): Boolean {
+        val screenPowerState = powerInteractor.get().screenPowerState.value
+        return screenPowerState != ScreenPowerState.SCREEN_OFF &&
+            (screenPowerState != ScreenPowerState.SCREEN_TURNING_ON ||
+                transitionInteractor.startedKeyguardTransitionStep.value.to == KeyguardState.GONE)
+    }
 
     val isAnimating: Boolean
         get() = repository.isAnimating
