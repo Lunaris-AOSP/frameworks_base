@@ -37,6 +37,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -494,6 +496,20 @@ fun GlobalActionsScreen(
         currentView = GlobalActionsView.CONFIRMATION
     }
 
+    val handleRestartBootloaderChosen: () -> Unit = {
+        val restartAction = restartActions.firstOrNull {
+            it is GlobalActionsDialogLite.RestartBootloaderAction
+        }
+        confirmationTitle = "Bootloader"
+        confirmationMessage = "Slide to bootloader"
+        confirmationIcon = Icons.Rounded.Settings
+        confirmationColor = VividRed
+        pendingConfirmationAction = {
+            if (restartAction != null) onActionClick(restartAction) else performReboot(PowerManager.REBOOT_BOOTLOADER)
+        }
+        currentView = GlobalActionsView.CONFIRMATION
+    }
+
     val handleRestartOptionClick: (RestartOption) -> Unit = { option ->
         confirmationTitle = option.label
         confirmationMessage = option.description
@@ -626,6 +642,7 @@ fun GlobalActionsScreen(
                             onRestartSystemUi = handleRestartSystemUiChosen,
                             onRestartDevice = handleRestartDeviceChosen,
                             onRestartRecovery = handleRestartRecoveryChosen,
+                            onRestartBootloader = handleRestartBootloaderChosen,
                             onBack = { currentView = GlobalActionsView.GRID },
                             blurEnabled = blurEnabled
                         )
@@ -1022,6 +1039,7 @@ private fun RestartChoiceMenu(
     onRestartSystemUi: () -> Unit,
     onRestartDevice: () -> Unit,
     onRestartRecovery: () -> Unit,
+    onRestartBootloader: () -> Unit,
     onBack: () -> Unit,
     blurEnabled: Boolean = false
 ) {
@@ -1038,7 +1056,7 @@ private fun RestartChoiceMenu(
         border = menuCardBorder(blurEnabled)
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -1075,6 +1093,16 @@ private fun RestartChoiceMenu(
                 label = "Reboot to Recovery",
                 description = "Boots straight into recovery mode",
                 onClick = onRestartRecovery,
+                blurEnabled = blurEnabled
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            RestartChoiceRow(
+                icon = Icons.Rounded.Settings,
+                label = "Reboot to Bootloader",
+                description = "Boots into bootloader mode",
+                onClick = onRestartBootloader,
                 blurEnabled = blurEnabled
             )
 
