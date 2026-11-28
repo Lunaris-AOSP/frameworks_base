@@ -37,72 +37,29 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.TransitionAnimator
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.statusbar.featurepods.popups.data.repository.LunarisBarTransitionState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
-import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import java.util.UUID
 import kotlin.math.roundToInt
 
-/** Measures the destination even while the player is foregrounded and its chip is hidden. */
+/** Measures the destination even while the owner app is foregrounded and its chip is hidden. */
 @Composable
-internal fun LunarisBarMediaTarget(
+internal fun LunarisBarCloseTarget(
     chip: PopupChipModel.Shown,
     cutoutSpec: DynamicIslandCutoutSpec,
     pageCount: Int,
+    app: IslandEventOwner,
+    requestMediaArrival: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    val media = (chip.popupContent as PopupContentModel.Media).model
-    val owner = remember { Any() }
     val configuration = LocalConfiguration.current
     var bounds by
-        remember(configuration, cutoutSpec, media.packageName, media.sourceUserId) {
+        remember(configuration, cutoutSpec, app) {
             mutableStateOf<AndroidRect?>(null)
         }
-    val clearBounds by rememberUpdatedState<() -> Unit>({ bounds = null })
-    DisposableEffect(view, owner) {
-        val listener =
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(view: View) {
-                    clearBounds()
-                    view.requestLayout()
-                }
-
-                override fun onViewDetachedFromWindow(view: View) {
-                    clearBounds()
-                    LunarisBarTransitionState.clear(owner)
-                }
-            }
-        view.addOnAttachStateChangeListener(listener)
-        onDispose {
-            view.removeOnAttachStateChangeListener(listener)
-            LunarisBarTransitionState.clear(owner)
-        }
-    }
-    SideEffect {
-        val display = view.display
-        val destination = bounds
-        val packageName = media.packageName
-        val userId = media.sourceUserId
-        if (
-            view.isAttachedToWindow &&
-                display != null &&
-                destination != null &&
-                packageName != null &&
-                userId != null
-        ) {
-            LunarisBarTransitionState.update(
-                owner,
-                packageName,
-                userId,
-                display.displayId,
-                display.rotation,
-                destination,
-            )
-        } else {
-            LunarisBarTransitionState.clear(owner)
-        }
-    }
+    PublishBarCloseTarget(bounds, setOf(app), requestMediaArrival) { bounds = null }
     Layout(
         content = { LunarisBarChip(chip, pageCount, cutoutSpec, onTap = {}, measuring = true) },
         modifier =
@@ -127,6 +84,47 @@ internal fun LunarisBarMediaTarget(
     ) { measurables, constraints ->
         val chipSize = measurables.single().measure(constraints)
         layout(chipSize.width, chipSize.height) {}
+    }
+}
+
+@Composable
+internal fun PublishBarCloseTarget(
+    bounds: AndroidRect?,
+    apps: Set<IslandEventOwner>,
+    requestMediaArrival: Boolean = false,
+    onViewAttachmentChanged: () -> Unit,
+) {
+    val view = LocalView.current
+    val owner = remember { Any() }
+    val clearBounds by rememberUpdatedState(onViewAttachmentChanged)
+    DisposableEffect(view, owner) {
+        val listener =
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    clearBounds()
+                    view.requestLayout()
+                }
+
+                override fun onViewDetachedFromWindow(view: View) {
+                    clearBounds()
+                    LunarisBarTransitionState.clear(owner)
+                }
+            }
+        view.addOnAttachStateChangeListener(listener)
+        onDispose {
+            view.removeOnAttachStateChangeListener(listener)
+            LunarisBarTransitionState.clear(owner)
+        }
+    }
+    SideEffect {
+        val display = view.display
+        if (view.isAttachedToWindow && display != null && bounds != null) {
+            LunarisBarTransitionState.update(
+                owner, apps, display.displayId, display.rotation, bounds, requestMediaArrival,
+            )
+        } else {
+            LunarisBarTransitionState.clear(owner)
+        }
     }
 }
 

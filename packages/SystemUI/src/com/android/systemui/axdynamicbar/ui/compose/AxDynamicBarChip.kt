@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -54,13 +55,21 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.dimensionResource
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import android.graphics.Rect
+import android.view.View
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
@@ -87,7 +96,9 @@ import com.android.systemui.axdynamicbar.shared.textKeyFor
 import com.android.systemui.axdynamicbar.shared.toScaledBitmap
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.PublishBarCloseTarget
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
@@ -95,6 +106,54 @@ import kotlinx.coroutines.flow.drop
 
 private val ChipShape = ShapeXl
 private val ChipHeight = 24.dp
+
+/** Keeps a close target at the chip's start edge while its owner has the foreground. */
+@Composable
+fun AxDynamicBarStatusBarChip(
+    viewModel: AxDynamicBarChipViewModel,
+    maxWidth: Dp,
+    anchorView: View,
+) {
+    val interactor = viewModel.interactor
+    val owners by interactor.closeTargetOwners.collectAsStateWithLifecycle()
+    val onKeyguard by interactor.isOnKeyguard.collectAsStateWithLifecycle()
+    val panelExpanded by interactor.isPanelExpanded.collectAsStateWithLifecycle()
+    val dozing by interactor.isDozing.collectAsStateWithLifecycle()
+    val dreaming by interactor.isDreaming.collectAsStateWithLifecycle()
+    val style by viewModel.chipStyle.collectAsStateWithLifecycle()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val configuration = LocalConfiguration.current
+    var bounds by remember(configuration, maxWidth, style, rtl) { mutableStateOf<Rect?>(null) }
+    val density = LocalDensity.current
+    val inset = with(density) { 4.dp.roundToPx() }
+    val height = with(density) { ChipHeight.roundToPx() }
+    val width = with(density) {
+        minOf(if (style == 1) ChipHeight else 56.dp, maxWidth - 6.dp).roundToPx()
+    }
+
+    PublishBarCloseTarget(
+        bounds,
+        if (onKeyguard || panelExpanded || dozing || dreaming) emptySet() else owners,
+    ) { bounds = null }
+
+    Box(
+        modifier = Modifier.widthIn(max = maxWidth).onGloballyPositioned { coordinates ->
+            val position = coordinates.positionOnScreen()
+            if (!position.x.isFinite() || anchorView.height == 0 || width < height) {
+                bounds = null
+                return@onGloballyPositioned
+            }
+            val left = position.x.roundToInt()
+            val start = if (rtl) left + coordinates.size.width - inset - width else left + inset
+            val anchorPosition = IntArray(2)
+            anchorView.getLocationOnScreen(anchorPosition)
+            val top = anchorPosition[1] + (anchorView.height - height) / 2
+            bounds = Rect(start, top, start + width, top + height)
+        },
+    ) {
+        AxDynamicBarChip(viewModel = viewModel)
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

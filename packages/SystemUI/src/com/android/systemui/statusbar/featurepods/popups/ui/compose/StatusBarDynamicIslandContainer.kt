@@ -50,6 +50,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +84,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.internal.util.lunaris.LunarisBarSettings
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.statusbar.featurepods.popups.data.repository.LunarisBarTransitionState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
@@ -113,6 +115,7 @@ fun StatusBarDynamicIslandContainer(
     mediaTransitionChip: PopupChipModel.Shown? = null,
     collapseForShade: Boolean = false,
     onIslandSwipeBoundsChanged: ((Rect?) -> Unit)? = null,
+    eventTransitionChips: List<PopupChipModel.Shown> = emptyList(),
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
@@ -127,6 +130,7 @@ fun StatusBarDynamicIslandContainer(
                 mediaTransitionChip,
                 collapseForShade,
                 onIslandSwipeBoundsChanged,
+                eventTransitionChips,
             )
         }
     }
@@ -143,6 +147,7 @@ private fun LunarisBarContainer(
     mediaTransitionChip: PopupChipModel.Shown?,
     collapseForShade: Boolean,
     onIslandSwipeBoundsChanged: ((Rect?) -> Unit)?,
+    eventTransitionChips: List<PopupChipModel.Shown>,
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
@@ -569,7 +574,8 @@ private fun LunarisBarContainer(
     SideEffect {
         onIslandMotionChanged(settings.isReducedMotion, settings.animationSpeed)
         currentOnIslandActiveChanged(
-            selectedChip != null || popupAnchorChip != null || mediaTransitionChip != null
+            selectedChip != null || popupAnchorChip != null || mediaTransitionChip != null ||
+                eventTransitionChips.isNotEmpty()
         )
         publishIslandBounds(isShadeRevealed)
     }
@@ -581,24 +587,32 @@ private fun LunarisBarContainer(
             },
         contentAlignment = Alignment.Center,
     ) {
-        mediaTransitionChip?.let { media ->
+        for (target in listOfNotNull(mediaTransitionChip) + eventTransitionChips) {
+            val media = (target.popupContent as? PopupContentModel.Media)?.model
+            val packageName = target.sourcePackageName ?: media?.packageName ?: continue
+            val userId = target.sourceUserId ?: media?.sourceUserId ?: continue
+            if (packageName.isEmpty()) continue
             val destinationCount =
-                chips.size + if (chips.any { it.chipId == media.chipId }) 0 else 1
+                chips.size + if (chips.any { it.chipId == target.chipId }) 0 else 1
             val destinationCompanion =
                 settings.isCompanionEnabled && destinationCount >= COMPANION_MIN_TASKS
-            LunarisBarPositionedContent(cutoutSpec, alignment, settings, hostLeft) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (destinationCompanion && (balanceCompanion || !companionAtEnd)) {
-                        Spacer(Modifier.width(companionBalance))
-                    }
-                    LunarisBarMediaTarget(
-                        media,
-                        cutoutSpec,
-                        if (destinationCompanion) 1 else destinationCount,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (destinationCompanion && (balanceCompanion || companionAtEnd)) {
-                        Spacer(Modifier.width(companionBalance))
+            key(target.chipId, packageName, userId) {
+                LunarisBarPositionedContent(cutoutSpec, alignment, settings, hostLeft) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (destinationCompanion && (balanceCompanion || !companionAtEnd)) {
+                            Spacer(Modifier.width(companionBalance))
+                        }
+                        LunarisBarCloseTarget(
+                            target,
+                            cutoutSpec,
+                            if (destinationCompanion) 1 else destinationCount,
+                            IslandEventOwner(packageName, userId),
+                            requestMediaArrival = media != null,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (destinationCompanion && (balanceCompanion || companionAtEnd)) {
+                            Spacer(Modifier.width(companionBalance))
+                        }
                     }
                 }
             }
