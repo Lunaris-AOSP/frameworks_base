@@ -236,7 +236,7 @@ internal fun ContentScope.AxQsMixedGrid(
             val rows =
                 if (layout == AxQsLayout.QS || layout.isSplitQsExtraPage) {
                     AxQsGridRows(
-                        controls = AX_QS_CONTROL_MAX_ROWS,
+                        controls = null,
                         tiles = axQsVisibleTileRows(tileItems.size, tileColumns, tileRowLimit),
                     )
                 } else {

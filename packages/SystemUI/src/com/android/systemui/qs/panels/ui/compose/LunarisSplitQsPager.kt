@@ -58,15 +58,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +84,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.android.compose.animation.scene.ContentScope
@@ -170,6 +176,7 @@ internal fun ContentScope.LunarisSplitQsPager(
             if (pagerState.currentPage != 0 || pagerState.currentPageOffsetFraction != 0f) {
                 pagerState.scrollToPage(0)
             }
+            mainScrollState.scrollTo(0)
             networkScrollState.scrollTo(0)
             customScrollState.scrollTo(0)
         }
@@ -266,11 +273,7 @@ internal fun ContentScope.LunarisSplitQsPager(
                         modifier =
                             pageModifier
                                 .padding(top = topPadding)
-                                .motionEventSpy { event ->
-                                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                                        onScrollGestureStart?.invoke(mainScrollState)
-                                    }
-                                }
+                                .splitQsPageScrollBoundary(mainScrollState, onScrollGestureStart)
                     ) {
                         AxQsMixedGrid(
                             headerInOverlay = headerInOverlay,
@@ -372,11 +375,10 @@ internal fun ContentScope.LunarisSplitQsPager(
                 LunarisSplitQsPage.NETWORK -> {
                     Box(
                         modifier =
-                            pageModifier.motionEventSpy { event ->
-                                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                                    onScrollGestureStart?.invoke(networkScrollState)
-                                }
-                            }
+                            pageModifier.splitQsPageScrollBoundary(
+                                networkScrollState,
+                                onScrollGestureStart,
+                            )
                     ) {
                         AxQsMixedGrid(
                             headerInOverlay = true,
@@ -412,11 +414,10 @@ internal fun ContentScope.LunarisSplitQsPager(
                 LunarisSplitQsPage.CUSTOM -> {
                     Box(
                         modifier =
-                            pageModifier.motionEventSpy { event ->
-                                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                                    onScrollGestureStart?.invoke(customScrollState)
-                                }
-                            }
+                            pageModifier.splitQsPageScrollBoundary(
+                                customScrollState,
+                                onScrollGestureStart,
+                            )
                     ) {
                         AxQsMixedGrid(
                             headerInOverlay = true,
@@ -481,6 +482,64 @@ internal fun ContentScope.LunarisSplitQsPager(
                     .padding(end = 2.dp),
         )
     }
+}
+
+private class SplitPageScrollBoundaryState(private val scrollState: ScrollState) {
+    private var gestureStartScrollValue = 0
+    private var innerScrolledThisGesture = false
+
+    fun onTouchDown() {
+        gestureStartScrollValue = scrollState.value
+        innerScrolledThisGesture = false
+    }
+
+    val connection =
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (scrollState.value != gestureStartScrollValue) {
+                    innerScrolledThisGesture = true
+                }
+                return if (innerScrolledThisGesture && available.y != 0f) {
+                    Offset(0f, available.y)
+                } else {
+                    Offset.Zero
+                }
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity {
+                if (scrollState.value != gestureStartScrollValue) {
+                    innerScrolledThisGesture = true
+                }
+                val absorb = innerScrolledThisGesture && available.y != 0f
+                innerScrolledThisGesture = false
+                return if (absorb) Velocity(0f, available.y) else Velocity.Zero
+            }
+        }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun Modifier.splitQsPageScrollBoundary(
+    scrollState: ScrollState,
+    onGestureStart: ((ScrollState) -> Unit)?,
+): Modifier {
+    val currentOnGestureStart by rememberUpdatedState(onGestureStart)
+    val state = remember(scrollState) { SplitPageScrollBoundaryState(scrollState) }
+    return this
+        .nestedScroll(state.connection)
+        .motionEventSpy { event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                state.onTouchDown()
+                currentOnGestureStart?.invoke(scrollState)
+            }
+        }
 }
 
 @Composable

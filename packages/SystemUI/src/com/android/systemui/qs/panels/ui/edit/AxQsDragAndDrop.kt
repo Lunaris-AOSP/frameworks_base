@@ -210,7 +210,11 @@ internal class AxQsEditListState<T>(initialItems: List<AxQsGridItem<T>>) {
         return offset - gridOrigins.getOrDefault(section, Offset.Zero)
     }
 
-    fun moveToCell(offset: Offset, section: AxQsGridSection): Boolean {
+    fun moveToCell(
+        offset: Offset,
+        section: AxQsGridSection,
+        maxRows: Int? = null,
+    ): Boolean {
         val id = draggedId ?: return false
         val index = indexOf(id)
         if (index < 0) return false
@@ -219,13 +223,13 @@ internal class AxQsEditListState<T>(initialItems: List<AxQsGridItem<T>>) {
         val localOffset = offsetInGrid(offset, section)
         val itemTopLeft = localOffset - dragAnchor
         val columns = cells.maxOfOrNull { it.position.column }?.plus(1) ?: return false
-        val rows = cells.maxOfOrNull { it.position.row }?.plus(1) ?: return false
+        val rowLimit = maxRows ?: Int.MAX_VALUE
         val start =
             cells
                 .asSequence()
                 .filter { cell ->
                     cell.position.column + item.span.columns <= columns &&
-                        cell.position.row + item.span.rows <= rows
+                        cell.position.row + item.span.rows <= rowLimit
                 }
                 .minByOrNull { cell ->
                     (cell.bounds.topLeft - itemTopLeft).getDistanceSquared()
@@ -251,7 +255,7 @@ internal class AxQsEditListState<T>(initialItems: List<AxQsGridItem<T>>) {
                     else -> current
                 }
             }
-        if (!canFitAxQsGridItems(movedItems.filter { it.id in sectionIds }, columns, rows)) {
+        if (!canFitAxQsGridItems(movedItems.filter { it.id in sectionIds }, columns, maxRows)) {
             movedItems =
                 movedItems.map { current ->
                     if (current.id in sectionIds && current.id != id) {
@@ -260,7 +264,7 @@ internal class AxQsEditListState<T>(initialItems: List<AxQsGridItem<T>>) {
                         current
                     }
                 }
-            if (!canFitAxQsGridItems(movedItems.filter { it.id in sectionIds }, columns, rows)) {
+            if (!canFitAxQsGridItems(movedItems.filter { it.id in sectionIds }, columns, maxRows)) {
                 return false
             }
         }
@@ -395,6 +399,7 @@ internal fun <T> Modifier.axQsDropTarget(
     sectionOf: (AxQsGridItem<T>) -> AxQsGridSection,
     transform: (AxQsGridItem<T>, AxQsGridSection) -> AxQsGridItem<T>?,
     onDrop: () -> Unit,
+    maxRows: Int? = null,
     canStack: (AxQsGridItem<T>, AxQsGridItem<T>) -> Boolean = { _, _ -> false },
     onStack: (AxQsGridItem<T>, AxQsGridItem<T>) -> AxQsGridItem<T>? = { _, _ -> null },
 ): Modifier {
@@ -402,6 +407,7 @@ internal fun <T> Modifier.axQsDropTarget(
     val currentCanStack by rememberUpdatedState(canStack)
     val currentOnStack by rememberUpdatedState(onStack)
     val currentTransform by rememberUpdatedState(transform)
+    val currentMaxRows by rememberUpdatedState(maxRows)
     val layoutDirection = LocalLayoutDirection.current
     val target =
         remember(state, layoutDirection, section) {
@@ -425,7 +431,7 @@ internal fun <T> Modifier.axQsDropTarget(
                     state.setHoveredStackTarget(stackId)
                     if (stackId != null) return
                     if (!state.moveToSection(section, sectionOf, currentTransform)) return
-                    if (state.moveToCell(offset, section)) return
+                    if (state.moveToCell(offset, section, currentMaxRows)) return
                     val target = state.findItemAt(offset, section)
                     if (target != null) {
                         state.onTargeting(
