@@ -598,6 +598,11 @@ public final class AttestationUtils {
             Integer parsed = parsePatchLevel(customLevel.vendor, isLong);
             if (parsed != null) return parsed;
         }
+        String vendorPatch = SystemProperties.get("ro.vendor.build.security_patch");
+        if (!vendorPatch.isEmpty()) {
+            Integer parsed = parsePatchLevel(vendorPatch, isLong);
+            if (parsed != null) return parsed;
+        }
         return convertPatchLevel(Build.VERSION.SECURITY_PATCH, isLong);
     }
 
