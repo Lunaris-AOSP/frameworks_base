@@ -14,6 +14,7 @@ import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.Region;
+import android.graphics.RuntimeShader;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,12 +29,121 @@ public final class AxBlurRimPainter {
     private static final float[] EDGE_ALPHAS = {0f, 0.7f, 1f, 0.5f, 0f};
     private static final float[] GLOW_DEPTHS = {0f, 0.08f, 0.2f, 0.4f, 0.65f, 1f};
     private static final float[] GLOW_ALPHAS = {0f, 1f, 0.72f, 0.38f, 0.12f, 0f};
+    private static final float DIRECTIONAL_LIGHT_Z = -0.05f;
+
+    private static final String DIRECTIONAL_GLASS_AGSL = ""
+            + "uniform float4 uRect;\n"
+            + "uniform float4 uCornerRadii;\n"
+            + "uniform float4 uRimColor;\n"
+            + "uniform float uAlpha;\n"
+            + "uniform float uShapeEdgePx;\n"
+            + "uniform float uShapeEdgePow;\n"
+            + "uniform float3 uDirectionalLightDirection;\n"
+            + "uniform float uDirectionalLightIntensity;\n"
+            + "uniform float uDirectionalLightOppositeIntensity;\n"
+            + "uniform float uDirectionalLightAngleRange;\n"
+            + "\n"
+            + "float smooth5Map(float t) {\n"
+            + "    t = mix(0.5, 1.0, t);\n"
+            + "    t = clamp(t, 0.0, 1.0);\n"
+            + "    t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);\n"
+            + "    return (t - 0.5) * 2.0;\n"
+            + "}\n"
+            + "\n"
+            + "float smooth5_vertical(float x, float k) {\n"
+            + "    float t = pow(clamp(x, 0.0, 1.0), k);\n"
+            + "    return smooth5Map(t);\n"
+            + "}\n"
+            + "\n"
+            + "float curve(float x, float powRatio) {\n"
+            + "    if (x >= 0.85) return 1.0;\n"
+            + "    float c = smooth5_vertical(clamp(x, 0.0, 1.0), 0.5);\n"
+            + "    return 1.0 - pow(1.0 - c, powRatio);\n"
+            + "}\n"
+            + "\n"
+            + "float box(float2 p, float2 b, float r) {\n"
+            + "    float2 d = abs(p) - b + r;\n"
+            + "    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;\n"
+            + "}\n"
+            + "\n"
+            + "float rawSdf(float2 p, float2 b) {\n"
+            + "    float r = (p.y < 0.0)\n"
+            + "        ? ((p.x < 0.0) ? uCornerRadii.x : uCornerRadii.y)\n"
+            + "        : ((p.x < 0.0) ? uCornerRadii.w : uCornerRadii.z);\n"
+            + "    r = clamp(r, 0.0, min(b.x, b.y));\n"
+            + "    return box(p, b, r);\n"
+            + "}\n"
+            + "\n"
+            + "half curvedSdf(float2 p, float2 b, float edge, float edgePow) {\n"
+            + "    float d = rawSdf(p, b);\n"
+            + "    if (d < -edge) {\n"
+            + "        d = -edge;\n"
+            + "    } else if (d < 0.0) {\n"
+            + "        float per = -d / edge;\n"
+            + "        d = -curve(per, edgePow) * edge;\n"
+            + "    }\n"
+            + "    return half(d);\n"
+            + "}\n"
+            + "\n"
+            + "half3 calculateNormal(float2 pos, float2 halfSize, float edge, float edgePow) {\n"
+            + "    float eps = 1.0;\n"
+            + "    half rightSdf = curvedSdf(pos + float2(eps, 0.0), halfSize, edge, edgePow);\n"
+            + "    half leftSdf = curvedSdf(pos - float2(eps, 0.0), halfSize, edge, edgePow);\n"
+            + "    half topSdf = curvedSdf(pos + float2(0.0, eps), halfSize, edge, edgePow);\n"
+            + "    half bottomSdf = curvedSdf(pos - float2(0.0, eps), halfSize, edge, edgePow);\n"
+            + "    half2 xyGradient = half2((rightSdf - leftSdf) * half(0.5),\n"
+            + "            (topSdf - bottomSdf) * half(0.5));\n"
+            + "    return normalize(half3(xyGradient, half(1.0)));\n"
+            + "}\n"
+            + "\n"
+            + "half calculateLighting(half3 normal, half3 lightDirection, half intensity) {\n"
+            + "    half3 normalizedLightDir = normalize(lightDirection);\n"
+            + "    half dotProduct = dot(normal, normalizedLightDir);\n"
+            + "    half reflectionAngle = acos(clamp(dotProduct, half(-1.0), half(1.0)));\n"
+            + "    half angleRange = max(half(0.05), half(uDirectionalLightAngleRange));\n"
+            + "    half angleFactor = half(1.0) - (reflectionAngle / (half(3.1415926) * angleRange));\n"
+            + "    half adjustedIntensity = max(intensity * angleFactor, half(0.0));\n"
+            + "    return max(dotProduct, half(0.0)) * adjustedIntensity;\n"
+            + "}\n"
+            + "\n"
+            + "half4 main(float2 xy) {\n"
+            + "    float2 size = uRect.zw - uRect.xy;\n"
+            + "    if (size.x <= 0.0 || size.y <= 0.0) return half4(0.0);\n"
+            + "    float2 halfSize = size * 0.5;\n"
+            + "    float2 pos = (xy - uRect.xy) - halfSize;\n"
+            + "    float edge = clamp(uShapeEdgePx, 1.0, min(halfSize.x, halfSize.y));\n"
+            + "    float rawD = rawSdf(pos, halfSize);\n"
+            + "    if (rawD >= 0.0 || rawD <= -edge) return half4(0.0);\n"
+            + "    half d = curvedSdf(pos, halfSize, edge, uShapeEdgePow);\n"
+            + "    half sdf = -d / half(edge);\n"
+            + "    if (sdf <= half(0.0) || (half(1.0) - sdf) <= half(0.0001)) return half4(0.0);\n"
+            + "    half3 n = calculateNormal(pos, halfSize, edge, uShapeEdgePow);\n"
+            + "    half2 nlmXY = n.xy;\n"
+            + "    half3 lightNormal = half3(nlmXY.x, -nlmXY.y,\n"
+            + "            max(half(0.0), sqrt(max(half(0.0), half(1.0) - dot(nlmXY, nlmXY)))));\n"
+            + "    half3 lightDir = half3(uDirectionalLightDirection);\n"
+            + "    half lighting1 = calculateLighting(lightNormal, lightDir,\n"
+            + "            half(uDirectionalLightIntensity));\n"
+            + "    half lighting2 = calculateLighting(lightNormal,\n"
+            + "            lightDir * half3(-1.0, -1.0, 1.0),\n"
+            + "            half(uDirectionalLightOppositeIntensity));\n"
+            + "    half combined = max(lighting1 + lighting2, half(0.0));\n"
+            + "    half rawLight = pow(combined * half(0.5), half(0.85));\n"
+            + "    half rimLight = rawLight / (rawLight + half(0.85));\n"
+            + "    half outerAa = smoothstep(half(0.0), half(1.2), half(-rawD));\n"
+            + "    half outAlpha = clamp(rimLight * outerAa * half(uRimColor.a) * half(uAlpha),\n"
+            + "            half(0.0), half(1.0));\n"
+            + "    return half4(half3(uRimColor.rgb) * outAlpha, outAlpha);\n"
+            + "}\n";
 
     private final Path mOutline = new Path();
     private final RectF mRect = new RectF();
     private final Paint mPaint = new Paint();
     private final Paint mLayerPaint = new Paint();
+    private final Paint mShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private RuntimeShader mDirectionalShader;
+    private boolean mShaderFailed;
     private AxBlurCustomization.Rim mCachedStyle;
     private float mCachedDensity;
     private float[] mCachedRadii;
@@ -86,6 +196,18 @@ public final class AxBlurRimPainter {
         }
         final float[] radii = (cornerRadii != null && cornerRadii.length >= 8) ? cornerRadii : null;
         final float radius = Float.isFinite(cornerRadius) ? Math.max(0f, cornerRadius) : 0f;
+        final int clampedAlpha = Math.max(0, Math.min(255, alpha));
+        if (style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS
+                && clipPath == null
+                && canvas.isHardwareAccelerated()
+                && drawDirectionalGlass(canvas, style, density, left, top, right, bottom,
+                        radius, radii, clampedAlpha, colorFilter)) {
+            if (!mMeshes.isEmpty()) {
+                mMeshes = Collections.emptyList();
+                mCachedStyle = null;
+            }
+            return;
+        }
         final int pathGeneration = clipPath != null ? clipPath.getGenerationId() : -1;
         if (mCachedStyle == null
                 || !mCachedStyle.matches(style)
@@ -118,7 +240,6 @@ public final class AxBlurRimPainter {
             mCachedPathGeneration = pathGeneration;
         }
         if (mMeshes.isEmpty()) return;
-        final int clampedAlpha = Math.max(0, Math.min(255, alpha));
         final int save = canvas.save();
         try {
             canvas.clipRect(mRect);
@@ -157,6 +278,68 @@ public final class AxBlurRimPainter {
         } finally {
             canvas.restoreToCount(save);
         }
+    }
+
+    private boolean drawDirectionalGlass(
+            Canvas canvas,
+            AxBlurCustomization.Rim style,
+            float density,
+            float left,
+            float top,
+            float right,
+            float bottom,
+            float radius,
+            @Nullable float[] radii,
+            int clampedAlpha,
+            @Nullable ColorFilter colorFilter) {
+        if (mShaderFailed) return false;
+        if (mDirectionalShader == null) {
+            try {
+                mDirectionalShader = new RuntimeShader(DIRECTIONAL_GLASS_AGSL);
+            } catch (RuntimeException e) {
+                mShaderFailed = true;
+                return false;
+            }
+        }
+        final float tl = radii != null ? (radii[0] + radii[1]) * 0.5f : radius;
+        final float tr = radii != null ? (radii[2] + radii[3]) * 0.5f : radius;
+        final float br = radii != null ? (radii[4] + radii[5]) * 0.5f : radius;
+        final float bl = radii != null ? (radii[6] + radii[7]) * 0.5f : radius;
+        final double rad = Math.toRadians(style.lightAngleDeg);
+        final float dirX = (float) Math.cos(rad);
+        final float dirY = (float) Math.sin(rad);
+        final float edgePx = Math.max(1f, style.glassEdgeWidthDp * density);
+        final float edgePow = Math.max(0.5f, style.glassEdgePower);
+        final float totalAlpha = (Color.alpha(style.color) / 255f)
+                * style.strength
+                * (clampedAlpha / 255f);
+        if (totalAlpha <= 0f) return true;
+
+        mDirectionalShader.setFloatUniform("uRect", left, top, right, bottom);
+        mDirectionalShader.setFloatUniform("uCornerRadii", tl, tr, br, bl);
+        mDirectionalShader.setFloatUniform("uRimColor",
+                Color.red(style.color) / 255f,
+                Color.green(style.color) / 255f,
+                Color.blue(style.color) / 255f,
+                1f);
+        mDirectionalShader.setFloatUniform("uAlpha", totalAlpha);
+        mDirectionalShader.setFloatUniform("uShapeEdgePx", edgePx);
+        mDirectionalShader.setFloatUniform("uShapeEdgePow", edgePow);
+        mDirectionalShader.setFloatUniform("uDirectionalLightDirection",
+                dirX, dirY, DIRECTIONAL_LIGHT_Z);
+        mDirectionalShader.setFloatUniform("uDirectionalLightIntensity",
+                Math.max(0f, style.lightIntensity));
+        mDirectionalShader.setFloatUniform("uDirectionalLightOppositeIntensity",
+                Math.max(0f, style.oppositeLightIntensity));
+        mDirectionalShader.setFloatUniform("uDirectionalLightAngleRange",
+                Math.max(0.05f, style.lightAngleRange));
+
+        mRect.set(left, top, right, bottom);
+        mShaderPaint.setShader(mDirectionalShader);
+        mShaderPaint.setColorFilter(colorFilter);
+        mShaderPaint.setAlpha(255);
+        canvas.drawRect(mRect, mShaderPaint);
+        return true;
     }
 
     private boolean sameRadii(@Nullable float[] radii) {
@@ -216,28 +399,118 @@ public final class AxBlurRimPainter {
             if (inwardVotes < 0 || (inwardVotes == 0 && signedArea < 0f)) {
                 for (int i = 0; i < normals.length; i++) normals[i] = -normals[i];
             }
-            if (style.glowDepthDp > 0f && style.glowAlpha > 0f) {
-                result.add(buildMesh(
-                        points,
-                        normals,
-                        style,
-                        Math.min(style.glowDepthDp * density, maxDepth),
-                        GLOW_DEPTHS,
-                        GLOW_ALPHAS,
-                        style.glowAlpha));
-            }
-            if (style.edgeWidthDp > 0f) {
-                result.add(buildMesh(
-                        points,
-                        normals,
-                        style,
-                        Math.min(style.edgeWidthDp * density, maxDepth),
-                        EDGE_DEPTHS,
-                        EDGE_ALPHAS,
-                        1f));
+            if (style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS) {
+                final float bevelPx = Math.min(Math.max(1f, style.glassEdgeWidthDp * density),
+                        maxDepth);
+                result.add(buildDirectionalFallbackMesh(points, normals, style, bevelPx));
+            } else {
+                if (style.glowDepthDp > 0f && style.glowAlpha > 0f) {
+                    result.add(buildMesh(
+                            points,
+                            normals,
+                            style,
+                            Math.min(style.glowDepthDp * density, maxDepth),
+                            GLOW_DEPTHS,
+                            GLOW_ALPHAS,
+                            style.glowAlpha));
+                }
+                if (style.edgeWidthDp > 0f) {
+                    result.add(buildMesh(
+                            points,
+                            normals,
+                            style,
+                            Math.min(style.edgeWidthDp * density, maxDepth),
+                            EDGE_DEPTHS,
+                            EDGE_ALPHAS,
+                            1f));
+                }
             }
         } while (measure.nextContour());
         return result;
+    }
+
+    private Mesh buildDirectionalFallbackMesh(
+            float[] points,
+            float[] normals,
+            AxBlurCustomization.Rim style,
+            float depth) {
+        final int count = points.length / 2;
+        final float[] depths = GLOW_DEPTHS;
+        final float[] alphas = GLOW_ALPHAS;
+        final float[] vertices = new float[count * depths.length * 2];
+        final int[] colors = new int[count * depths.length];
+        final short[] indices = new short[count * (depths.length - 1) * 6];
+        final int rgb = style.color & 0x00ffffff;
+        final double rad = Math.toRadians(style.lightAngleDeg);
+        final float dirX = (float) Math.cos(rad);
+        final float dirY = (float) Math.sin(rad);
+        final float angleDenom = (float) (Math.PI * Math.max(0.05f, style.lightAngleRange));
+        final float baseAlpha = Color.alpha(style.color) * style.strength;
+        final float[] depthLimits = new float[count];
+        Arrays.fill(depthLimits, depth);
+        for (int i = 0; i < count; i++) {
+            final int previous = (i + count - 1) % count;
+            final int next = (i + 1) % count;
+            final float dnx = normals[next * 2] - normals[previous * 2];
+            final float dny = normals[next * 2 + 1] - normals[previous * 2 + 1];
+            final float change = (float) Math.sqrt(dnx * dnx + dny * dny);
+            if (change > 0.0001f) {
+                final float dx = points[next * 2] - points[previous * 2];
+                final float dy = points[next * 2 + 1] - points[previous * 2 + 1];
+                final float limit = (float) Math.sqrt(dx * dx + dy * dy) / change * 0.95f;
+                if (depth > limit) depthLimits[i] = limit;
+            }
+        }
+
+        for (int i = 0; i < count; i++) {
+            final float nx = normals[i * 2];
+            final float ny = normals[i * 2 + 1];
+            final float outX = -nx;
+            final float outY = ny;
+            final float l1 = directionalLightTerm(outX, outY, dirX, dirY, angleDenom,
+                    style.lightIntensity);
+            final float l2 = directionalLightTerm(outX, outY, -dirX, -dirY, angleDenom,
+                    style.oppositeLightIntensity);
+            final float combined = Math.max(0f, l1 + l2);
+            final float raw = (float) Math.pow(combined * 0.5f, 0.85);
+            final float rimLight = raw / (raw + 0.85f);
+            final float peakAlpha = baseAlpha * rimLight;
+            for (int level = 0; level < depths.length; level++) {
+                final int vertex = level * count + i;
+                final float inset = depthLimits[i] * depths[level];
+                vertices[vertex * 2] = points[i * 2] + nx * inset;
+                vertices[vertex * 2 + 1] = points[i * 2 + 1] + ny * inset;
+                final int a = Math.max(0, Math.min(255, Math.round(peakAlpha * alphas[level])));
+                colors[vertex] = rgb | (a << 24);
+            }
+        }
+        int index = 0;
+        for (int level = 0; level < depths.length - 1; level++) {
+            for (int i = 0; i < count; i++) {
+                final int next = (i + 1) % count;
+                final int outer = level * count + i;
+                final int outerNext = level * count + next;
+                final int inner = outer + count;
+                final int innerNext = outerNext + count;
+                indices[index++] = (short) outer;
+                indices[index++] = (short) outerNext;
+                indices[index++] = (short) inner;
+                indices[index++] = (short) inner;
+                indices[index++] = (short) outerNext;
+                indices[index++] = (short) innerNext;
+            }
+        }
+        return new Mesh(vertices, colors, indices, -1f);
+    }
+
+    private static float directionalLightTerm(
+            float nx, float ny, float lx, float ly, float angleDenom, float intensity) {
+        if (intensity <= 0f) return 0f;
+        final float dot = Math.max(-1f, Math.min(1f, nx * lx + ny * ly));
+        if (dot <= 0f) return 0f;
+        final float angle = (float) Math.acos(dot);
+        final float angleFactor = Math.max(0f, 1f - angle / angleDenom);
+        return dot * intensity * angleFactor;
     }
 
     private Mesh buildMesh(
