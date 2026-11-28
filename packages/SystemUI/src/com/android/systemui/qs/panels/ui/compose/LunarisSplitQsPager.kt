@@ -297,16 +297,25 @@ internal fun ContentScope.LunarisSplitQsPager(
                     }
                 }
                 LunarisSplitQsPage.MEDIA -> {
-                    val mediaVisible =
-                        viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing
-                    val mediaPlaying =
-                        mediaVisible &&
-                            viewModel.panelExpansionFraction >= 1f &&
-                            panelSwipeProgress() < 0f &&
-                            pagerState.currentPage == LunarisSplitQsPage.MEDIA.index &&
-                            !pagerState.isScrollInProgress &&
-                            !railPressed &&
-                            !axQsViewModel.isShadeBeingDragged
+                    val currentPanelSwipeProgress by rememberUpdatedState(panelSwipeProgress)
+                    val mediaVisible by remember(viewModel, pagerState) {
+                        derivedStateOf {
+                            viewModel.isQsVisibleAndAnyShadeExpanded &&
+                                !viewModel.isEditing &&
+                                abs(pagerState.currentPage - LunarisSplitQsPage.MEDIA.index) <= 1
+                        }
+                    }
+                    val mediaPlaying by remember(viewModel, pagerState, axQsViewModel) {
+                        derivedStateOf {
+                            mediaVisible &&
+                                viewModel.panelExpansionFraction >= 1f &&
+                                currentPanelSwipeProgress() < 0f &&
+                                pagerState.currentPage == LunarisSplitQsPage.MEDIA.index &&
+                                !pagerState.isScrollInProgress &&
+                                !railPressed &&
+                                !axQsViewModel.isShadeBeingDragged
+                        }
+                    }
                     Box(
                         modifier =
                             Modifier.fillMaxSize()

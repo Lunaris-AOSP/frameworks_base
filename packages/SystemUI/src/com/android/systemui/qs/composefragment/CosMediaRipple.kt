@@ -38,6 +38,7 @@ fun Modifier.cosMediaRipple(
 ): Modifier {
     val progress = remember { Animatable(1f) }
     var lastTrigger by remember { mutableStateOf(trigger) }
+    val rippleHolder = remember { MediaRippleHolder() }
 
     LaunchedEffect(trigger, enabled) {
         val triggerChanged = trigger != lastTrigger
@@ -51,16 +52,11 @@ fun Modifier.cosMediaRipple(
     }
 
     if (!enabled || trigger == null) return this
-    val ripple =
-        remember {
-            runCatching { MediaRipple() }
-                .onFailure { Log.w("CosMediaRipple", "Could not create the media ripple", it) }
-                .getOrNull()
-        } ?: return this
     return drawWithContent {
         drawContent()
         val p = progress.value
         if (p < 1f && size.width > 0f && size.height > 0f) {
+            val ripple = rippleHolder.getOrCreate() ?: return@drawWithContent
             drawIntoCanvas {
                 val canvas = it.nativeCanvas
                 if (canvas.isHardwareAccelerated) {
@@ -77,6 +73,25 @@ fun Modifier.cosMediaRipple(
                 }
             }
         }
+    }
+}
+
+private class MediaRippleHolder {
+    private var ripple: MediaRipple? = null
+    private var failed = false
+
+    fun getOrCreate(): MediaRipple? {
+        if (failed) return null
+        ripple?.let { return it }
+        val created =
+            runCatching { MediaRipple() }
+                .onFailure {
+                    failed = true
+                    Log.w("CosMediaRipple", "Could not create the media ripple", it)
+                }
+                .getOrNull()
+        ripple = created
+        return created
     }
 }
 

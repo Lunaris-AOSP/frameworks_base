@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +109,9 @@ internal fun ContentScope.LunarisQsTileFolder(
     val cosTileBackground by rememberUpdatedState(LocalLunarisQsCosTileBackground.current)
     val iconOnlyActiveColor by rememberUpdatedState(LocalLunarisQsIconOnlyActiveColor.current)
     val tileScale by rememberUpdatedState(LocalTileScale.current)
+    val tileHaptic by rememberUpdatedState(LocalAxTileHaptic.current)
+    val tileAnimationStyle by rememberUpdatedState(LocalAxTileAnimationStyle.current)
+    val fullColorDualTargetTiles by rememberUpdatedState(LocalAxFullColorDualTargetTiles.current)
     val bySpec = remember(tiles) { tiles.associateBy { it.spec.spec } }
     val directCount = LunarisQsTileFolderController.directTileCount(span, folder.tileSpecs.size)
     var dialog by remember(id, layout) { mutableStateOf<SystemUIDialog?>(null) }
@@ -137,6 +142,9 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalLunarisQsCosTileBackground provides cosTileBackground,
                                 LocalLunarisQsIconOnlyActiveColor provides iconOnlyActiveColor,
                                 LocalTileScale provides tileScale,
+                                LocalAxTileHaptic provides tileHaptic,
+                                LocalAxTileAnimationStyle provides tileAnimationStyle,
+                                LocalAxFullColorDualTargetTiles provides fullColorDualTargetTiles,
                             ) {
                                 this@LunarisQsTileFolder.LunarisFolderScreen(
                                     folder = currentFolder,
@@ -160,7 +168,14 @@ internal fun ContentScope.LunarisQsTileFolder(
         }
     }
     DisposableEffect(id, layout) { onDispose { dialog?.dismiss() } }
-    LaunchedEffect(listening()) { if (!listening()) dialog?.dismiss() }
+    val currentListening by rememberUpdatedState(listening)
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentListening() }
+            .distinctUntilChanged()
+            .collect { isListening ->
+                if (!isListening) dialog?.dismiss()
+            }
+    }
     CompositionLocalProvider(LocalAxQsTileStyle provides (folder.tileStyle ?: panelStyle)) {
         LunarisFolderPreview(
             specs = folder.tileSpecs,

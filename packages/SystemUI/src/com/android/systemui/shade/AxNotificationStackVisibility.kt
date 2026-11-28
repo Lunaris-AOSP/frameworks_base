@@ -24,25 +24,35 @@ class AxNotificationStackVisibility {
     private var separateShadeCollapsing = false
 
     fun update(view: View, visible: Boolean) {
-        requestedVisibility = if (visible) View.VISIBLE else View.INVISIBLE
+        val next = if (visible) View.VISIBLE else View.INVISIBLE
+        if (requestedVisibility == next && view.visibility == targetVisibility(next)) return
+        requestedVisibility = next
         apply(view)
     }
 
     fun setQuickQsHidden(view: View, hidden: Boolean) {
-        requestedVisibility = requestedVisibility ?: view.visibility
+        val req = requestedVisibility ?: view.visibility
+        if (requestedVisibility == req && quickQsHidden == hidden) return
+        requestedVisibility = req
         quickQsHidden = hidden
         apply(view)
     }
 
     fun setSeparateShadeCollapsing(view: View, collapsing: Boolean) {
-        requestedVisibility = requestedVisibility ?: view.visibility
+        val req = requestedVisibility ?: view.visibility
+        if (requestedVisibility == req && separateShadeCollapsing == collapsing) return
+        requestedVisibility = req
         separateShadeCollapsing = collapsing
         apply(view)
     }
 
+    private fun targetVisibility(requested: Int): Int =
+        if (quickQsHidden || separateShadeCollapsing) View.INVISIBLE else requested
+
     private fun apply(view: View) {
-        view.visibility =
-            if (quickQsHidden || separateShadeCollapsing) View.INVISIBLE
-            else requestedVisibility ?: view.visibility
+        val target = targetVisibility(requestedVisibility ?: view.visibility)
+        if (view.visibility != target) {
+            view.visibility = target
+        }
     }
 }

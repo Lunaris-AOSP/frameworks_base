@@ -165,19 +165,21 @@ internal fun AlbumCoverArtwork(
 ) {
     Box(modifier.clip(RoundedCornerShape(cornerRadius))) {
         Crossfade(
-            targetState = rememberAxMediaArtwork(artwork).artwork,
+            targetState = rememberAxMediaArtwork(artwork, maxDimension = 256).artwork,
             animationSpec = tween(if (LocalMediaAnimationsEnabled.current) 250 else 0),
             label = "LunarisAlbumCoverArtwork",
             modifier = Modifier.fillMaxSize(),
         ) { currentArtwork ->
             when (currentArtwork) {
-                is IconModel.Loaded ->
+                is IconModel.Loaded -> {
+                    val bitmap = remember(currentArtwork) { currentArtwork.asImageBitmap() }
                     Image(
-                        bitmap = currentArtwork.asImageBitmap(),
+                        bitmap = bitmap,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
                 is IconModel.Resource ->
                     Image(
                         painter = painterResource(currentArtwork.resId),

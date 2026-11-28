@@ -102,11 +102,10 @@ fun AxMediaCarousel(
                 state = pagerState,
                 modifier =
                     Modifier.fillMaxWidth()
-                        .clip(carouselShape)
                         .mediaCarouselScroll(pagerState, behavior.isCarouselScrollFalseTouch),
                 userScrollEnabled = isSwipingEnabled,
                 pageSpacing = 8.dp,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 0,
                 key = { index: Int -> cards[index].key },
             ) { pageIndex: Int ->
                 val cardModifier =

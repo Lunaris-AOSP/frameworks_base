@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,11 +50,22 @@ internal data class LunarisQsGradient(
     fun sliderBrush(): Brush? = brush.takeIf { enabled }
 }
 
+private val DisabledLunarisQsGradient =
+    LunarisQsGradient(
+        enabled = false,
+        sliderOnly = false,
+        startColor = Color.Transparent,
+        endColor = Color.Transparent,
+        contentColor = Color.White,
+        brush = RotatedLinearGradientBrush(Color.Transparent, Color.Transparent, 0),
+    )
+
 @Composable
 internal fun rememberLunarisQsGradient(
     settings: LunarisQsGradientSettings = LocalLunarisQsGradientSettings.current,
     rotationOffset: Int = 0,
 ): LunarisQsGradient {
+    if (!settings.enabled) return DisabledLunarisQsGradient
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     return remember(settings, primary, secondary, rotationOffset) {
@@ -91,27 +101,35 @@ internal fun rememberLunarisQsGradient(
     }
 }
 
-private class RotatedLinearGradientBrush(
+private data class RotatedLinearGradientBrush(
     private val startColor: Color,
     private val endColor: Color,
     private val rotation: Int,
 ) : ShaderBrush() {
-    override fun createShader(size: Size): Shader {
+    private val dirX: Float
+    private val dirY: Float
+    private val startArgb = startColor.toArgb()
+    private val endArgb = endColor.toArgb()
+
+    init {
         val angle = Math.toRadians(rotation.toDouble())
-        val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+        dirX = cos(angle).toFloat()
+        dirY = sin(angle).toFloat()
+    }
+
+    override fun createShader(size: Size): Shader {
         val extent =
-            (abs(size.width * direction.x) + abs(size.height * direction.y)).coerceAtLeast(1f)
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val halfExtent = extent / 2f
-        val start = center - direction * halfExtent
-        val end = center + direction * halfExtent
+            (abs(size.width * dirX) + abs(size.height * dirY)).coerceAtLeast(1f)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val halfExtent = extent * 0.5f
         return LinearGradient(
-            start.x,
-            start.y,
-            end.x,
-            end.y,
-            startColor.toArgb(),
-            endColor.toArgb(),
+            cx - dirX * halfExtent,
+            cy - dirY * halfExtent,
+            cx + dirX * halfExtent,
+            cy + dirY * halfExtent,
+            startArgb,
+            endArgb,
             Shader.TileMode.CLAMP,
         )
     }

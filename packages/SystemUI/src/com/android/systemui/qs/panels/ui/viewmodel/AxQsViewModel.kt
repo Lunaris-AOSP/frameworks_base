@@ -83,6 +83,7 @@ import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -167,8 +168,38 @@ constructor(
     val isShadeBeingDragged by
         hydrator.hydratedStateOf(
             traceName = "isShadeBeingDragged",
-            initialValue = true,
+            initialValue = false,
             source = shadeInteractor.isUserInteracting,
+        )
+    val tileAnimationStyle by
+        hydrator.hydratedStateOf(
+            traceName = "tileAnimationStyle",
+            initialValue = repository.tileAnimationStyle.value,
+            source = repository.tileAnimationStyle,
+        )
+    val tileHapticEnabled by
+        hydrator.hydratedStateOf(
+            traceName = "tileHapticEnabled",
+            initialValue = repository.tileHapticEnabled.value,
+            source = repository.tileHapticEnabled,
+        )
+    val brightnessSliderHapticEnabled by
+        hydrator.hydratedStateOf(
+            traceName = "brightnessSliderHapticEnabled",
+            initialValue = repository.brightnessSliderHapticEnabled.value,
+            source = repository.brightnessSliderHapticEnabled,
+        )
+    val volumeSliderHapticEnabled by
+        hydrator.hydratedStateOf(
+            traceName = "volumeSliderHapticEnabled",
+            initialValue = repository.volumeSliderHapticEnabled.value,
+            source = repository.volumeSliderHapticEnabled,
+        )
+    val headerClockStyle by
+        hydrator.hydratedStateOf(
+            traceName = "headerClockStyle",
+            initialValue = repository.headerClockStyle.value,
+            source = repository.headerClockStyle,
         )
     @Suppress("DEPRECATION")
     val isShadeTracking by
@@ -285,7 +316,7 @@ constructor(
                     }
                 })
                 awaitClose { manager.setListening(null) }
-            },
+            }.distinctUntilChanged(),
         )
     private val defaultTileIds = QSHost.getDefaultSpecs(context.resources)
     private val normalDefaultColumns by
@@ -856,7 +887,7 @@ constructor(
             AxQsLayout.QS -> qsSpans
             AxQsLayout.QS_NETWORK -> qsNetworkSpans
             AxQsLayout.QS_CUSTOM -> qsCustomSpans
-            AxQsLayout.SPLIT_SHADE -> landscapeSpans + splitShadeSpans
+            AxQsLayout.SPLIT_SHADE -> splitShadeSpans
         }
     }
 
@@ -901,11 +932,14 @@ constructor(
         folders: Map<String, LunarisQsTileFolder>,
     ) = repository.saveLayout(layout, controls, tiles, controlSpans, positions, stacks, folders)
 
-    fun folders(layout: AxQsLayout): Map<String, LunarisQsTileFolder> {
+    fun folders(
+        layout: AxQsLayout,
+        activeStacks: Map<String, List<String>> = stacks(layout),
+    ): Map<String, LunarisQsTileFolder> {
         return LunarisQsTileFolderController.active(
             tileFolders[layout].orEmpty(),
             order(layout, AxQsGridSection.CONTROLS).orEmpty(),
-            stacks(layout).values.flatten().toSet(),
+            activeStacks.values.flatten().toSet(),
         )
     }
 

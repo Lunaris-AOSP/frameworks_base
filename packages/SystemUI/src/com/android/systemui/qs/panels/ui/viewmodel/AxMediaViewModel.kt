@@ -86,6 +86,17 @@ constructor(
 
     private val activeSessions by derivedStateOf { sessions.filter { it.isDisplayable() } }
 
+    private val controlVisibleSessions by derivedStateOf {
+        activeSessions.filter { it.isVisibleOn(AxMediaSurface.CONTROL) }
+    }
+    private val separateQqsVisibleSessions by derivedStateOf {
+        activeSessions.filter { it.isVisibleOn(AxMediaSurface.SEPARATE_QQS) }
+    }
+    private val lockscreenVisibleSessions by derivedStateOf {
+        activeSessions.filter { it.isVisibleOn(AxMediaSurface.LOCKSCREEN) }
+    }
+    private val sessionsByKey by derivedStateOf { sessions.associateBy { it.key } }
+
     val currentSession by derivedStateOf {
         val selected = sessions.getOrNull(interactor.currentCarouselIndex)
         selected?.takeIf { it.isDisplayable() } ?: activeSessions.firstOrNull()
@@ -127,7 +138,7 @@ constructor(
             .distinctUntilChanged()
             .stateIn(
                 applicationScope,
-                SharingStarted.WhileSubscribed(),
+                SharingStarted.WhileSubscribed(5_000L),
                 bluetoothController.isBluetoothConnected,
             )
 
@@ -150,19 +161,22 @@ constructor(
     }
 
     fun visibleSessions(surface: AxMediaSurface): List<MediaSessionModel> {
-        return activeSessions.filter { it.isVisibleOn(surface) }
+        return when (surface) {
+            AxMediaSurface.CONTROL -> controlVisibleSessions
+            AxMediaSurface.SEPARATE_QQS -> separateQqsVisibleSessions
+            AxMediaSurface.LOCKSCREEN -> lockscreenVisibleSessions
+        }
     }
 
     fun currentSession(surface: AxMediaSurface): MediaSessionModel? {
         val visible = visibleSessions(surface)
-        return visible.firstOrNull { it.key == currentSession?.key } ?: visible.firstOrNull()
+        val selectedKey = currentSession?.key
+        return visible.firstOrNull { it.key == selectedKey } ?: visible.firstOrNull()
     }
 
     fun hasVisibleSessions(surface: AxMediaSurface): Boolean = visibleSessions(surface).isNotEmpty()
 
-    fun sessionForKey(sessionKey: Any): MediaSessionModel? {
-        return sessions.firstOrNull { it.key == sessionKey }
-    }
+    fun sessionForKey(sessionKey: Any): MediaSessionModel? = sessionsByKey[sessionKey]
 
     fun isSessionVisible(sessionKey: Any, surface: AxMediaSurface): Boolean {
         return sessionForKey(sessionKey)?.isVisibleOn(surface) == true
@@ -211,8 +225,15 @@ constructor(
     }
 
     fun progress(session: MediaSessionModel): Float {
-        if (scrubbingTrack == Triple(session.key, session.title, session.subtitle))
+        val track = scrubbingTrack
+        if (
+            track != null &&
+                track.first == session.key &&
+                track.second == session.title &&
+                track.third == session.subtitle
+        ) {
             return scrubProgress
+        }
         if (session.durationMs <= 0L) return 0f
         return (session.positionMs.toFloat() / session.durationMs).coerceIn(0f, 1f)
     }

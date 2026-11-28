@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +92,6 @@ import com.android.systemui.qs.panels.ui.compose.AxQsControlCornerRadius
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
 import com.android.systemui.qs.panels.ui.compose.MaterialMediaExpandedPopup
-import com.android.systemui.qs.panels.ui.compose.SharedMediaState
 import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
 import com.android.systemui.qs.panels.ui.compose.axQsControlShape
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
@@ -166,7 +166,8 @@ fun AxMediaPanel(
     val sessions = viewModel.visibleSessions(surface)
     val currentSession = viewModel.currentSession(surface)
     val lastMediaPackage by viewModel.lastMediaPackage.collectAsStateWithLifecycle()
-    val expandedMediaState = rememberMediaState()
+    val mediaStyle by viewModel.mediaStyle.collectAsStateWithLifecycle()
+    val mediaWideStyle by viewModel.mediaWideStyle.collectAsStateWithLifecycle()
     val hasVisibleMedia = sessions.isNotEmpty() || showPlaceholder
 
     LaunchedEffect(viewModel, currentSession?.key) {
@@ -180,8 +181,11 @@ fun AxMediaPanel(
         AxMediaCard(
             viewModel = viewModel,
             session = currentSession,
-            expandedMediaState = expandedMediaState,
             lastMediaPackage = lastMediaPackage,
+            mediaStyle = mediaStyle,
+            mediaWideStyle = mediaWideStyle,
+            notificationMediaStyle = notificationMediaStyle,
+            keyguardState = keyguardState,
             span = span,
             interactive = interactive,
             allowGuts = false,
@@ -193,8 +197,6 @@ fun AxMediaPanel(
         return
     }
 
-    val mediaStyle by viewModel.mediaStyle.collectAsStateWithLifecycle()
-    val mediaWideStyle by viewModel.mediaWideStyle.collectAsStateWithLifecycle()
     val shape =
         mediaCardShape(
             span,
@@ -225,7 +227,6 @@ fun AxMediaPanel(
         if (surface == AxMediaSurface.SEPARATE_QQS) {
             modifier
                 .fillMaxSize()
-                .clip(shape)
                 .mediaOverscrollToDismiss(
                     enabled = gesturesEnabled,
                     canDismiss = { !viewModel.isSwipeFalseTouch() },
@@ -251,8 +252,11 @@ fun AxMediaPanel(
                 AxMediaCard(
                     viewModel = viewModel,
                     session = session,
-                    expandedMediaState = expandedMediaState,
                     lastMediaPackage = lastMediaPackage,
+                    mediaStyle = mediaStyle,
+                    mediaWideStyle = mediaWideStyle,
+                    notificationMediaStyle = notificationMediaStyle,
+                    keyguardState = keyguardState,
                     span = span,
                     interactive = interactive,
                     allowGuts = allowGuts,
@@ -290,8 +294,11 @@ fun AxMediaPanel(
 private fun AxMediaCard(
     viewModel: AxMediaViewModel,
     session: MediaSessionModel?,
-    expandedMediaState: SharedMediaState,
     lastMediaPackage: String?,
+    mediaStyle: LunarisQsMediaStyle,
+    mediaWideStyle: LunarisQsMediaStyle,
+    notificationMediaStyle: LunarisQsNotificationMediaStyle,
+    keyguardState: KeyguardState,
     span: AxQsSpan,
     interactive: Boolean,
     allowGuts: Boolean,
@@ -301,9 +308,6 @@ private fun AxMediaCard(
     motionArtAllowedToPlay: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val mediaStyle by viewModel.mediaStyle.collectAsStateWithLifecycle()
-    val mediaWideStyle by viewModel.mediaWideStyle.collectAsStateWithLifecycle()
-    val notificationMediaStyle by viewModel.notificationMediaStyle.collectAsStateWithLifecycle()
     val shape =
         mediaCardShape(
             span,
@@ -314,7 +318,6 @@ private fun AxMediaCard(
         )
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
-    val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val layout =
         when {
             surface == AxMediaSurface.SEPARATE_QQS ->
@@ -343,10 +346,17 @@ private fun AxMediaCard(
         }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var showExpandedPopup by remember(session?.key, isLandscape) { mutableStateOf(false) }
-    val gutsVisible =
-        allowGuts &&
-            layout != AxMediaLayout.SingleTile &&
-            session?.let(viewModel::isGutsVisible) == true
+    var pendingPopupExpandable by remember(session?.key, isLandscape) {
+        mutableStateOf<com.android.systemui.animation.Expandable?>(null)
+    }
+    LaunchedEffect(interactive) {
+        if (!interactive && showExpandedPopup) {
+            showExpandedPopup = false
+            pendingPopupExpandable = null
+        }
+    }
+    val gutsSupported = allowGuts && layout != AxMediaLayout.SingleTile
+    val gutsVisible = gutsSupported && session?.let(viewModel::isGutsVisible) == true
     val statusGlowEnabled =
         when (surface) {
             AxMediaSurface.CONTROL ->
@@ -359,6 +369,8 @@ private fun AxMediaCard(
         statusGlowEnabled &&
             interactive &&
             motionArtVisible &&
+            motionArtAllowedToPlay &&
+            !isShadeInteracting &&
             !gutsVisible &&
             !showExpandedPopup &&
             keyguardState != KeyguardState.OFF &&
@@ -504,12 +516,11 @@ private fun AxMediaCard(
                             viewModel.closeGuts()
                         } else if (session != null && isLandscape) {
                             viewModel.openSession(session, expandable)
-                        } else if (session != null && expandedMediaState.controller != null) {
+                        } else if (session != null) {
+                            pendingPopupExpandable = expandable
                             showExpandedPopup = true
-                        } else if (session == null) {
-                            viewModel.openLastMediaApp(expandable)
                         } else {
-                            viewModel.openSession(session, expandable)
+                            viewModel.openLastMediaApp(expandable)
                         }
                     },
                     onClickLabel = clickLabel,
@@ -527,148 +538,185 @@ private fun AxMediaCard(
                         },
                 )
         ) {
-            AnimatedContent(
-                targetState = gutsVisible,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                label = "AxMediaGuts",
-                modifier = Modifier.fillMaxSize(),
-            ) { showGuts ->
-                if (showGuts && session != null) {
-                    MediaGuts(
-                        session = session,
-                        viewModel = viewModel,
-                        colors = colors,
-                        compact = span.columns == 1,
-                        surface = surface,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        if (session != null && usesBackgroundArtwork) {
-                            MediaArtwork(
-                                artwork = artworkState,
-                                overlayColor = colors.background,
-                                motionArt = motionArt,
-                                motionArtPlaying = motionArtPlaying,
-                                scrim =
-                                    when (layout) {
-                                        AxMediaLayout.Notification -> AxMediaArtworkScrim.TopLit
-                                        AxMediaLayout.OneUiCompact -> AxMediaArtworkScrim.CenterLit
-                                        else -> AxMediaArtworkScrim.Default
-                                    },
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = layout,
-                            transitionSpec = {
-                                ((fadeIn(tween(180)) +
-                                        scaleIn(tween(220), initialScale = 0.96f)) togetherWith
-                                        (fadeOut(tween(120)) +
-                                            scaleOut(tween(160), targetScale = 1.04f)))
-                                    .using(sizeTransform = null)
-                            },
-                            contentAlignment = Alignment.Center,
-                            contentKey = { it },
-                            label = "AxMediaLayout",
-                            modifier = Modifier.fillMaxSize(),
-                        ) { mediaLayout ->
-                            when (mediaLayout) {
-                                AxMediaLayout.Notification ->
-                                    NotificationMediaContent(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        colors = colors,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                        fitToTile = surface == AxMediaSurface.CONTROL,
-                                    )
-                                AxMediaLayout.OneUiCompact ->
-                                    LunarisOneUiMediaPlayer(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        colors = colors,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                    )
-                                AxMediaLayout.SingleTile ->
-                                    SingleTileMediaContent(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        colors = colors,
-                                        interactive = interactive,
-                                    )
-                                AxMediaLayout.Wide ->
-                                    LunarisWideMediaPlayer(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                        motionArt = motionArt,
-                                        motionArtPlaying = motionArtPlaying,
-                                    )
-                                AxMediaLayout.Box ->
-                                    LunarisBoxMediaPlayer(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                        motionArt = motionArt,
-                                        motionArtPlaying = motionArtPlaying,
-                                    )
-                                AxMediaLayout.AlbumCover ->
-                                    LunarisAlbumCoverMediaPlayer(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                        motionArt = motionArt,
-                                        motionArtPlaying = motionArtPlaying,
-                                    )
-                                AxMediaLayout.OneRow ->
-                                    OneRowMediaContent(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        colors = colors,
-                                        interactive = interactive,
-                                        maxActions = mediaActionLimit(span.columns),
-                                        hasMultipleSessions = hasMultipleSessions,
-                                    )
-                                AxMediaLayout.Compact ->
-                                    CompactMediaContent(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        colors = colors,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                    )
-                                AxMediaLayout.Expanded ->
-                                    ExpandedMediaContent(
-                                        session = session,
-                                        viewModel = viewModel,
-                                        span = span,
-                                        colors = colors,
-                                        interactive = interactive,
-                                        hasMultipleSessions = hasMultipleSessions,
-                                        fitToNotification = surface == AxMediaSurface.SEPARATE_QQS,
-                                    )
-                            }
+            val mediaBody: @Composable () -> Unit = {
+                Box(Modifier.fillMaxSize()) {
+                    if (session != null && usesBackgroundArtwork) {
+                        MediaArtwork(
+                            artwork = artworkState,
+                            overlayColor = colors.background,
+                            motionArt = motionArt,
+                            motionArtPlaying = motionArtPlaying,
+                            scrim =
+                                when (layout) {
+                                    AxMediaLayout.Notification -> AxMediaArtworkScrim.TopLit
+                                    AxMediaLayout.OneUiCompact -> AxMediaArtworkScrim.CenterLit
+                                    else -> AxMediaArtworkScrim.Default
+                                },
+                        )
+                    }
+                    AnimatedContent(
+                        targetState = layout,
+                        transitionSpec = {
+                            ((fadeIn(tween(180)) +
+                                    scaleIn(tween(220), initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(120)) +
+                                        scaleOut(tween(160), targetScale = 1.04f)))
+                                .using(sizeTransform = null)
+                        },
+                        contentAlignment = Alignment.Center,
+                        contentKey = { it },
+                        label = "AxMediaLayout",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { mediaLayout ->
+                        when (mediaLayout) {
+                            AxMediaLayout.Notification ->
+                                NotificationMediaContent(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    colors = colors,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                    fitToTile = surface == AxMediaSurface.CONTROL,
+                                )
+                            AxMediaLayout.OneUiCompact ->
+                                LunarisOneUiMediaPlayer(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    colors = colors,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                )
+                            AxMediaLayout.SingleTile ->
+                                SingleTileMediaContent(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    colors = colors,
+                                    interactive = interactive,
+                                )
+                            AxMediaLayout.Wide ->
+                                LunarisWideMediaPlayer(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                    motionArt = motionArt,
+                                    motionArtPlaying = motionArtPlaying,
+                                )
+                            AxMediaLayout.Box ->
+                                LunarisBoxMediaPlayer(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                    motionArt = motionArt,
+                                    motionArtPlaying = motionArtPlaying,
+                                )
+                            AxMediaLayout.AlbumCover ->
+                                LunarisAlbumCoverMediaPlayer(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                    motionArt = motionArt,
+                                    motionArtPlaying = motionArtPlaying,
+                                )
+                            AxMediaLayout.OneRow ->
+                                OneRowMediaContent(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    colors = colors,
+                                    interactive = interactive,
+                                    maxActions = mediaActionLimit(span.columns),
+                                    hasMultipleSessions = hasMultipleSessions,
+                                )
+                            AxMediaLayout.Compact ->
+                                CompactMediaContent(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    colors = colors,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                )
+                            AxMediaLayout.Expanded ->
+                                ExpandedMediaContent(
+                                    session = session,
+                                    viewModel = viewModel,
+                                    span = span,
+                                    colors = colors,
+                                    interactive = interactive,
+                                    hasMultipleSessions = hasMultipleSessions,
+                                    fitToNotification = surface == AxMediaSurface.SEPARATE_QQS,
+                                )
                         }
                     }
                 }
             }
+            if (gutsSupported) {
+                AnimatedContent(
+                    targetState = gutsVisible,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "AxMediaGuts",
+                    modifier = Modifier.fillMaxSize(),
+                ) { showGuts ->
+                    if (showGuts && session != null) {
+                        MediaGuts(
+                            session = session,
+                            viewModel = viewModel,
+                            colors = colors,
+                            compact = span.columns == 1,
+                            surface = surface,
+                        )
+                    } else {
+                        mediaBody()
+                    }
+                }
+            } else {
+                mediaBody()
+            }
         }
     }
-    if (
-        !isLandscape &&
-            showExpandedPopup &&
-            session != null &&
-            expandedMediaState.controller != null
-    ) {
-        MaterialMediaExpandedPopup(
-            mediaState = expandedMediaState,
-            onDismiss = { showExpandedPopup = false },
+    if (!isLandscape && showExpandedPopup && session != null) {
+        AxMediaExpandedPopupHost(
+            onDismiss = {
+                showExpandedPopup = false
+                pendingPopupExpandable = null
+            },
+            onFallbackOpen = {
+                showExpandedPopup = false
+                val exp = pendingPopupExpandable
+                pendingPopupExpandable = null
+                if (exp != null) {
+                    viewModel.openSession(session, exp)
+                }
+            },
             motionArtEnabled = motionArtEnabled && motionArtVisible,
             motionArtPlaying = motionArtAllowedToPlay && !isShadeInteracting,
         )
+    }
+}
+
+@Composable
+private fun AxMediaExpandedPopupHost(
+    onDismiss: () -> Unit,
+    onFallbackOpen: () -> Unit,
+    motionArtEnabled: Boolean,
+    motionArtPlaying: Boolean,
+) {
+    val expandedMediaState = rememberMediaState()
+    var initialized by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        initialized = true
+        onDispose {}
+    }
+    if (expandedMediaState.controller != null) {
+        MaterialMediaExpandedPopup(
+            mediaState = expandedMediaState,
+            onDismiss = onDismiss,
+            motionArtEnabled = motionArtEnabled,
+            motionArtPlaying = motionArtPlaying,
+        )
+    } else if (initialized) {
+        LaunchedEffect(Unit) { onFallbackOpen() }
     }
 }
 

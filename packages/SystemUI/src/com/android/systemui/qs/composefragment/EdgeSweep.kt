@@ -11,17 +11,21 @@ import android.graphics.RuntimeShader
 import android.view.animation.PathInterpolator
 
 internal class EdgeSweep {
-    private val glow = Layer(GLOW_CURVE, GLOW_CURVE_MIX, GLOW_SPREAD)
-    private val line = Layer(LINE_CURVE, LINE_CURVE_MIX, LINE_SPREAD)
-    private var startTurn = 0.25f
+    private val shader = RuntimeShader(SOURCE)
+    private val paint = Paint().apply { shader = this@EdgeSweep.shader }
+    private var hasVisibleOutput = false
 
-    fun setStartAngle(turn: Float) {
-        startTurn = turn
+    init {
+        shader.setFloatUniform("uGlowCurve", GLOW_CURVE, GLOW_CURVE_MIX)
+        shader.setFloatUniform("uGlowSpread", GLOW_SPREAD)
+        shader.setFloatUniform("uGlowBands", GLOW_BAND, GLOW_BAND * 2f, GLOW_BAND, GLOW_BAND * 2f)
+        shader.setFloatUniform("uLineCurve", LINE_CURVE, LINE_CURVE_MIX)
+        shader.setFloatUniform("uLineSpread", LINE_SPREAD)
     }
 
     fun setProgress(progress: Float, alpha: Float = 1f) {
         val turn =
-            if (progress < TRAVEL_END) startTurn + (1f - startTurn) * ease(progress / TRAVEL_END)
+            if (progress < TRAVEL_END) START_TURN + (1f - START_TURN) * ease(progress / TRAVEL_END)
             else 1f
 
         val glowLevel =
@@ -31,7 +35,6 @@ internal class EdgeSweep {
                 progress < TRAVEL_END -> 1f - ease((progress - HOLD_END) / (TRAVEL_END - HOLD_END))
                 else -> 0f
             } * alpha
-        glow.set(turn, GLOW_BAND, GLOW_BAND, GLOW_NEAR_ALPHA * glowLevel, GLOW_FAR_ALPHA * glowLevel)
 
         val lineLevel =
             when {
@@ -39,6 +42,13 @@ internal class EdgeSweep {
                 progress < HOLD_END -> 1f
                 else -> 1f - ease((progress - HOLD_END) / (1f - HOLD_END))
             } * alpha
+
+        val glowNear = (GLOW_NEAR_ALPHA * glowLevel).coerceIn(0f, 1f)
+        val glowFar = (GLOW_FAR_ALPHA * glowLevel).coerceIn(0f, 1f)
+        val lineAlpha = lineLevel.coerceIn(0f, 1f)
+        hasVisibleOutput = glowNear > 0f || glowFar > 0f || lineAlpha > 0f
+        if (!hasVisibleOutput) return
+
         val lineWidth =
             when {
                 progress < RISE_END -> LINE_THIN + ease(progress / RISE_END) * LINE_GROWTH
@@ -48,7 +58,10 @@ internal class EdgeSweep {
                         ease((progress - HOLD_END) / (NARROW_END - HOLD_END)) * LINE_GROWTH
                 else -> LINE_THIN
             }
-        line.set(turn, LINE_INSET, lineWidth, lineLevel, lineLevel)
+        shader.setFloatUniform("uTurn", turn)
+        shader.setFloatUniform("uGlowAlpha", glowNear, glowFar)
+        shader.setFloatUniform("uLineBands", LINE_INSET, LINE_INSET + lineWidth, LINE_INSET, LINE_INSET + lineWidth)
+        shader.setFloatUniform("uLineAlpha", lineAlpha, lineAlpha)
     }
 
     fun draw(
@@ -56,48 +69,19 @@ internal class EdgeSweep {
         width: Int,
         height: Int,
         cornerRadius: Float,
-        capsule: Boolean,
     ) {
-        if (width <= 0 || height <= 0) return
-        glow.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius, capsule)
-        line.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius, capsule)
-    }
-
-    private class Layer(curve: Float, curveMix: Float, spread: FloatArray) {
-        private val shader = RuntimeShader(SOURCE)
-        private val paint = Paint().apply { shader = this@Layer.shader }
-
-        init {
-            shader.setFloatUniform("uCurve", curve, curveMix)
-            shader.setFloatUniform("uSpread", spread)
-        }
-
-        fun set(turn: Float, inset: Float, width: Float, nearAlpha: Float, farAlpha: Float) {
-            shader.setFloatUniform("uTurn", turn)
-            shader.setFloatUniform("uBands", inset, inset + width, inset, inset + width)
-            shader.setFloatUniform(
-                "uAlpha",
-                nearAlpha.coerceIn(0f, 1f),
-                farAlpha.coerceIn(0f, 1f),
-            )
-        }
-
-        fun draw(
-            canvas: Canvas,
-            width: Float,
-            height: Float,
-            radius: Float,
-            capsule: Boolean,
-        ) {
-            shader.setFloatUniform("uSize", width, height)
-            shader.setFloatUniform("uRadius", radius)
-            shader.setFloatUniform("uCapsule", if (capsule) 1f else 0f)
-            canvas.drawRect(0f, 0f, width, height, paint)
-        }
+        if (!hasVisibleOutput || width <= 0 || height <= 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        shader.setFloatUniform("uSize", w, h)
+        shader.setFloatUniform("uRadius", cornerRadius)
+        canvas.drawRect(0f, 0f, w, h, paint)
     }
 
     companion object {
         const val DURATION_MS = 1200L
+
+        private const val START_TURN = 0.25f
 
         private val EASE = PathInterpolator(0.33f, 0f, 0.67f, 1f)
 
@@ -128,31 +112,47 @@ internal class EdgeSweep {
             """
             uniform float2 uSize;
             uniform float uRadius;
-            uniform float uCapsule;
             uniform float uTurn;
-            uniform float4 uBands;
-            uniform float4 uSpread;
-            uniform float2 uAlpha;
-            uniform float2 uCurve;
+            uniform float4 uGlowBands;
+            uniform float4 uGlowSpread;
+            uniform float2 uGlowAlpha;
+            uniform float2 uGlowCurve;
+            uniform float4 uLineBands;
+            uniform float4 uLineSpread;
+            uniform float2 uLineAlpha;
+            uniform float2 uLineCurve;
 
             ${LightShaders.ROUNDED_BOX}
-            ${LightShaders.CAPSULE}
             ${LightShaders.PERIMETER_LIGHT}
 
             half4 main(float2 xy) {
                 float2 extent = uSize * 0.5;
                 float2 pos = xy - extent;
-                float d = uCapsule > 0.5
-                    ? capsule(pos, extent)
-                    : roundedBox(pos, extent, clamp(uRadius, 0.0, min(extent.x, extent.y)));
+                float d = roundedBox(pos, extent, clamp(uRadius, 0.0, min(extent.x, extent.y)));
                 float shape = smoothstep(0.0, -$ANTI_ALIAS, d);
-                if (shape <= 0.001 || d < -max(uBands.y, uBands.w)) {
+                float maxBand = max(
+                    (uGlowAlpha.x > 0.0 || uGlowAlpha.y > 0.0) ? uGlowBands.y : 0.0,
+                    (uLineAlpha.x > 0.0 || uLineAlpha.y > 0.0) ? uLineBands.y : 0.0
+                );
+                if (shape <= 0.001 || d < -maxBand) {
                     return half4(0.0);
                 }
-                float2 light =
-                    perimeterLight(pos, extent, d, uTurn, uBands, uSpread, uCurve.x, uCurve.y);
-                float a = clamp(uAlpha.x * light.x + uAlpha.y * light.y, 0.0, 1.0);
-                return half4(a, a, a, a) * shape;
+                float glowA = 0.0;
+                if ((uGlowAlpha.x > 0.0 || uGlowAlpha.y > 0.0) && d >= -uGlowBands.y) {
+                    float2 gl = perimeterLight(
+                        pos, extent, d, uTurn, uGlowBands, uGlowSpread, uGlowCurve.x, uGlowCurve.y
+                    );
+                    glowA = clamp(uGlowAlpha.x * gl.x + uGlowAlpha.y * gl.y, 0.0, 1.0) * shape;
+                }
+                float lineA = 0.0;
+                if ((uLineAlpha.x > 0.0 || uLineAlpha.y > 0.0) && d >= -uLineBands.y) {
+                    float2 ll = perimeterLight(
+                        pos, extent, d, uTurn, uLineBands, uLineSpread, uLineCurve.x, uLineCurve.y
+                    );
+                    lineA = clamp(uLineAlpha.x * ll.x + uLineAlpha.y * ll.y, 0.0, 1.0) * shape;
+                }
+                float outA = lineA + glowA * (1.0 - lineA);
+                return half4(outA, outA, outA, outA);
             }
             """
                 .trimIndent()

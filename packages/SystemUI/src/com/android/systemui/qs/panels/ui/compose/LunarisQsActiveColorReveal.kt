@@ -61,6 +61,7 @@ internal fun Modifier.lunarisQsActiveColorReveal(
     shape: Shape,
     progress: () -> Float,
     insetWidth: Dp = 0.dp,
+    skipWhenFull: Boolean = false,
 ): Modifier = drawWithCache {
     val insetPx = insetWidth.toPx().coerceIn(0f, size.minDimension / 2f)
     val contentWidth = size.width - insetPx * 2f
@@ -70,7 +71,8 @@ internal fun Modifier.lunarisQsActiveColorReveal(
     }
 
     val outline = shape.createOutline(size, layoutDirection, this)
-    val clipPath = Path()
+    var cachedClipPath: Path? = null
+    val roundRect: RoundRect?
     val maxRadius: Float
 
     if (insetPx > 0f) {
@@ -90,23 +92,51 @@ internal fun Modifier.lunarisQsActiveColorReveal(
                 bottomRightCornerRadius = outer.bottomRightCornerRadius.insetRadius(),
                 bottomLeftCornerRadius = outer.bottomLeftCornerRadius.insetRadius(),
             )
-        clipPath.addRoundRect(insetRect)
+        roundRect = insetRect
         maxRadius = roundRectCircumradius(insetRect)
     } else {
         when (outline) {
             is Outline.Rounded -> {
-                clipPath.addRoundRect(outline.roundRect)
+                roundRect = outline.roundRect
                 maxRadius = roundRectCircumradius(outline.roundRect)
             }
             is Outline.Rectangle -> {
-                clipPath.addRect(outline.rect)
+                roundRect = RoundRect(outline.rect, CornerRadius.Zero)
                 maxRadius = hypot(size.width / 2f, size.height / 2f) + 1f
             }
             is Outline.Generic -> {
-                clipPath.addPath(outline.path)
+                roundRect = null
                 maxRadius = hypot(size.width / 2f, size.height / 2f) + 1f
             }
         }
+    }
+
+    val uniformCorner =
+        roundRect?.let { r ->
+            if (
+                r.topLeftCornerRadius == r.topRightCornerRadius &&
+                    r.topRightCornerRadius == r.bottomRightCornerRadius &&
+                    r.bottomRightCornerRadius == r.bottomLeftCornerRadius
+            ) {
+                r.topLeftCornerRadius
+            } else {
+                null
+            }
+        }
+    val rectTopLeft = roundRect?.let { Offset(it.left, it.top) }
+    val rectSize = roundRect?.let { androidx.compose.ui.geometry.Size(it.width, it.height) }
+
+    fun getClipPath(): Path {
+        cachedClipPath?.let { return it }
+        val built = Path().apply {
+            if (roundRect != null) {
+                addRoundRect(roundRect)
+            } else if (outline is Outline.Generic) {
+                addPath(outline.path)
+            }
+        }
+        cachedClipPath = built
+        return built
     }
 
     val center = Offset(size.width / 2f, size.height / 2f)
@@ -114,9 +144,19 @@ internal fun Modifier.lunarisQsActiveColorReveal(
         val p = progress().coerceIn(0f, 1f)
         if (p <= ACTIVE_REVEAL_MIN_VISIBLE) return@onDrawBehind
         if (p >= ACTIVE_REVEAL_FULL_THRESHOLD) {
-            drawPath(path = clipPath, brush = brush)
+            if (skipWhenFull) return@onDrawBehind
+            if (uniformCorner != null && rectTopLeft != null && rectSize != null) {
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    cornerRadius = uniformCorner,
+                )
+            } else {
+                drawPath(path = getClipPath(), brush = brush)
+            }
         } else {
-            clipPath(clipPath) {
+            clipPath(getClipPath()) {
                 drawCircle(
                     brush = brush,
                     radius = maxRadius * p,

@@ -71,7 +71,7 @@ internal fun AndroidMediaSeekBar(
     val backgroundTint =
         remember(backgroundColor) { ColorStateList.valueOf(backgroundColor.toArgb()) }
 
-    key(style, enabled) {
+    key(style) {
         var isTrackingTouch by remember { mutableStateOf(false) }
         AndroidView(
             factory = { context ->
@@ -166,6 +166,10 @@ internal fun AndroidMediaSeekBar(
                 }
             },
             update = { seekBar ->
+                if (!enabled && isTrackingTouch) {
+                    isTrackingTouch = false
+                    currentOnScrubFinished(CANCELLED_DRAG)
+                }
                 seekBar.max = durationMs.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
                 if (!isTrackingTouch) {
                     seekBar.progress =
@@ -173,8 +177,12 @@ internal fun AndroidMediaSeekBar(
                             .roundToInt()
                             .coerceIn(0, seekBar.max)
                 }
-                seekBar.isEnabled = enabled
-                seekBar.contentDescription = contentDescription
+                if (seekBar.isEnabled != enabled) {
+                    seekBar.isEnabled = enabled
+                }
+                if (seekBar.contentDescription != contentDescription) {
+                    seekBar.contentDescription = contentDescription
+                }
                 if (seekBar.progressTintList != tint) {
                     seekBar.progressTintList = tint
                     seekBar.thumbTintList = tint
@@ -183,7 +191,9 @@ internal fun AndroidMediaSeekBar(
                         setThumbColor(tint.defaultColor)
                     }
                 }
-                seekBar.progressBackgroundTintList = backgroundTint
+                if (seekBar.progressBackgroundTintList != backgroundTint) {
+                    seekBar.progressBackgroundTintList = backgroundTint
+                }
                 val scrubbing = isScrubbing || isTrackingTouch
                 val animate = isPlaying && !scrubbing && animationsAllowed
                 (seekBar as? GradientWaveSeekBar)?.apply {

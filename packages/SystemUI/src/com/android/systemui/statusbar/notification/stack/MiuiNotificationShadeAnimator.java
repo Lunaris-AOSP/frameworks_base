@@ -35,24 +35,43 @@ final class MiuiNotificationShadeAnimator {
     private boolean mFinishedForInteraction;
     private boolean mFromLeft;
     private boolean mRunning;
+    private boolean mInvalidatePending;
 
     MiuiNotificationShadeAnimator(NotificationStackScrollLayout host) {
         mHost = host;
     }
 
+    private void invalidateHost() {
+        if (mHost.getVisibility() != View.VISIBLE) return;
+        if (!mInvalidatePending) {
+            mInvalidatePending = true;
+            mHost.invalidate();
+        }
+    }
+
     void setExpansion(float expansion, boolean enabled, boolean fromLeft) {
-        mExpansion = MiuiQsMotion.clamp(expansion);
-        if (!enabled && !mEnabled) return;
+        float clamped = MiuiQsMotion.clamp(expansion);
+        if (!enabled && !mEnabled) {
+            mExpansion = clamped;
+            return;
+        }
+        if (mExpansion == clamped && mEnabled == enabled && mFromLeft == fromLeft
+                && !mRunning && mExpansion <= 0f) {
+            return;
+        }
+        mExpansion = clamped;
         mEnabled = enabled;
         updateAppearance(fromLeft);
     }
 
     void setSwiping(boolean swiping) {
+        if (mSwiping == swiping) return;
         mSwiping = swiping;
         updateAppearance(mFromLeft);
     }
 
     void setLaunching(boolean launching) {
+        if (mLaunching == launching) return;
         mLaunching = launching;
         if (launching) cancel();
     }
@@ -65,38 +84,61 @@ final class MiuiNotificationShadeAnimator {
         if (!mShowing || !mRunning) return false;
         mFinishedForInteraction = true;
         for (int i = 0; i < mItems.size(); i++) {
+            View child = mItems.keyAt(i);
             ItemMotion item = mItems.valueAt(i);
             item.snap(1f);
             item.target = 1f;
+            item.applyAlpha(child, 1f);
         }
         mRunning = false;
-        mHost.invalidate();
+        invalidateHost();
         return true;
+    }
+
+    private void resetAllAlpha() {
+        for (int i = 0; i < mItems.size(); i++) {
+            mItems.valueAt(i).applyAlpha(mItems.keyAt(i), 1f);
+        }
     }
 
     private void updateAppearance(boolean fromLeft) {
         boolean visible = mHost.getVisibility() == View.VISIBLE;
+        boolean prevShowing = mShowing;
+        boolean prevRunning = mRunning;
         boolean showing = mAppearance.update(mExpansion,
                 mEnabled && visible, mSwiping);
         if (!showing || mSwiping) mFinishedForInteraction = false;
         if (mExpansion <= 0f || (showing && !mShowing)) mFromLeft = fromLeft;
         mShowing = showing;
+        boolean inactive = !mEnabled || mExpansion <= 0f || mSwiping || !visible;
+        boolean updatedAny = false;
         for (int i = 0; i < mItems.size(); i++) {
+            View child = mItems.keyAt(i);
             ItemMotion item = mItems.valueAt(i);
-            if (!mEnabled || mExpansion <= 0f || mSwiping || !showing || !visible) {
-                item.update(visible && item.active, item.distance);
+            if (inactive || !showing) {
+                if (item.update(visible && item.active, false, 0f, 0f)) {
+                    updatedAny = true;
+                }
+            }
+            if (inactive || mFinishedForInteraction) {
+                item.applyAlpha(child, 1f);
             }
         }
-        if (!mEnabled || mExpansion <= 0f || mSwiping || mFinishedForInteraction || !visible) {
+        if (inactive || mFinishedForInteraction) {
             mRunning = false;
         }
-        mHost.invalidate();
+        if (prevShowing != mShowing || prevRunning != mRunning || updatedAny
+                || (mEnabled && visible && mExpansion > 0f && !mSwiping && !mFinishedForInteraction)) {
+            invalidateHost();
+        }
     }
 
     void prepareFrame(float left, float top, float right, float bottom) {
+        mInvalidatePending = false;
         if (!mEnabled || mExpansion <= 0f || mSwiping || mLaunching
                 || mFinishedForInteraction || mHost.getVisibility() != View.VISIBLE) {
-            mRunning = false;
+            if (mRunning) mRunning = false;
+            resetAllAlpha();
             return;
         }
         mViewport.set(left, top, right, bottom);
@@ -129,9 +171,10 @@ final class MiuiNotificationShadeAnimator {
                 mItems.put(child, item);
             }
             item.bounds.set(mChildBounds);
-            float distance = MiuiQsMotion.distance(item.bounds.centerX(), item.bounds.centerY(),
-                    mCornerX, mHeaderY, width, height);
-            item.update(active, distance);
+            item.update(active, true, width, height);
+            float alpha = (!item.active || item.isAt(1f))
+                    ? 1f : MiuiQsMotion.clamp(item.appearance.value.getValue());
+            item.applyAlpha(child, alpha);
         }
         mRunning = false;
         for (int i = 0; i < mItems.size(); i++) {
@@ -151,7 +194,8 @@ final class MiuiNotificationShadeAnimator {
                 || mFinishedForInteraction) return true;
         ItemMotion item = mItems.get(child);
         return item == null || ((!mRunning || item.active)
-                && (!item.active || MiuiQsMotion.clamp(item.appearance.value.getValue()) > 0f));
+                && (!item.active || Math.round(255f * MiuiQsMotion.clamp(
+                        item.appearance.value.getValue())) > 0));
     }
 
     int prepareCanvas(Canvas canvas, View child) {
@@ -162,19 +206,11 @@ final class MiuiNotificationShadeAnimator {
         float centerX = item.bounds.centerX();
         float centerY = item.bounds.centerY();
         float scale = MiuiQsMotion.scale(item.appearance.value.getValue());
-        float alpha = MiuiQsMotion.clamp(item.appearance.value.getValue());
         int saveCount = canvas.save();
         canvas.translate(
                 MiuiQsMotion.translation(centerX, mCornerX, item.horizontal.value.getValue()),
                 MiuiQsMotion.translation(centerY, mHeaderY, item.vertical.value.getValue()));
         canvas.scale(scale, scale, centerX, centerY);
-        if (alpha < 1f) {
-            float padding = Math.max(child.getElevation(), child.getTranslationZ())
-                    + 24f * mHost.getResources().getDisplayMetrics().density;
-            canvas.saveLayerAlpha(item.bounds.left - padding, item.bounds.top - padding,
-                    item.bounds.right + padding, item.bounds.bottom + padding,
-                    Math.round(255f * alpha));
-        }
         return saveCount;
     }
 
@@ -194,14 +230,22 @@ final class MiuiNotificationShadeAnimator {
 
     void remove(View child) {
         ItemMotion item = mItems.remove(child);
-        if (item != null) item.snap(1f);
+        if (item != null) {
+            item.snap(1f);
+            item.applyAlpha(child, 1f);
+        }
     }
 
     void cancel() {
-        for (int i = 0; i < mItems.size(); i++) mItems.valueAt(i).snap(1f);
+        for (int i = 0; i < mItems.size(); i++) {
+            View child = mItems.keyAt(i);
+            ItemMotion item = mItems.valueAt(i);
+            item.snap(1f);
+            item.applyAlpha(child, 1f);
+        }
         mItems.clear();
         mRunning = false;
-        mHost.invalidate();
+        invalidateHost();
     }
 
     private final class ItemMotion {
@@ -214,36 +258,51 @@ final class MiuiNotificationShadeAnimator {
         boolean delaying;
         float distance;
         float target = Float.NaN;
+        float appliedAlpha = 1f;
 
         ItemMotion(float initial) {
-            appearance = new Progress(mHost, initial);
-            horizontal = new Progress(mHost, initial);
-            vertical = new Progress(mHost, initial);
+            Runnable invalidate = MiuiNotificationShadeAnimator.this::invalidateHost;
+            appearance = new Progress(invalidate, initial);
+            horizontal = new Progress(invalidate, initial);
+            vertical = new Progress(invalidate, initial);
         }
 
-        void update(boolean visible, float newDistance) {
+        void applyAlpha(View child, float alpha) {
+            if (appliedAlpha != alpha) {
+                appliedAlpha = alpha;
+                child.setTransitionAlpha(alpha);
+            }
+        }
+
+        boolean update(boolean visible, boolean computeDistance, float panelWidth,
+                float panelHeight) {
             active = visible;
             float next = mFinishedForInteraction ? 1f : mEnabled
                     ? MiuiQsMotion.itemTarget(mExpansion <= 0f, mExpansion >= 1f, mShowing,
                             active, true, mSwiping) : 1f;
             if (!mEnabled || mExpansion <= 0f || mSwiping || !active || mFinishedForInteraction
                     || !ValueAnimator.areAnimatorsEnabled()) {
+                boolean changed = target != next || !isAt(next);
                 snap(next);
                 target = next;
-                return;
+                return changed;
             }
-            if (target == next) return;
+            if (target == next) return false;
             mHost.removeCallbacks(reveal);
             delaying = false;
-            distance = newDistance;
+            if (computeDistance) {
+                distance = MiuiQsMotion.distance(bounds.centerX(), bounds.centerY(),
+                        mCornerX, mHeaderY, panelWidth, panelHeight);
+            }
             target = next;
-            if (isAt(next)) return;
+            if (isAt(next)) return true;
             if (next == 1f && isAt(0f)) {
                 delaying = true;
                 mHost.postDelayed(reveal, MiuiQsMotion.showDelayMillis(distance));
             } else {
                 animate();
             }
+            return true;
         }
 
         void animate() {
@@ -277,12 +336,12 @@ final class MiuiNotificationShadeAnimator {
         final FloatValueHolder value;
         final SpringAnimation animation;
 
-        Progress(View host, float initial) {
+        Progress(Runnable invalidate, float initial) {
             value = new FloatValueHolder(initial);
             animation = new SpringAnimation(value);
             animation.setSpring(new SpringForce(initial));
             animation.setMinimumVisibleChange(MiuiQsMotion.VISIBILITY_THRESHOLD);
-            animation.addUpdateListener((spring, current, velocity) -> host.invalidate());
+            animation.addUpdateListener((spring, current, velocity) -> invalidate.run());
         }
 
         void animate(float target, MiuiQsMotion.SpringParameters parameters) {

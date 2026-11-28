@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -87,14 +88,15 @@ internal fun LunarisFlashlightSlider(
             )
         val onOffDescription =
             stringResource(if (state.enabled) R.string.switch_bar_on else R.string.switch_bar_off)
+        val locale = LocalConfiguration.current.locales[0]
+        val percentFormatter = remember(locale) { NumberFormat.getPercentInstance(locale) }
         val description =
             when {
                 !state.available -> stringResource(R.string.quick_settings_flashlight_camera_in_use)
                 state.supportsStrength ->
                     listOf(
                             onOffDescription,
-                            NumberFormat.getPercentInstance()
-                                .format(level.toDouble() / state.maxLevel),
+                            percentFormatter.format(level.toDouble() / state.maxLevel),
                         )
                         .joinToString(", ")
                 else -> onOffDescription

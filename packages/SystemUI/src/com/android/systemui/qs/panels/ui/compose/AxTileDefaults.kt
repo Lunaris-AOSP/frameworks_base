@@ -56,6 +56,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -90,6 +91,12 @@ val LocalTileScale = staticCompositionLocalOf { 1f }
 val LocalAxQsTileStyle = staticCompositionLocalOf { AxQsTileStyle.PILL }
 val LocalLunarisQsBluetoothTileStyle =
     staticCompositionLocalOf { LunarisQsBluetoothTileStyle.CLASSIC }
+val LocalAxTileAnimationStyle = staticCompositionLocalOf { 0 }
+val LocalAxTileHaptic = staticCompositionLocalOf { true }
+val LocalAxBrightnessSliderHaptic = staticCompositionLocalOf { true }
+val LocalAxVolumeSliderHaptic = staticCompositionLocalOf { true }
+val LocalAxHeaderClockStyle = staticCompositionLocalOf { 0 }
+val LocalAxFullColorDualTargetTiles = staticCompositionLocalOf { false }
 
 @Composable
 fun computeTileScale(): Float {
@@ -162,25 +169,35 @@ internal fun axQsTileShape(
 @Composable
 internal fun animateAxQsInsetTileShape(active: Boolean): RoundedCornerShape {
     val pill = LocalAxQsTileStyle.current.usesPillShape(active)
-    val corner by animateIntAsState(if (pill) 50 else 25, label = "AxQsInsetTileShape")
-    return RoundedCornerShape(percent = corner)
+    val corner = animateIntAsState(if (pill) 50 else 25, label = "AxQsInsetTileShape")
+    return remember(corner) {
+        val cornerSize =
+            object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float =
+                    shapeSize.minDimension * (corner.value / 100f)
+            }
+        RoundedCornerShape(cornerSize)
+    }
 }
 
 @Composable
 internal fun animateAxQsTileShape(span: AxQsSpan, state: Int): RoundedCornerShape {
-    val pillProgress by animateFloatAsState(
-        targetValue = if (usesPillShape(span, LocalAxQsTileStyle.current, state)) 1f else 0f,
-        label = "AxQsTileShape",
-    )
+    val pillProgress =
+        animateFloatAsState(
+            targetValue = if (usesPillShape(span, LocalAxQsTileStyle.current, state)) 1f else 0f,
+            label = "AxQsTileShape",
+        )
     return remember(pillProgress) {
-        val corner = object : CornerSize {
-            override fun toPx(shapeSize: Size, density: Density): Float {
-                val pillRadius = shapeSize.minDimension / 2f
-                val squareRadius = with(density) { AxQsControlCornerRadius.toPx() }
-                    .coerceAtMost(pillRadius)
-                return squareRadius + (pillRadius - squareRadius) * pillProgress.coerceIn(0f, 1f)
+        val corner =
+            object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float {
+                    val pillRadius = shapeSize.minDimension / 2f
+                    val squareRadius =
+                        with(density) { AxQsControlCornerRadius.toPx() }.coerceAtMost(pillRadius)
+                    return squareRadius +
+                        (pillRadius - squareRadius) * pillProgress.value.coerceIn(0f, 1f)
+                }
             }
-        }
         RoundedCornerShape(corner)
     }
 }
@@ -232,32 +249,45 @@ fun AxLargeTileContent(
 
     if (span.rows == 1) {
         val useDualTargetStyle = isDualTarget && colors.iconBackground != Color.Transparent
-        val iconBaseColor =
-            if (useDualTargetStyle && tileState != STATE_UNAVAILABLE) {
-                AxTileColorsDefaults.inactiveDualTargetTileColors().iconBackground
-            } else {
-                colors.iconBackground
-            }
-        val animatedIconBackgroundColor by
-            animateColorAsState(
-                targetValue = iconBaseColor,
-                label = "AxQsDualTargetIconBackgroundColor",
-            )
-        val iconActiveReveal =
-            animateLunarisQsActiveReveal(
-                active = useDualTargetStyle && tileState == STATE_ACTIVE,
-                label = "AxQsDualTargetIconActiveReveal",
-            )
-        val activeIconBrush =
-            rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
         val scale = LocalTileScale.current
+        val dualTargetBgModifier =
+            if (useDualTargetStyle) {
+                val iconBaseColor =
+                    if (tileState != STATE_UNAVAILABLE) {
+                        AxTileColorsDefaults.inactiveDualTargetTileColors().iconBackground
+                    } else {
+                        colors.iconBackground
+                    }
+                val animatedIconBackgroundColor =
+                    animateColorAsState(
+                        targetValue = iconBaseColor,
+                        label = "AxQsDualTargetIconBackgroundColor",
+                    )
+                val iconActiveReveal =
+                    animateLunarisQsActiveReveal(
+                        active = tileState == STATE_ACTIVE,
+                        label = "AxQsDualTargetIconActiveReveal",
+                    )
+                val activeIconBrush =
+                    rememberLunarisQsGradient().tileBrush()
+                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                Modifier.clip(iconShape)
+                    .drawBehind { drawRect(animatedIconBackgroundColor.value) }
+                    .lunarisQsActiveColorReveal(
+                        brush = activeIconBrush,
+                        shape = iconShape,
+                        progress = { iconActiveReveal.value },
+                    )
+            } else {
+                Modifier
+            }
         val iconTargetModifier =
             if (useDualTargetStyle) {
                 Modifier.size(CommonTileDefaults.ToggleTargetSize * scale)
             } else {
                 Modifier.fillMaxHeight().width(48.dp)
             }
-        val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
+        val longPressLabel = if (onLongClick != null) longPressLabelSettings() else null
         val focusBorderColor = MaterialTheme.colorScheme.secondary
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -270,15 +300,7 @@ fun AxLargeTileContent(
             Box(
                 modifier =
                     iconTargetModifier
-                        .thenIf(useDualTargetStyle) {
-                            Modifier.clip(iconShape)
-                                .background(animatedIconBackgroundColor, iconShape)
-                                .lunarisQsActiveColorReveal(
-                                    brush = activeIconBrush,
-                                    shape = iconShape,
-                                    progress = { iconActiveReveal.value },
-                                )
-                        }
+                        .then(dualTargetBgModifier)
                         .thenIf(toggleClick != null) {
                             Modifier.borderOnFocus(color = focusBorderColor, iconShape.topEnd)
                                 .combinedClickable(
@@ -411,22 +433,12 @@ private fun AxCenteredDeviceTileContent(
     modifier: Modifier = Modifier,
 ) {
     val scale = LocalTileScale.current
-    val animatedLabelColor by animateColorAsState(colors.label, label = "BluetoothTileLabelColor")
-    val animatedSecondaryLabelColor by
+    val animatedLabelColor = animateColorAsState(colors.label, label = "BluetoothTileLabelColor")
+    val animatedSecondaryLabelColor =
         animateColorAsState(colors.secondaryLabel, label = "BluetoothTileSecondaryLabelColor")
-    val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
+    val longPressLabel = if (onLongClick != null) longPressLabelSettings() else null
     val focusBorderColor = MaterialTheme.colorScheme.secondary
     val iconShape = RoundedCornerShape(12.dp)
-    val activeIconBrush =
-        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
-    val iconBaseColor =
-        if (!iconOnlyActiveColor) {
-            Color.Transparent
-        } else if (tileState == STATE_UNAVAILABLE) {
-            colors.iconBackground
-        } else {
-            LocalAndroidColorScheme.current.surfaceEffect2
-        }
 
     Column(
         modifier =
@@ -448,14 +460,25 @@ private fun AxCenteredDeviceTileContent(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(64.dp * scale)
-                    .lunarisQsAnimatedIconBackground(
-                        inactiveColor = iconBaseColor,
-                        active = iconOnlyActiveColor && tileState == STATE_ACTIVE,
-                        activeBrush = activeIconBrush,
-                    )
-            )
+            if (iconOnlyActiveColor) {
+                val activeIconBrush =
+                    rememberLunarisQsGradient().tileBrush()
+                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                val iconBaseColor =
+                    if (tileState == STATE_UNAVAILABLE) {
+                        colors.iconBackground
+                    } else {
+                        LocalAndroidColorScheme.current.surfaceEffect2
+                    }
+                Box(
+                    Modifier.size(64.dp * scale)
+                        .lunarisQsAnimatedIconBackground(
+                            inactiveColor = iconBaseColor,
+                            active = tileState == STATE_ACTIVE,
+                            activeBrush = activeIconBrush,
+                        )
+                )
+            }
             if (deviceArtwork != null) {
                 Image(
                     painter = rememberDrawablePainter(deviceArtwork),
@@ -482,14 +505,14 @@ private fun AxCenteredDeviceTileContent(
             TileLabel(
                 text = label,
                 style = MaterialTheme.typography.titleSmallEmphasized.copy(textAlign = TextAlign.Center),
-                color = { animatedLabelColor },
+                color = { animatedLabelColor.value },
                 isVisible = isVisible,
             )
             if (!secondaryLabel.isNullOrEmpty()) {
                 TileLabel(
                     text = secondaryLabel,
                     style = MaterialTheme.typography.labelMedium.copy(textAlign = TextAlign.Center),
-                    color = { animatedSecondaryLabelColor },
+                    color = { animatedSecondaryLabelColor.value },
                     isVisible = isVisible,
                     modifier =
                         Modifier.thenIf(
@@ -516,10 +539,8 @@ private fun AxLargeTileIcon(
     iconOnlyActiveColor: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
+    val longPressLabel = if (onLongClick != null) longPressLabelSettings() else null
     val focusBorderColor = MaterialTheme.colorScheme.secondary
-    val activeIconBrush =
-        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
     val chipColor =
         if (iconOnlyActiveColor) {
             if (tileState == STATE_UNAVAILABLE) {
@@ -534,14 +555,23 @@ private fun AxLargeTileIcon(
         } else {
             colors.iconBackground
         }
+    val iconBackgroundModifier =
+        if (iconOnlyActiveColor) {
+            val activeIconBrush =
+                rememberLunarisQsGradient().tileBrush()
+                    ?: SolidColor(MaterialTheme.colorScheme.primary)
+            Modifier.lunarisQsAnimatedIconBackground(
+                inactiveColor = chipColor,
+                active = tileState == STATE_ACTIVE,
+                activeBrush = activeIconBrush,
+            )
+        } else {
+            val animatedChipColor =
+                animateColorAsState(chipColor, label = "AxLargeTileIconChipColor")
+            Modifier.drawBehind { drawCircle(animatedChipColor.value) }
+        }
     Box(
-        modifier =
-            modifier
-                .lunarisQsAnimatedIconBackground(
-                    inactiveColor = chipColor,
-                    active = iconOnlyActiveColor && tileState == STATE_ACTIVE,
-                    activeBrush = activeIconBrush,
-                )
+        modifier = modifier.then(iconBackgroundModifier)
                 .thenIf(toggleClick != null) {
                     Modifier.borderOnFocus(color = focusBorderColor, CircleShape.topEnd)
                         .combinedClickable(

@@ -123,24 +123,19 @@ internal class FluidSliderWaveState(initialFraction: Float) {
     }
 }
 
+private val DisabledFluidSliderWaveState = FluidSliderWaveState(0f)
+
 @Composable
 internal fun rememberFluidSliderWaveState(
     fraction: Float,
     enabled: Boolean,
 ): FluidSliderWaveState {
+    if (!enabled) return DisabledFluidSliderWaveState
     val state = remember { FluidSliderWaveState(fraction.coerceIn(0f, 1f)) }
     SideEffect {
-        if (enabled) {
-            state.onFractionChanged(fraction)
-        } else {
-            state.reset(fraction.coerceIn(0f, 1f))
-        }
+        state.onFractionChanged(fraction)
     }
-    LaunchedEffect(state, enabled) {
-        if (!enabled) {
-            state.reset(fraction.coerceIn(0f, 1f))
-            return@LaunchedEffect
-        }
+    LaunchedEffect(state) {
         while (true) {
             state.wakeChannel.receive()
             var lastFrameNanos = 0L
@@ -177,6 +172,17 @@ internal fun DrawScope.drawFluidSliderFill(
     val dir = if (isRtl) -1f else 1f
     val fillLength = (edgeX - startX) * dir
     if (fillLength <= 0.5f) return
+
+    if (bend == 0f && slosh == 0f) {
+        val left = minOf(startX, edgeX)
+        drawRect(
+            brush = brush,
+            topLeft = androidx.compose.ui.geometry.Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(fillLength, h),
+            alpha = alpha,
+        )
+        return
+    }
 
     val maxConcave = minOf(h * 0.44f, fillLength * 0.85f)
     val maxConvex = h * 0.44f

@@ -91,13 +91,17 @@ internal fun Modifier.lunarisQsElementMotion(
     if (onePlus != null) {
         return onePlusQsElementEntrance(motion, onePlus, row)
     }
-    val depth = ((row + 1f) / (motion.controlRows + motion.tileRows + 1f)).coerceIn(0f, 1f)
+    val totalRows = (motion.controlRows + motion.tileRows).coerceAtLeast(1)
+    val depth = ((row + 1f) / (totalRows + 1f)).coerceIn(0f, 1f)
+    val overScroll = motion.onePlusOverScroll
     return graphicsLayer {
         val expansion = motion.expansion()
         alpha = LunarisQsMotion.entranceAlpha(expansion, depth)
-        translationY =
+        val entranceY =
             (LunarisQsMotion.entranceTranslation(expansion, depth) -
                 LunarisQsMotion.entranceTranslation(expansion, 0f)).dp.toPx()
+        val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
+        translationY = entranceY + overScrollY
         val swipe = motion.swipeProgress()
         translationX =
             if (swipe >= 0f) {

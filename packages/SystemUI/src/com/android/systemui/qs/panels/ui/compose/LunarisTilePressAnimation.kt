@@ -21,6 +21,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
@@ -33,7 +34,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 @Composable
@@ -42,22 +42,18 @@ internal fun Modifier.lunarisTilePressAnimation(
     enabled: Boolean,
     secondaryInteractionSource: InteractionSource? = null,
 ): Modifier {
+    if (!enabled) return this
     val squish = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val maxEdgeMovement = with(LocalDensity.current) { 2.5.dp.toPx() }
 
-    LaunchedEffect(interactionSource, secondaryInteractionSource, enabled) {
+    LaunchedEffect(interactionSource, secondaryInteractionSource) {
         squish.snapTo(Offset.Zero)
-        if (!enabled) return@LaunchedEffect
 
         val presses = mutableSetOf<PressInteraction.Press>()
         var animation: Job? = null
         var release: CompletableDeferred<Unit>? = null
-        val interactions =
-            secondaryInteractionSource?.let {
-                merge(interactionSource.interactions, it.interactions)
-            } ?: interactionSource.interactions
 
-        interactions.collect { interaction ->
+        fun handleInteraction(interaction: Interaction) {
             when (interaction) {
                 is PressInteraction.Press -> {
                     if (presses.add(interaction) && presses.size == 1) {
@@ -102,10 +98,17 @@ internal fun Modifier.lunarisTilePressAnimation(
                 else -> Unit
             }
         }
+
+        if (secondaryInteractionSource != null) {
+            launch {
+                secondaryInteractionSource.interactions.collect(::handleInteraction)
+            }
+        }
+        interactionSource.interactions.collect(::handleInteraction)
     }
 
     return graphicsLayer {
-        val displacement = if (enabled) squish.value else Offset.Zero
+        val displacement = squish.value
         val strengthX =
             (2f * maxEdgeMovement / (size.width.coerceAtLeast(1f) * PressedSquish.x))
                 .coerceAtMost(1f)

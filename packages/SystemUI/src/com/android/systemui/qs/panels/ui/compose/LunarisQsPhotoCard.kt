@@ -15,6 +15,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
+import android.os.UserManager
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -100,7 +101,11 @@ fun LunarisQsPhotoCard(
                             unlockVersion++
                         }
                     }
-                val registered = photo.userId >= 0 && photo.fileName != null
+                val userManager = context.getSystemService(UserManager::class.java)
+                val registered =
+                    photo.userId >= 0 &&
+                        photo.fileName != null &&
+                        userManager?.isUserUnlocked(photo.userId) != true
                 if (registered) {
                     context.registerReceiverAsUser(
                         receiver,
@@ -216,6 +221,9 @@ private class PhotoView(context: Context) : View(context) {
             release()
             image = drawable
             drawable?.callback = this
+            if (drawable != null && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
+            }
         }
         if (changed || photo.filter != config.filter || photo.grayscale != config.grayscale) {
             drawable?.colorFilter = photoColorFilter(config)
@@ -241,7 +249,6 @@ private class PhotoView(context: Context) : View(context) {
             (height - drawable.intrinsicHeight * scale) * photo.positionY,
         )
         canvas.scale(scale, scale)
-        drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
         drawable.draw(canvas)
         canvas.restoreToCount(save)
         if (photo.dim > 0f) canvas.drawColor(Color.argb((photo.dim * 255).roundToInt(), 0, 0, 0))
@@ -284,7 +291,10 @@ private class PhotoView(context: Context) : View(context) {
     }
 }
 
-private fun photoColorFilter(photo: LunarisQsPhotoFrame): ColorMatrixColorFilter {
+private fun photoColorFilter(photo: LunarisQsPhotoFrame): ColorMatrixColorFilter? {
+    if (photo.filter == LunarisQsPhotoFilter.ORIGINAL && photo.grayscale == 0f) {
+        return null
+    }
     val matrix = ColorMatrix()
     when (photo.filter) {
         LunarisQsPhotoFilter.ORIGINAL -> Unit

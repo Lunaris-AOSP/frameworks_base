@@ -50,21 +50,24 @@ constructor(
     val miuiQsAnimation = repository.miuiQsAnimation
     val miuiSplitQsAnimation = repository.miuiSplitQsAnimation
     private val quickPanelOnLeft = repository.quickPanelOnLeft
+    private val panelSwipeSetting = repository.panelSwipeEnabled
     val panelSwipeEnabled =
         combine(repository.panelSwipeEnabled, panelMode) { enabled, mode ->
             enabled && mode == AxQsPanelMode.SEPARATE
         }
             .distinctUntilChanged()
-            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+            .stateIn(applicationScope, SharingStarted.Lazily, false)
 
     init {
-        shadeAnimationInteractor.isAnyCloseAnimationRunning
-            .onEach { collapsing ->
-                notificationStackScrollLayoutController
-                    .get()
-                    .setSeparateShadeCollapsing(collapsing && isSeparateShade())
-            }
-            .launchIn(applicationScope)
+        if (com.android.systemui.qs.flags.MistQsMode.isEnabled) {
+            shadeAnimationInteractor.isAnyCloseAnimationRunning
+                .onEach { collapsing ->
+                    notificationStackScrollLayoutController
+                        .get()
+                        .setSeparateShadeCollapsing(collapsing && isSeparateShade())
+                }
+                .launchIn(applicationScope)
+        }
     }
 
     fun isSeparateShade(): Boolean =
@@ -76,7 +79,7 @@ constructor(
         return if (quickPanelOnLeft.value) x < midpoint else x >= midpoint
     }
 
-    fun isPanelSwipeEnabled(): Boolean = isSeparateShade() && panelSwipeEnabled.value
+    fun isPanelSwipeEnabled(): Boolean = isSeparateShade() && panelSwipeSetting.value
 
     fun useMiuiQsAnimation(splitShade: Boolean): Boolean =
         if (splitShade || panelMode.value == AxQsPanelMode.SEPARATE) miuiSplitQsAnimation.value

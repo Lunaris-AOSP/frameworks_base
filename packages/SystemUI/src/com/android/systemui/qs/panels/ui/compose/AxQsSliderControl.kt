@@ -20,8 +20,6 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.media.AudioManager
-import android.os.UserHandle
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -65,9 +63,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -139,7 +137,6 @@ import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberObservedSetting
 import com.android.systemui.qs.tiles.ringer.LocalRingerSliderViewModel
 import com.android.systemui.res.R
 import com.android.systemui.utils.PolicyRestriction
@@ -535,6 +532,7 @@ internal fun AxQsSlider(
                     }
                 val fluidClipPath = remember { Path() }
                 val fluidFillPath = remember { Path() }
+                val trackBorderShape = remember(trackCornerSize) { RoundedCornerShape(trackCornerSize) }
                 SliderTrack(
                     sliderState = sliderState,
                     isEnabled = enabled,
@@ -548,7 +546,7 @@ internal fun AxQsSlider(
                     modifier =
                         Modifier.background(trackBackgroundColor, ExpressiveSliderShape)
                             .lunarisQsCosTileBorder(
-                                shape = RoundedCornerShape(trackCornerSize),
+                                shape = trackBorderShape,
                                 verticalSlider = vertical,
                                 horizontalGap = {
                                     val coercedFraction = sliderState.coercedValueAsFraction
@@ -957,15 +955,7 @@ private fun AxBrightnessSlider(
         } else {
             BrightnessSliderViewModel.getIconForPercentage(percentage)
         }
-    val hapticsEnabled =
-        rememberObservedSetting(Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC, true) { context ->
-            Settings.System.getIntForUser(
-                context.contentResolver,
-                Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC,
-                1,
-                UserHandle.USER_CURRENT,
-            ) != 0
-        }
+    val hapticsEnabled = LocalAxBrightnessSliderHaptic.current
     val hapticsViewModel =
         if (interactive && hapticsEnabled) {
             rememberViewModel(traceName = "AxBrightnessSliderHaptics") {
@@ -1197,15 +1187,7 @@ private fun AxVolumeSliderContent(
             label = "AxVolumeSliderValue",
         )
     }
-    val hapticsEnabled =
-        rememberObservedSetting(Settings.System.QS_VOLUME_SLIDER_HAPTIC, true) { context ->
-            Settings.System.getIntForUser(
-                context.contentResolver,
-                Settings.System.QS_VOLUME_SLIDER_HAPTIC,
-                1,
-                UserHandle.USER_CURRENT,
-            ) != 0
-        }
+    val hapticsEnabled = LocalAxVolumeSliderHaptic.current
     val ringerViewModel = LocalRingerSliderViewModel.current
     val ringerMode by
         ringerViewModel.ringerModeChanges.collectAsStateWithLifecycle(
@@ -1358,12 +1340,12 @@ private fun axVolumeHapticsViewModel(
 ): SliderHapticsViewModel? {
     val isDragging by interactionSource.collectIsDraggedAsState()
     return factory?.let {
-        val configs =
-            VolumeHapticsConfigsProvider.discreteConfigs(
-                1f / (state.valueRange.endInclusive - state.valueRange.start),
-                state.hapticFilter,
-            )
         rememberViewModel(traceName = "AxVolumeSliderHaptics", key = state.valueRange) {
+                val configs =
+                    VolumeHapticsConfigsProvider.discreteConfigs(
+                        1f / (state.valueRange.endInclusive - state.valueRange.start),
+                        state.hapticFilter,
+                    )
                 it.create(
                     interactionSource,
                     state.valueRange,
@@ -1373,16 +1355,20 @@ private fun axVolumeHapticsViewModel(
                 )
             }
             .also { hapticsViewModel ->
-                var lastStep by remember(hapticsViewModel) { mutableFloatStateOf(round(value)) }
-                LaunchedEffect(value, isDragging) {
+                val lastStep = remember(hapticsViewModel) { floatArrayOf(round(value)) }
+                val wasDragging = remember(hapticsViewModel) { booleanArrayOf(false) }
+                SideEffect {
                     val step = round(value)
-                    if (step != lastStep) {
-                        lastStep = step
+                    if (step != lastStep[0]) {
+                        lastStep[0] = step
                         if (isDragging) {
                             hapticsViewModel.onValueChange(step)
                         }
                     }
-                    if (!isDragging) hapticsViewModel.onValueChangeEnded()
+                    if (!isDragging && wasDragging[0]) {
+                        hapticsViewModel.onValueChangeEnded()
+                    }
+                    wasDragging[0] = isDragging
                 }
             }
     }

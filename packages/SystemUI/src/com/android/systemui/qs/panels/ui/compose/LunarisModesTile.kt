@@ -54,10 +54,11 @@ import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.settingslib.notification.modes.ZenMode
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileHaptic
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.ui.dialog.viewmodel.ModeTileViewModel
+
+private val ModeButtonShape = RoundedCornerShape(20.dp)
 
 @Composable
 internal fun LunarisModesTile(
@@ -70,13 +71,13 @@ internal fun LunarisModesTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dnd = modes.first { it.id == ZenMode.MANUAL_DND_MODE_ID }
-    val shortcuts = modes.filter { it.id != dnd.id }.take(2)
+    val dnd = remember(modes) { modes.first { it.id == ZenMode.MANUAL_DND_MODE_ID } }
+    val shortcuts = remember(modes, dnd) { modes.filter { it.id != dnd.id }.take(2) }
     val gap = 8.dp * LocalTileScale.current
     val shape = axQsTileShape(span)
     val interactionSource = remember { MutableInteractionSource() }
     val view = LocalView.current
-    val hapticEnabled = rememberTileHaptic()
+    val hapticEnabled = LocalAxTileHaptic.current
     val iconOnlyActiveColor = usesIconOnlyActiveColor(span)
     Column(
         modifier =
@@ -150,11 +151,6 @@ private fun LunarisModeButton(
     val revealBrush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
     val strokeStyle = LocalLunarisQsTileStrokeStyle.current && !iconOnlyActiveColor
     val background = MaterialTheme.colorScheme.primaryContainer
-    val activeReveal =
-        animateLunarisQsActiveReveal(
-            active = mode.enabled && !iconOnlyActiveColor,
-            label = "LunarisModeActiveReveal",
-        )
     val foreground by
         animateColorAsState(
             if (iconOnlyActiveColor) MaterialTheme.colorScheme.onPrimaryContainer
@@ -163,19 +159,28 @@ private fun LunarisModeButton(
             else MaterialTheme.colorScheme.onPrimaryContainer,
             label = "LunarisModeForeground",
         )
-    val shape = RoundedCornerShape(20.dp)
+    val shape = ModeButtonShape
     val backgroundModifier =
-        Modifier.background(background).lunarisQsActiveColorReveal(
-            brush = revealBrush,
-            shape = shape,
-            progress = { activeReveal.value },
-            insetWidth =
-                if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
-                else 0.dp,
-        )
+        if (iconOnlyActiveColor) {
+            Modifier.background(background)
+        } else {
+            val activeReveal =
+                animateLunarisQsActiveReveal(
+                    active = mode.enabled,
+                    label = "LunarisModeActiveReveal",
+                )
+            Modifier.background(background).lunarisQsActiveColorReveal(
+                brush = revealBrush,
+                shape = shape,
+                progress = { activeReveal.value },
+                insetWidth =
+                    if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
+                    else 0.dp,
+            )
+        }
     val interactionSource = remember(mode.id) { MutableInteractionSource() }
     val view = LocalView.current
-    val hapticEnabled = rememberTileHaptic()
+    val hapticEnabled = LocalAxTileHaptic.current
     Box(
         modifier =
             modifier.lunarisTilePressAnimation(interactionSource, enabled)

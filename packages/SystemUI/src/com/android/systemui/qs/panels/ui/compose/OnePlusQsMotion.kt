@@ -76,6 +76,21 @@ internal val LocalOnePlusQsVerticalPagerEdges =
     staticCompositionLocalOf<(() -> Pair<Boolean, Boolean>)?> { null }
 
 internal object OnePlusQsPhysics {
+    private val GAP_FACTORS =
+        FloatArray(MAX_LAYERED_ROWS + 1) { row ->
+            if (row == 0) {
+                1f
+            } else {
+                var cumulative = 1f
+                for (i in 1..row) {
+                    cumulative +=
+                        if (i == 1) LAYER_GAP_RATIO
+                        else (LAYER_GAP_RATIO * LAYER_GAP_DECAY.pow(i - 1)).toFloat()
+                }
+                cumulative
+            }
+        }
+
     fun dampedOverscroll(rawDragPx: Float, maxDragPx: Float, maxVisualPx: Float): Float {
         if (rawDragPx == 0f || maxDragPx <= 0f || maxVisualPx <= 0f) return 0f
         val dir = sign(rawDragPx)
@@ -92,14 +107,7 @@ internal object OnePlusQsPhysics {
 
     fun gapFactorForRow(row: Int): Float {
         if (row <= 0) return 1f
-        var cumulative = 1f
-        val limit = row.coerceAtMost(MAX_LAYERED_ROWS)
-        for (i in 1..limit) {
-            cumulative +=
-                if (i == 1) LAYER_GAP_RATIO
-                else (LAYER_GAP_RATIO * LAYER_GAP_DECAY.pow(i - 1)).toFloat()
-        }
-        return cumulative
+        return GAP_FACTORS[row.coerceAtMost(MAX_LAYERED_ROWS)]
     }
 
     fun layeredRowOffset(row: Int, totalRows: Int, baseOffsetPx: Float): Float {
@@ -186,12 +194,14 @@ internal fun rememberOnePlusQsPanelMotion(
         var settleJob: Job? = null
 
         snapshotFlow {
-            Triple(
-                currentExpansion().coerceIn(0f, 1f),
-                currentTracking(),
-                currentVisible(),
-            )
-        }.collect { (target, tracking, isVisible) ->
+            val targetBits = currentExpansion().coerceIn(0f, 1f).toRawBits().toLong() and 0xFFFFFFFFL
+            val trackingBit = if (currentTracking()) 2L else 0L
+            val visibleBit = if (currentVisible()) 1L else 0L
+            (targetBits shl 2) or trackingBit or visibleBit
+        }.collect { packed ->
+            val target = Float.fromBits((packed ushr 2).toInt())
+            val tracking = (packed and 2L) != 0L
+            val isVisible = (packed and 1L) != 0L
             val nowNs = System.nanoTime()
             val dtSec = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
             val delta = target - lastValue
@@ -506,6 +516,7 @@ internal fun Modifier.onePlusQsElementEntrance(
 ): Modifier {
     val totalRows = (motion.controlRows + motion.tileRows).coerceAtLeast(1)
     val depth = ((row + 1f) / (totalRows + 1f)).coerceIn(0f, 1f)
+    val overScroll = motion.onePlusOverScroll
     return graphicsLayer {
         val raw = onePlus.expansion
         val settle = onePlus.settleOvershoot
@@ -514,13 +525,15 @@ internal fun Modifier.onePlusQsElementEntrance(
         scaleX = scale
         scaleY = scale
         transformOrigin = TransformOrigin(0.5f, 0f)
-        translationY =
+        val entranceY =
             OnePlusQsPhysics.entranceRelativeRowOffsetDp(
                 rawExpansion = raw,
                 settleOvershoot = settle,
                 row = row,
                 totalRows = totalRows,
             ).dp.toPx()
+        val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
+        translationY = entranceY + overScrollY
         val swipe = motion.swipeProgress()
         translationX =
             if (swipe >= 0f) {

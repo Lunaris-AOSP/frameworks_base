@@ -47,7 +47,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -89,15 +88,11 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults.InactiveCornerRadius
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelMoreDetails
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.DualTargetTileStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileColors
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.bounceScale
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberDualTargetTileStyle
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileHaptic
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
-import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.IconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.TileUiState
@@ -142,10 +137,8 @@ fun ContentScope.AxTile(
         val currentBounceableInfo by rememberUpdatedState(bounceableInfo)
         val res = axResources()
 
-        val baseUiState by
-            produceState(tile.currentState.toUiState(res), tile, res) {
-                tile.state.collect { value = it.toUiState(res) }
-            }
+        val rawTileState by tile.state.collectAsStateWithLifecycle(initialValue = tile.currentState)
+        val baseUiState = remember(rawTileState, res) { rawTileState.toUiState(res) }
         val uiState =
             if (supportsNetworkDataUsage(tile.spec.spec, span)) {
                 val usage =
@@ -162,19 +155,17 @@ fun ContentScope.AxTile(
         val isClickable = uiState.state != STATE_UNAVAILABLE
         val pressInteractionSource =
             interactionSource ?: remember(tile) { MutableInteractionSource() }
-        val toggleInteractionSource = remember(tile) { MutableInteractionSource() }
+        val isDualTarget = uiState.handlesSecondaryClick
+        val toggleInteractionSource =
+            if (isDualTarget && !compact) remember(tile) { MutableInteractionSource() } else null
 
-        val icon by
-            produceState(tile.currentState.toIconProvider(), tile) {
-                tile.state.collect { value = it.toIconProvider() }
-            }
+        val icon = remember(rawTileState) { rawTileState.toIconProvider() }
 
-        val dualTargetTileStyle = rememberDualTargetTileStyle()
         val useDualTargetStyle =
-            dualTargetTileStyle == DualTargetTileStyle.DUAL &&
+            !LocalAxFullColorDualTargetTiles.current &&
                 !compact &&
                 span.rows == 1 &&
-                uiState.handlesSecondaryClick
+                isDualTarget
         val iconOnlyActiveColor = usesIconOnlyActiveColor(span) && !compact
         val colors =
             AxTileColorsDefaults.getColorForState(
@@ -185,19 +176,22 @@ fun ContentScope.AxTile(
                 iconOnlyActiveColor = iconOnlyActiveColor,
             )
         val view = LocalView.current
-        val hapticEnabled = rememberTileHaptic()
+        val hapticEnabled = LocalAxTileHaptic.current
 
-        val defaultTileShape = animateAxQsTileShape(span, uiState.state)
-        val tileShape = tileShapeOverride ?: defaultTileShape
+        val tileShape = tileShapeOverride ?: animateAxQsTileShape(span, uiState.state)
         val isActive = uiState.state == STATE_ACTIVE
         val useTileActiveReveal = !useDualTargetStyle && !iconOnlyActiveColor
         val useStrokeStyle =
             strokeStyle && useTileActiveReveal && uiState.state != STATE_UNAVAILABLE
         val activeReveal =
-            animateLunarisQsActiveReveal(
-                active = useTileActiveReveal && isActive,
-                label = "AxTileActiveReveal",
-            )
+            if (useTileActiveReveal) {
+                animateLunarisQsActiveReveal(
+                    active = isActive,
+                    label = "AxTileActiveReveal",
+                )
+            } else {
+                null
+            }
         val baseBackgroundColor = animateColorAsState(
             if (useTileActiveReveal && uiState.state != STATE_UNAVAILABLE) {
                 inactiveBackgroundColor ?: AxTileDefaults.backgroundColor()
@@ -209,10 +203,11 @@ fun ContentScope.AxTile(
         val activeBackgroundColor = rememberUpdatedState(colors.background)
         val useActiveExpandableColor =
             rememberUpdatedState(useTileActiveReveal && !useStrokeStyle && isActive)
-        val expandableColor = remember {
+        val expandableColor = remember(activeReveal) {
             {
                 if (
-                    useActiveExpandableColor.value &&
+                    activeReveal != null &&
+                        useActiveExpandableColor.value &&
                         activeReveal.value >= ACTIVE_REVEAL_FULL_THRESHOLD
                 ) {
                     activeBackgroundColor.value
@@ -221,26 +216,31 @@ fun ContentScope.AxTile(
                 }
             }
         }
-        val activeBrush =
-            rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
-        val strokeInsetWidth =
-            if (strokeStyle && useTileActiveReveal) {
-                LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
-            } else {
-                0.dp
-            }
         val backgroundModifier =
-            if (useTileActiveReveal) {
+            if (useTileActiveReveal && activeReveal != null) {
+                val activeBrush =
+                    rememberLunarisQsGradient().tileBrush()
+                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                val strokeInsetWidth =
+                    if (strokeStyle) {
+                        LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
+                    } else {
+                        0.dp
+                    }
                 Modifier.lunarisQsActiveColorReveal(
                     brush = activeBrush,
                     shape = tileShape,
                     progress = { activeReveal.value },
                     insetWidth = strokeInsetWidth,
+                    skipWhenFull =
+                        !useStrokeStyle &&
+                            isActive &&
+                            activeBrush is SolidColor &&
+                            activeBrush.value == colors.background,
                 )
             } else {
                 Modifier
             }
-        val isDualTarget = uiState.handlesSecondaryClick
 
         val surfaceRevealModifier: Modifier
         val contentRevealModifier: Modifier
@@ -296,10 +296,7 @@ fun ContentScope.AxTile(
                 .takeIf { !useLongClickToSettings || uiState.handlesLongClick }
 
             val bounceContainer = uiState.isToggleable && (compact || !isDualTarget)
-            val contentBounceable =
-                remember(currentBounceableInfo) {
-                    currentBounceableInfo?.bounceable ?: BounceableTileViewModel()
-                }
+            val contentBounceable = currentBounceableInfo?.bounceable
             AxTileContainer(
                 interactionSource = pressInteractionSource,
                 onClick = onClick@{
@@ -320,9 +317,9 @@ fun ContentScope.AxTile(
                         tile.mainClick(expandable)
                     }
 
-                    coroutineScope.launch {
-                        if (!bounceContainer) {
-                            currentBounceableInfo?.bounceable?.animateContentBounce(compact)
+                    if (!bounceContainer && contentBounceable != null) {
+                        coroutineScope.launch {
+                            contentBounceable.animateContentBounce(compact)
                         }
                     }
                     if (uiState.isToggleable && compact) {
@@ -344,7 +341,7 @@ fun ContentScope.AxTile(
                                     uiState.state != STATE_UNAVAILABLE,
                         ),
             ) {
-                val iconProvider: Context.() -> Icon = { getAxTileIcon(icon = icon) }
+                val iconProvider: Context.() -> Icon = remember(icon) { { getAxTileIcon(icon = icon) } }
                 AnimatedContent(
                     targetState = compact,
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
@@ -358,16 +355,21 @@ fun ContentScope.AxTile(
                                 color = colors.icon,
                                 size = { compactIconSize },
                                 modifier =
-                                    Modifier.align(Alignment.Center).bounceScale {
-                                        contentBounceable.iconBounceScale
-                                    },
+                                    Modifier.align(Alignment.Center)
+                                        .thenIf(contentBounceable != null) {
+                                            Modifier.bounceScale {
+                                                contentBounceable!!.iconBounceScale
+                                            }
+                                        },
                             )
                         } else {
                             val iconShape =
                                 if (useDualTargetStyle) {
                                     tileShape
-                                } else {
+                                } else if (span.rows == 1) {
                                     AxTileColorsDefaults.animateIconShapeAsState(uiState.state).value
+                                } else {
+                                    RoundedCornerShape(AxTileDefaults.InactiveCornerRadius)
                                 }
                             val secondaryClick: (() -> Unit)? =
                                 {
@@ -401,7 +403,12 @@ fun ContentScope.AxTile(
                                 span = span,
                                 isDualTarget = isDualTarget,
                                 isVisible = isVisible,
-                                textScale = { contentBounceable.textBounceScale },
+                                textScale =
+                                    if (contentBounceable != null) {
+                                        { contentBounceable.textBounceScale }
+                                    } else {
+                                        { 1f }
+                                    },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

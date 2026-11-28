@@ -360,7 +360,11 @@ private fun SplitQsMediaCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = if (motionArtAllowedToPlay) Int.MAX_VALUE else 0
+                                    ),
                         )
                         if (session.subtitle.isNotBlank()) {
                             Spacer(Modifier.height(2.dp))
@@ -408,7 +412,7 @@ private fun SplitQsMediaCard(
                                 if (session != null) foreground else foreground.copy(alpha = 0.45f),
                         ),
                     dense = true,
-                    interactive = session != null,
+                    interactive = motionArtAllowedToPlay && session != null,
                     showTimestamps = true,
                     timestampsBelow = false,
                     modifier = Modifier.fillMaxWidth(),
@@ -486,7 +490,7 @@ private fun SplitMediaArtworkHero(
     motionArtPlaying: Boolean,
     foreground: Color,
 ) {
-    val artwork = session.background
+    val artwork = rememberAxMediaArtwork(session.background, maxDimension = 512).artwork
     Box(
         modifier =
             Modifier.size(184.dp)

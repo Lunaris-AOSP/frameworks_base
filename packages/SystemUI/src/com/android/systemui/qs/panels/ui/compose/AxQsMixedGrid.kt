@@ -144,7 +144,7 @@ internal fun ContentScope.AxQsMixedGrid(
 
             val controlPositions = axQsViewModel.controlPositions(layout)
             val stacks = axQsViewModel.stacks(layout)
-            val folders = axQsViewModel.folders(layout)
+            val folders = axQsViewModel.folders(layout, stacks)
             val stackedSpecs = stacks.values.flatten().toSet() + folders.values.flatMap { it.tileSpecs }
             val tilesBySpec = tiles.associateBy { it.spec.spec }
             stacks.forEach { (id, specs) ->
@@ -340,40 +340,62 @@ internal fun ContentScope.AxQsMixedGrid(
             )
         }
     }
-    val controlContent: @Composable (AxQsGridItem<AxQsGridValue>) -> Unit = { item ->
-        val itemVisible =
-            contentVisible &&
-                (expandedItemsVisible ||
-                    (item.position?.row ?: 0) + item.span.rows <= collapsedControlRows)
-        val itemListening = { listening() && (!sharedLayout || itemVisible) }
-        when (val value = item.value) {
-            is AxQsGridValue.Folder ->
-                this@AxQsMixedGrid.LunarisQsTileFolder(
-                    id = item.id,
-                    folder = value.folder,
-                    span = item.span,
-                    tiles = value.tiles,
-                    layout = layout,
-                    viewModel = axQsViewModel,
-                    listening = itemListening,
-                )
-            is AxQsGridValue.Stack ->
-                AxTileStack(
-                    pageKeys = value.tiles.map { it.spec.spec },
-                    indicatorColor = { page ->
-                        val tile = value.tiles[page]
-                        val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
-                        AxTileColorsDefaults.getColorForState(
-                                uiState = state.toUiState(LocalResources.current),
-                                iconOnly = false,
-                                iconOnlyActiveColor =
-                                    LocalLunarisQsIconOnlyActiveColor.current,
-                            )
-                            .label
-                    },
-                ) { page ->
+    val buildControlContent: (Dp?, Dp?) -> (@Composable (AxQsGridItem<AxQsGridValue>) -> Unit) =
+        { cellW, cellH ->
+            { item ->
+                val itemVisible =
+                    contentVisible &&
+                        (expandedItemsVisible ||
+                            (item.position?.row ?: 0) + item.span.rows <= collapsedControlRows)
+                val itemListening = { listening() && (!sharedLayout || itemVisible) }
+                val itemIconSize =
+                    if (cellW != null && cellH != null) {
+                        val w = cellW * item.span.columns + spacing * (item.span.columns - 1)
+                        val h = cellH * item.span.rows + spacing * (item.span.rows - 1)
+                        axQsTileIconSize(minOf(w, h))
+                    } else null
+            when (val value = item.value) {
+                is AxQsGridValue.Folder ->
+                    this@AxQsMixedGrid.LunarisQsTileFolder(
+                        id = item.id,
+                        folder = value.folder,
+                        span = item.span,
+                        tiles = value.tiles,
+                        layout = layout,
+                        viewModel = axQsViewModel,
+                        listening = itemListening,
+                    )
+                is AxQsGridValue.Stack ->
+                    AxTileStack(
+                        pageKeys = value.tiles.map { it.spec.spec },
+                        indicatorColor = { page ->
+                            val tile = value.tiles[page]
+                            val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
+                            AxTileColorsDefaults.getColorForState(
+                                    uiState = state.toUiState(LocalResources.current),
+                                    iconOnly = false,
+                                    iconOnlyActiveColor =
+                                        LocalLunarisQsIconOnlyActiveColor.current,
+                                )
+                                .label
+                        },
+                    ) { page ->
+                        this@AxQsMixedGrid.AxLiveTile(
+                            tile = value.tiles[page],
+                            item = item,
+                            iconOnly = false,
+                            qqs = qqs,
+                            separateQqs = separateQqs,
+                            listening = itemListening,
+                            detailsViewModel = detailsViewModel,
+                            axQsViewModel = axQsViewModel,
+                            compactIconSizeOverride = itemIconSize,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                is AxQsGridValue.Tile ->
                     this@AxQsMixedGrid.AxLiveTile(
-                        tile = value.tiles[page],
+                        tile = value.viewModel,
                         item = item,
                         iconOnly = false,
                         qqs = qqs,
@@ -381,79 +403,71 @@ internal fun ContentScope.AxQsMixedGrid(
                         listening = itemListening,
                         detailsViewModel = detailsViewModel,
                         axQsViewModel = axQsViewModel,
+                        compactIconSizeOverride = itemIconSize,
                         modifier = Modifier.fillMaxSize(),
                     )
-                }
-            is AxQsGridValue.Tile ->
-                this@AxQsMixedGrid.AxLiveTile(
-                    tile = value.viewModel,
-                    item = item,
-                    iconOnly = false,
-                    qqs = qqs,
-                    separateQqs = separateQqs,
-                    listening = itemListening,
-                    detailsViewModel = detailsViewModel,
-                    axQsViewModel = axQsViewModel,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            is AxQsGridValue.Control ->
-                AxLiveControl(
-                    control = value.control,
-                    span = item.span,
-                    axQsViewModel = axQsViewModel,
-                    layout = layout,
-                    contentVisible = if (sharedLayout) itemVisible else contentVisible,
-                    contentPlaying = contentPlaying && (!sharedLayout || itemVisible),
-                    mediaViewModel = mediaViewModel,
-                    mediaViewModelFactory = viewModel.mediaViewModelFactory,
-                    brightnessSliderViewModel = brightnessSliderViewModel,
-                    volumeSliderViewModel = volumeSliderViewModel,
-                    sliderStyle =
-                        axQsViewModel.sliderStyle(layout, value.control),
-                    entranceProgress = {
-                        viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                is AxQsGridValue.Control ->
+                    AxLiveControl(
+                        control = value.control,
+                        span = item.span,
+                        axQsViewModel = axQsViewModel,
+                        layout = layout,
+                        contentVisible = if (sharedLayout) itemVisible else contentVisible,
+                        contentPlaying = contentPlaying && (!sharedLayout || itemVisible),
+                        mediaViewModel = mediaViewModel,
+                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                        brightnessSliderViewModel = brightnessSliderViewModel,
+                        volumeSliderViewModel = volumeSliderViewModel,
+                        sliderStyle =
+                            axQsViewModel.sliderStyle(layout, value.control),
+                        entranceProgress = {
+                            viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+            }
         }
     }
-    val tileContent: @Composable (AxQsGridItem<AxQsGridValue>) -> Unit = { item ->
-        val itemVisible =
-            contentVisible && (expandedItemsVisible || item.id in collapsedTileIds)
-        when (val value = item.value) {
-            is AxQsGridValue.Stack,
-            is AxQsGridValue.Folder -> Unit
-            is AxQsGridValue.Tile ->
-                this@AxQsMixedGrid.AxLiveTile(
-                    tile = value.viewModel,
-                    item = item,
-                    iconOnly = true,
-                    qqs = qqs,
-                    separateQqs = separateQqs,
-                    listening = { listening() && (!sharedLayout || itemVisible) },
-                    detailsViewModel = detailsViewModel,
-                    axQsViewModel = axQsViewModel,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            is AxQsGridValue.Control ->
-                AxLiveControl(
-                    control = value.control,
-                    span = item.span,
-                    axQsViewModel = axQsViewModel,
-                    layout = layout,
-                    contentVisible = if (sharedLayout) itemVisible else contentVisible,
-                    contentPlaying = contentPlaying && (!sharedLayout || itemVisible),
-                    mediaViewModel = mediaViewModel,
-                    mediaViewModelFactory = viewModel.mediaViewModelFactory,
-                    brightnessSliderViewModel = brightnessSliderViewModel,
-                    volumeSliderViewModel = volumeSliderViewModel,
-                    sliderStyle =
-                        axQsViewModel.sliderStyle(layout, value.control),
-                    entranceProgress = {
-                        viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+    val buildTileContent: (Dp?) -> (@Composable (AxQsGridItem<AxQsGridValue>) -> Unit) = { iconSize ->
+        { item ->
+            val itemVisible =
+                contentVisible && (expandedItemsVisible || item.id in collapsedTileIds)
+            when (val value = item.value) {
+                is AxQsGridValue.Stack,
+                is AxQsGridValue.Folder -> Unit
+                is AxQsGridValue.Tile ->
+                    this@AxQsMixedGrid.AxLiveTile(
+                        tile = value.viewModel,
+                        item = item,
+                        iconOnly = true,
+                        qqs = qqs,
+                        separateQqs = separateQqs,
+                        listening = { listening() && (!sharedLayout || itemVisible) },
+                        detailsViewModel = detailsViewModel,
+                        axQsViewModel = axQsViewModel,
+                        compactIconSizeOverride = iconSize,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                is AxQsGridValue.Control ->
+                    AxLiveControl(
+                        control = value.control,
+                        span = item.span,
+                        axQsViewModel = axQsViewModel,
+                        layout = layout,
+                        contentVisible = if (sharedLayout) itemVisible else contentVisible,
+                        contentPlaying = contentPlaying && (!sharedLayout || itemVisible),
+                        mediaViewModel = mediaViewModel,
+                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                        brightnessSliderViewModel = brightnessSliderViewModel,
+                        volumeSliderViewModel = volumeSliderViewModel,
+                        sliderStyle =
+                            axQsViewModel.sliderStyle(layout, value.control),
+                        entranceProgress = {
+                            viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+            }
         }
     }
     val tileLabel: @Composable (AxQsGridItem<AxQsGridValue>) -> Unit = { item ->
@@ -563,6 +577,21 @@ internal fun ContentScope.AxQsMixedGrid(
                         spacing = spacing,
                         allowCircles = allowCircleCells,
                     )
+                val controlCellWidth =
+                    if (!landscapeLayout && gridWidth > 0.dp) {
+                        axQsGridCellWidth(gridWidth, controlColumns, spacing).coerceAtLeast(0.dp)
+                    } else null
+                val controlRowHeight =
+                    controlCellWidth?.let { w -> if (circleCells) w else rowHeight }
+                val tileIconSize =
+                    if (!landscapeLayout && gridWidth > 0.dp) {
+                        val cellW =
+                            axQsGridCellWidth(gridWidth, tileColumns, spacing).coerceAtLeast(0.dp)
+                        val cellH = if (circleCells) cellW else rowHeight
+                        axQsTileIconSize(minOf(cellW, cellH))
+                    } else null
+                val controlContent = buildControlContent(controlCellWidth, controlRowHeight)
+                val tileContent = buildTileContent(tileIconSize)
                 when {
                     landscapeLayout ->
                         AxQsLandscapePanel(
@@ -773,6 +802,7 @@ private fun ContentScope.AxLiveTile(
     listening: () -> Boolean,
     detailsViewModel: DetailsViewModel?,
     axQsViewModel: AxQsViewModel,
+    compactIconSizeOverride: Dp? = null,
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -802,23 +832,43 @@ private fun ContentScope.AxLiveTile(
         } else {
             null
         }
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    val dataUsageFlow = if (networkLabels && listening()) axQsViewModel.dataUsage else null
+    if (compactIconSizeOverride != null) {
         this@AxLiveTile.AxTile(
             tile = tile,
             iconOnly = iconOnly,
             span = item.span,
             fillHeight = true,
-            compactIconSize = axQsTileIconSize(minOf(maxWidth, maxHeight)),
+            compactIconSize = compactIconSizeOverride,
             deviceArtwork = deviceArtwork,
-            networkDataUsage = axQsViewModel.dataUsage.takeIf { listening() },
+            networkDataUsage = dataUsageFlow,
             squishiness = { 1f },
             coroutineScope = coroutineScope,
             bounceableInfo = null,
             interactionSource = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier,
             isVisible = if (separateQqs && !networkLabels) ({ false }) else listening,
             detailsViewModel = if (qqs) null else detailsViewModel,
         )
+    } else {
+        BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+            this@AxLiveTile.AxTile(
+                tile = tile,
+                iconOnly = iconOnly,
+                span = item.span,
+                fillHeight = true,
+                compactIconSize = axQsTileIconSize(minOf(maxWidth, maxHeight)),
+                deviceArtwork = deviceArtwork,
+                networkDataUsage = dataUsageFlow,
+                squishiness = { 1f },
+                coroutineScope = coroutineScope,
+                bounceableInfo = null,
+                interactionSource = null,
+                modifier = Modifier.fillMaxSize(),
+                isVisible = if (separateQqs && !networkLabels) ({ false }) else listening,
+                detailsViewModel = if (qqs) null else detailsViewModel,
+            )
+        }
     }
 }
 

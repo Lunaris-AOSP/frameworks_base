@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.domain.interactor
 
 import android.content.Context
+import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.text.format.Formatter
 import android.util.Log
@@ -83,6 +84,11 @@ constructor(
             }
         }
 
+    private val dataUsageController by lazy { DataUsageController(context) }
+    @Volatile private var lastQueriedRequest: Request? = null
+    @Volatile private var lastQueriedUsage: LunarisQsDataUsage? = null
+    @Volatile private var lastQueryTimeMs: Long = 0L
+
     val dataUsage: StateFlow<LunarisQsDataUsage> =
         combine(
                 settingsRepository.showDataUsage,
@@ -101,19 +107,50 @@ constructor(
             }
             .distinctUntilChanged()
             .transformLatest { request ->
-                emit(buildUsage(request))
-                if (request.enabled) {
-                    val controller = DataUsageController(context)
-                    while (true) {
-                        emit(queryUsage(controller, request))
-                        delay(REFRESH_INTERVAL_MILLIS)
+                if (!request.enabled) {
+                    lastQueriedRequest = null
+                    lastQueriedUsage = null
+                    lastQueryTimeMs = 0L
+                    emit(buildUsage(request))
+                    return@transformLatest
+                }
+                val now = SystemClock.elapsedRealtime()
+                val cached = lastQueriedUsage
+                if (cached != null && lastQueriedRequest == request) {
+                    val elapsed = now - lastQueryTimeMs
+                    emit(cached)
+                    if (elapsed < REFRESH_INTERVAL_MILLIS) {
+                        delay(REFRESH_INTERVAL_MILLIS - elapsed)
                     }
+                } else if (cached != null) {
+                    emit(
+                        buildUsage(
+                            request,
+                            wifiUsage = if (request.wifiNetworkName == lastQueriedRequest?.wifiNetworkName) cached.wifiUsage else null,
+                            mobileUsage = cached.mobileUsage,
+                            mobileNetworkName = request.mobile.name?.takeIf { it.isNotBlank() } ?: cached.mobileNetworkName,
+                        )
+                    )
+                } else {
+                    emit(buildUsage(request))
+                }
+                while (true) {
+                    val updated = queryUsage(dataUsageController, request)
+                    lastQueriedRequest = request
+                    lastQueriedUsage = updated
+                    lastQueryTimeMs = SystemClock.elapsedRealtime()
+                    emit(updated)
+                    delay(REFRESH_INTERVAL_MILLIS)
                 }
             }
+            .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
             .stateIn(
                 applicationScope,
-                SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = 60_000L,
+                    replayExpirationMillis = Long.MAX_VALUE,
+                ),
                 LunarisQsDataUsage(),
             )
 

@@ -52,23 +52,46 @@ internal fun Modifier.lunarisQsInsetBackground(
             ?: RoundRect(0f, 0f, size.width, size.height)
     fun CornerRadius.insetRadius() =
         CornerRadius((x - insetPx).coerceAtLeast(0f), (y - insetPx).coerceAtLeast(0f))
-    val path = Path().apply {
-        addRoundRect(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = width,
-                bottom = height,
-                topLeftCornerRadius = outer.topLeftCornerRadius.insetRadius(),
-                topRightCornerRadius = outer.topRightCornerRadius.insetRadius(),
-                bottomRightCornerRadius = outer.bottomRightCornerRadius.insetRadius(),
-                bottomLeftCornerRadius = outer.bottomLeftCornerRadius.insetRadius(),
-            )
-        )
-    }
+    val tl = outer.topLeftCornerRadius.insetRadius()
+    val tr = outer.topRightCornerRadius.insetRadius()
+    val br = outer.bottomRightCornerRadius.insetRadius()
+    val bl = outer.bottomLeftCornerRadius.insetRadius()
+    val uniformRadius = tl == tr && tr == br && br == bl
+    val rectSize = androidx.compose.ui.geometry.Size(width.coerceAtLeast(0f), height.coerceAtLeast(0f))
+    val path =
+        if (uniformRadius) {
+            null
+        } else {
+            Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        left = 0f,
+                        top = 0f,
+                        right = width,
+                        bottom = height,
+                        topLeftCornerRadius = tl,
+                        topRightCornerRadius = tr,
+                        bottomRightCornerRadius = br,
+                        bottomLeftCornerRadius = bl,
+                    )
+                )
+            }
+        }
     onDrawBehind {
         if (width > 0f && height > 0f) {
-            inset(insetPx) { drawPath(path, brush, alpha = alpha()) }
+            if (path == null) {
+                inset(insetPx) {
+                    drawRoundRect(
+                        brush = brush,
+                        topLeft = androidx.compose.ui.geometry.Offset.Zero,
+                        size = rectSize,
+                        cornerRadius = tl,
+                        alpha = alpha(),
+                    )
+                }
+            } else {
+                inset(insetPx) { drawPath(path, brush, alpha = alpha()) }
+            }
         }
     }
 }

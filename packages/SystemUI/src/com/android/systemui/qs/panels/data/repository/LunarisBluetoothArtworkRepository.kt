@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.withContext
 
 @SysUISingleton
 class LunarisBluetoothArtworkRepository
@@ -118,8 +117,12 @@ constructor(
             }
         }.flowOn(mainDispatcher)
 
+    @Volatile private var cachedKey: Pair<DeviceRequest, Uri>? = null
+    @Volatile private var cachedDrawable: Drawable? = null
+
     val artwork: StateFlow<Drawable?> =
         requests
+            .distinctUntilChanged()
             .map { request ->
                 val uri =
                     try {
@@ -133,17 +136,32 @@ constructor(
                     }
                 request to uri
             }
-            .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
-            .transformLatest<Pair<DeviceRequest, Uri?>, Drawable?> { (_, uri) ->
-                emit(null)
-                if (uri != null) {
-                    emit(withContext(backgroundDispatcher) { loadArtwork(uri) })
+            .transformLatest<Pair<DeviceRequest, Uri?>, Drawable?> { (request, uri) ->
+                if (uri == null) {
+                    cachedKey = null
+                    cachedDrawable = null
+                    emit(null)
+                } else {
+                    val key = request to uri
+                    val existing = cachedDrawable
+                    if (existing != null && cachedKey == key) {
+                        emit(existing)
+                    } else {
+                        val loaded = loadArtwork(uri)
+                        cachedKey = if (loaded != null) key else null
+                        cachedDrawable = loaded
+                        emit(loaded)
+                    }
                 }
             }
+            .flowOn(backgroundDispatcher)
             .stateIn(
                 applicationScope,
-                SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = 60_000L,
+                    replayExpirationMillis = Long.MAX_VALUE,
+                ),
                 null,
             )
 
