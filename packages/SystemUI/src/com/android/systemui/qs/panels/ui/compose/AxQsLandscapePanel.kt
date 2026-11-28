@@ -43,7 +43,7 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
     controlItems: List<AxQsGridItem<T>>,
     tileItems: List<AxQsGridItem<T>>,
     controlColumns: Int,
-    controlRows: Int,
+    controlRows: Int?,
     tileColumns: Int,
     maxTileRows: Int,
     showTileLabels: Boolean,
