@@ -61,9 +61,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -138,6 +140,9 @@ object AxTileDefaults {
     @Composable
     @ReadOnlyComposable
     fun sliderTileInnerBackgroundColor(): Color {
+        if (!LocalBlurEnabled.current) {
+            return insetTileNoBlurBackgroundColor()
+        }
         val background = backgroundColor()
         return background.copy(alpha = (background.alpha + 0.02f).coerceAtMost(1f))
     }
@@ -145,13 +150,21 @@ object AxTileDefaults {
     @Composable
     @ReadOnlyComposable
     fun folderPreviewTileBackgroundColor(): Color {
-        return if (!LocalBlurEnabled.current) {
-            MaterialTheme.colorScheme.surfaceBright
-        } else if (LocalLunarisQsCosTileBackground.current) {
-            LocalAndroidColorScheme.current.surfaceEffect1
-        } else {
-            LocalAndroidColorScheme.current.surfaceEffect2
+        return when {
+            !LocalBlurEnabled.current -> insetTileNoBlurBackgroundColor()
+            LocalLunarisQsCosTileBackground.current -> LocalAndroidColorScheme.current.surfaceEffect1
+            else -> sliderTileInnerBackgroundColor()
         }
+    }
+
+    @Composable
+    @ReadOnlyComposable
+    private fun insetTileNoBlurBackgroundColor(): Color {
+        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        return colorResource(
+            if (isDark) android.R.color.system_neutral1_900
+            else android.R.color.system_neutral1_300
+        )
     }
 }
 
