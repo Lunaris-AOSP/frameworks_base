@@ -11,6 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.ImageDecoder
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -55,9 +59,6 @@ object ClockFonts {
 
     private fun bundledResources(context: Context): List<Pair<String, Int>> {
         val res = context.resources
-        // This library is linked into both SystemUI and Lockstyles. The generated R id from
-        // the font library is not guaranteed to be valid in the consuming application's
-        // resource table, so resolve the array through the active package first.
         val arrayIds = sequenceOf(
             res.getIdentifier("clock_maker_fonts", "array", context.packageName),
             res.getIdentifier("clock_maker_fonts", "array", "org.lunaris.clockmaker.fonts"),
@@ -313,6 +314,10 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
     }
 
     fun setGlassPreview(background: ClockGlass?, coordinateRoot: View) {
+        if (previewWallpaper !== background) {
+            previewWallpaper = background
+            requestLayout()
+        }
         glass.setPreview(background, coordinateRoot)
     }
 
@@ -482,6 +487,76 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         setMeasuredDimension(w, h)
     }
 
+    private var fillKey: Pair<Int, String>? = null
+    private var fillBitmap: Bitmap? = null
+    private var watchingFillWallpaper = false
+    private val wallpaperReady = Runnable { requestLayout() }
+    private var previewWallpaper: ClockGlass? = null
+
+    private fun applyImageFill() {
+        val members = design.elements.indices.filter {
+            design.elements[it].imageFill && getChildAt(it) is ClockOutlineTextView &&
+                getChildAt(it).visibility == View.VISIBLE
+        }
+        val source = members.firstOrNull()?.let { design.elements[it].image }
+        val watch = source == "" && previewWallpaper == null && isAttachedToWindow
+        if (watch != watchingFillWallpaper) {
+            watchingFillWallpaper = watch
+            if (watch) ClockGlassWallpaper.listen(context, wallpaperReady)
+            else ClockGlassWallpaper.unlisten(wallpaperReady)
+        }
+        val key = source?.takeIf { it.isNotEmpty() }?.let { userId to it }
+        if (key != fillKey) {
+            fillKey = key
+            fillBitmap = null
+            if (key != null) ClockImages.worker.execute {
+                val uri = ContentProvider.maybeAddUserId(Uri.withAppendedPath(ClockImages.uri, key.second), key.first)
+                val bitmap = runCatching {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                        ClockImages.configureDecoder(decoder, info)
+                    }
+                }.getOrNull()
+                main.post {
+                    if (fillKey == key) {
+                        fillBitmap = bitmap
+                        requestLayout()
+                    }
+                }
+            }
+        }
+        if (source == null || renderProgress >= 1f) return
+        val bitmap = (if (source.isEmpty()) previewWallpaper?.clear ?:
+            ClockGlassWallpaper.get(context, userId, intArrayOf(), wallpaperFlags)?.clear else fillBitmap) ?: return
+        val bounds = RectF()
+        for (index in members) {
+            val child = getChildAt(index)
+            val rect = RectF(0f, 0f, child.width.toFloat(), child.height.toFloat())
+            child.matrix.mapRect(rect)
+            rect.offset(child.left.toFloat(), child.top.toFloat())
+            bounds.union(rect)
+        }
+        if (bounds.isEmpty) return
+        val scale = maxOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height) * design.fillZoom / 100f
+        val left = bounds.left + (bounds.width() - bitmap.width * scale) * (100 + design.fillX) / 200f
+        val top = bounds.top + (bounds.height() - bitmap.height * scale) * (100 + design.fillY) / 200f
+        for (index in members) {
+            val child = getChildAt(index) as TextView
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(left - child.left, top - child.top)
+            }
+            val inverse = Matrix()
+            if (!child.matrix.invert(inverse)) continue
+            matrix.postConcat(inverse)
+            matrix.postTranslate(-child.compoundPaddingLeft.toFloat(), -child.totalPaddingTop.toFloat())
+            child.paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+                setLocalMatrix(matrix)
+            }
+            child.invalidate()
+        }
+    }
+
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         glass.beginUpdate()
         glass.userId = userId
@@ -524,6 +599,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             }
         }
         glass.commit()
+        applyImageFill()
         updateTextEffects()
     }
 
@@ -624,6 +700,8 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        if (watchingFillWallpaper) ClockGlassWallpaper.unlisten(wallpaperReady)
+        watchingFillWallpaper = false
         main.removeCallbacks(tick)
         quickLook.update(false, userId)
         if (registered) {

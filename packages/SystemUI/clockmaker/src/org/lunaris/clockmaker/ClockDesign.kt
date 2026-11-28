@@ -43,6 +43,7 @@ data class ClockElement(
     val shadowColor: Int = Color.BLACK,
     val shadowSoftness: Int = 8,
     val shadowOpacity: Int = 35,
+    val imageFill: Boolean = false,
     val image: String = "",
     val imageWidth: Int = 120,
     val imageHeight: Int = 120,
@@ -116,7 +117,7 @@ data class ClockElement(
         .put("gradient", gradient).put("gradientStart", gradientStart)
         .put("gradientEnd", gradientEnd).put("shadow", shadow).put("shadowColor", shadowColor)
         .put("shadowSoftness", shadowSoftness).put("shadowOpacity", shadowOpacity)
-        .put("image", image).put("imageWidth", imageWidth).put("imageHeight", imageHeight)
+        .put("imageFill", imageFill).put("image", image).put("imageWidth", imageWidth).put("imageHeight", imageHeight)
         .put("imageAspectRatio", imageAspectRatio.toDouble())
         .put("imageAspectLocked", imageAspectLocked).put("imageFit", imageFit.name)
         .put("imageShape", imageShape)
@@ -187,6 +188,7 @@ data class ClockElement(
                 shadowColor = j.optInt("shadowColor", d.shadowColor),
                 shadowSoftness = j.optInt("shadowSoftness", 8).coerceIn(0, 30),
                 shadowOpacity = j.optInt("shadowOpacity", 35).coerceIn(0, 100),
+                imageFill = j.optBoolean("imageFill"),
                 image = j.optString("image").takeIf(ClockImages::validId) ?: "",
                 imageWidth = j.optInt("imageWidth", 120).coerceIn(16, 360),
                 imageHeight = j.optInt("imageHeight", 120).coerceIn(16, 720),
@@ -237,10 +239,14 @@ data class ClockDesign(
     val name: String = "Custom clock",
     val elements: List<ClockElement> = listOf(ClockElement.create(ClockElementKind.TIME),
         ClockElement.create(ClockElementKind.DATE)),
+    val fillZoom: Int = 100,
+    val fillX: Int = 0,
+    val fillY: Int = 0,
 ) {
     fun prepareAod(): ClockDesign = copy(elements = elements.map { it.configureAod() })
 
     fun toJson() = JSONObject().put("version", VERSION).put("id", id).put("name", name)
+        .put("fillZoom", fillZoom).put("fillX", fillX).put("fillY", fillY)
         .put("elements", JSONArray().also { a -> elements.forEach { a.put(it.toJson()) } })
 
     companion object {
@@ -261,7 +267,8 @@ data class ClockDesign(
             val elements = List(array.length()) { ClockElement.fromJson(array.getJSONObject(it)) }
             require(elements.map { it.id }.distinct().size == elements.size)
             return ClockDesign(j.optString("id", UUID.randomUUID().toString()).take(80),
-                j.optString("name", "Custom clock").take(60), elements)
+                j.optString("name", "Custom clock").take(60), elements, j.optInt("fillZoom", 100).coerceIn(100, 400),
+                j.optInt("fillX").coerceIn(-100, 100), j.optInt("fillY").coerceIn(-100, 100))
         }
     }
 }

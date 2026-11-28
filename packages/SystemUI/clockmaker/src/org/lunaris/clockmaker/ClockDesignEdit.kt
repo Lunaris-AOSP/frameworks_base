@@ -62,6 +62,9 @@ data class ClockDesignEdit(val before: ClockDesign, val after: ClockDesign, val 
             name = if (mode == ClockDesignEditMode.LOCKSCREEN && target.name != source.name)
                 target.name else current.name,
             elements = elements,
+            fillZoom = if (target.fillZoom != source.fillZoom) target.fillZoom else current.fillZoom,
+            fillX = if (target.fillX != source.fillX) target.fillX else current.fillX,
+            fillY = if (target.fillY != source.fillY) target.fillY else current.fillY,
         )
     }
 
