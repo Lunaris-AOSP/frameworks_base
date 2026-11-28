@@ -57,6 +57,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.ChipIcon
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
+import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import com.android.systemui.statusbar.featurepods.screenrecord.ui.viewmodel.ScreenRecordPopupChipViewModel
 import com.android.systemui.statusbar.featurepods.sharescreen.ui.viewmodel.ShareScreenPrivacyIndicatorViewModel
@@ -203,12 +204,39 @@ constructor(
                 ?.onPopupHidden
                 ?.invoke()
         }
+        val isStandalone =
+            id != null &&
+                systemEventChips.chips.any {
+                    it.chipId == id &&
+                        (it.popupContent.isNotificationPopup ||
+                            (it.popupContent as? PopupContentModel.SystemEvent)?.kind ==
+                                SystemEventKind.Unlock)
+                }
         currentShownPopupChipId = id
+        currentShownPopupIsStandalone = isStandalone
         systemEventChips.chips.firstOrNull { it.chipId == id }?.onPopupShown?.invoke()
     }
 
-    /** The ID of the current chip that is showing its popup, or `null` if no chip is shown. */
+    private fun nextStackablePopupId(): PopupChipId? {
+        val settings =
+            lunarisBarState.settings.forScreen(
+                lunarisBarState.screenWidth,
+                lunarisBarState.screenHeight,
+            )
+        if (!settings.isStackedCompact || currentShownPopupIsStandalone) return null
+        return visiblePopupChips
+            .firstOrNull { chip ->
+                !chip.popupContent.isNotificationPopup &&
+                    (chip.popupContent as? PopupContentModel.SystemEvent)?.kind !=
+                        SystemEventKind.Unlock &&
+                    !(chip.popupContent == PopupContentModel.None &&
+                        chip.chipId is PopupChipId.SystemEvent)
+            }
+            ?.chipId
+    }
+
     private var currentShownPopupChipId by mutableStateOf<PopupChipId?>(null)
+    private var currentShownPopupIsStandalone by mutableStateOf(false)
     private var replyingNotificationPopupId by mutableStateOf<PopupChipId?>(null)
     private var touchedNotificationPopupId by mutableStateOf<PopupChipId?>(null)
 
@@ -416,7 +444,7 @@ constructor(
                 snapshotFlow { visiblePopupChips.map { it.chipId } }
                     .collect { ids ->
                         if (currentShownPopupChipId != null && currentShownPopupChipId !in ids)
-                            showPopup(null)
+                            showPopup(nextStackablePopupId())
                     }
             }
             launch {
@@ -535,7 +563,7 @@ constructor(
                             currentShownPopupChipId is PopupChipId.SystemEvent &&
                                 currentShownPopupChipId !in ids
                         ) {
-                            showPopup(null)
+                            showPopup(nextStackablePopupId())
                         }
                         val requests =
                             candidates.filter { it.third }.map { it.first }

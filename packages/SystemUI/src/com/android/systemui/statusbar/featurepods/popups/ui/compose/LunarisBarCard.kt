@@ -58,16 +58,20 @@ import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
 internal fun LunarisBarCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    fullWidth: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
     Column(
         modifier
-            .widthIn(max = if (compact) 240.dp else 480.dp)
+            .widthIn(max = if (compact && !fullWidth) 240.dp else 480.dp)
             .fillMaxWidth()
             .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
-            .padding(if (compact) 12.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(
+                horizontal = if (compact) 14.dp else 16.dp,
+                vertical = if (compact) 10.dp else 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         content = content,
     )
 }

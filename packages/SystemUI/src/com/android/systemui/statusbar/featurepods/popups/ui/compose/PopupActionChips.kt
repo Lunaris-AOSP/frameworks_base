@@ -45,14 +45,15 @@ fun PopupActionChips(
     actions: List<PopupActionModel>,
     accent: Color,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
     FlowRow(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
     ) {
         actions.forEach { action ->
             val background =
@@ -76,9 +77,11 @@ fun PopupActionChips(
                         )
                     action.onClick()
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = if (compact) 34.dp else 48.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding =
+                    if (compact) PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    else PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = background,
@@ -97,7 +100,9 @@ fun PopupActionChips(
                 }
                 Text(
                     action.label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style =
+                        if (compact) MaterialTheme.typography.labelMedium
+                        else MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

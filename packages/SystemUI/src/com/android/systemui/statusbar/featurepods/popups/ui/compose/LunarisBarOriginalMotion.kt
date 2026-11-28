@@ -103,6 +103,7 @@ internal class LunarisBarOriginalPopupState {
     var launchScaleX = 1f
     var launchScaleY = 1f
     var chipId by mutableStateOf<PopupChipId?>(null)
+    var stacked by mutableStateOf(false)
     var visible by mutableStateOf(false)
     var width by mutableStateOf<State<Float>?>(null)
     var height by mutableStateOf<State<Float>?>(null)
@@ -110,7 +111,7 @@ internal class LunarisBarOriginalPopupState {
     var returnProgress by mutableFloatStateOf(0f)
 
     fun returningChip(id: PopupChipId): Float =
-        if (chipId == id && !visible && width != null && height != null) {
+        if ((chipId == id || stacked) && !visible && width != null && height != null) {
             maxOf(
                 returnProgress,
                 lunarisBarOriginalReturnFraction(width!!.value, height!!.value, handoffFraction),
