@@ -18,7 +18,6 @@ package com.android.systemui.qs.panels.ui.compose
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -147,40 +146,33 @@ private fun LunarisModeButton(
     modifier: Modifier = Modifier,
 ) {
     val gradient = rememberLunarisQsGradient()
-    val activeBrush = gradient.tileBrush().takeIf { mode.enabled }
-    val brush = activeBrush.takeUnless { iconOnlyActiveColor }
+    val activeBrush = gradient.tileBrush()
+    val revealBrush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
     val strokeStyle = LocalLunarisQsTileStrokeStyle.current && !iconOnlyActiveColor
-    val background by
-        animateColorAsState(
-            if (mode.enabled && !strokeStyle && !iconOnlyActiveColor)
-                MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.primaryContainer,
-            label = "LunarisModeBackground",
+    val background = MaterialTheme.colorScheme.primaryContainer
+    val activeReveal =
+        animateLunarisQsActiveReveal(
+            active = mode.enabled && !iconOnlyActiveColor,
+            label = "LunarisModeActiveReveal",
         )
     val foreground by
         animateColorAsState(
             if (iconOnlyActiveColor) MaterialTheme.colorScheme.onPrimaryContainer
-            else if (brush != null) gradient.contentColor
+            else if (mode.enabled && activeBrush != null) gradient.contentColor
             else if (mode.enabled) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onPrimaryContainer,
             label = "LunarisModeForeground",
         )
     val shape = RoundedCornerShape(20.dp)
     val backgroundModifier =
-        if (strokeStyle) {
-            val fillAlpha = animateFloatAsState(
-                if (mode.enabled) 1f else 0f,
-                label = "LunarisModeStrokeFill",
-            )
-            Modifier.background(background).lunarisQsInsetBackground(
-                brush = gradient.tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary),
-                shape = shape,
-                insetWidth = LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current,
-                alpha = { fillAlpha.value },
-            )
-        } else {
-            Modifier.background(brush ?: SolidColor(background))
-        }
+        Modifier.background(background).lunarisQsActiveColorReveal(
+            brush = revealBrush,
+            shape = shape,
+            progress = { activeReveal.value },
+            insetWidth =
+                if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
+                else 0.dp,
+        )
     val interactionSource = remember(mode.id) { MutableInteractionSource() }
     val view = LocalView.current
     val hapticEnabled = rememberTileHaptic()
@@ -225,7 +217,7 @@ private fun LunarisModeButton(
             if (iconOnlyActiveColor) {
                 val iconForeground by
                     animateColorAsState(
-                        if (activeBrush != null) gradient.contentColor
+                        if (mode.enabled && activeBrush != null) gradient.contentColor
                         else if (mode.enabled) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurface,
                         label = "LunarisModeIconForeground",
@@ -233,10 +225,9 @@ private fun LunarisModeButton(
                 Box(
                     modifier =
                         Modifier.size(40.dp).lunarisQsAnimatedIconBackground(
-                            color =
-                                if (mode.enabled) MaterialTheme.colorScheme.primary
-                                else LocalAndroidColorScheme.current.surfaceEffect2,
-                            brush = activeBrush,
+                            inactiveColor = LocalAndroidColorScheme.current.surfaceEffect2,
+                            active = mode.enabled,
+                            activeBrush = revealBrush,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

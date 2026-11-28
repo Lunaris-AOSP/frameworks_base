@@ -20,6 +20,7 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_INACTIVE
+import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -216,6 +217,7 @@ fun AxLargeTileContent(
             iconProvider = iconProvider,
             deviceArtwork = deviceArtwork,
             colors = colors,
+            tileState = tileState,
             isVisible = isVisible,
             accessibilityUiState = accessibilityUiState,
             textScale = textScale,
@@ -228,14 +230,26 @@ fun AxLargeTileContent(
         return
     }
 
-    val animatedIconBackgroundColor by
-        animateColorAsState(
-            targetValue = colors.iconBackground,
-            label = "AxQsDualTargetIconBackgroundColor",
-        )
-
     if (span.rows == 1) {
         val useDualTargetStyle = isDualTarget && colors.iconBackground != Color.Transparent
+        val iconBaseColor =
+            if (useDualTargetStyle && tileState != STATE_UNAVAILABLE) {
+                AxTileColorsDefaults.inactiveDualTargetTileColors().iconBackground
+            } else {
+                colors.iconBackground
+            }
+        val animatedIconBackgroundColor by
+            animateColorAsState(
+                targetValue = iconBaseColor,
+                label = "AxQsDualTargetIconBackgroundColor",
+            )
+        val iconActiveReveal =
+            animateLunarisQsActiveReveal(
+                active = useDualTargetStyle && tileState == STATE_ACTIVE,
+                label = "AxQsDualTargetIconActiveReveal",
+            )
+        val activeIconBrush =
+            rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
         val scale = LocalTileScale.current
         val iconTargetModifier =
             if (useDualTargetStyle) {
@@ -258,10 +272,11 @@ fun AxLargeTileContent(
                     iconTargetModifier
                         .thenIf(useDualTargetStyle) {
                             Modifier.clip(iconShape)
-                                .background(
-                                    colors.iconBackgroundGradient
-                                        ?: SolidColor(animatedIconBackgroundColor),
-                                    iconShape,
+                                .background(animatedIconBackgroundColor, iconShape)
+                                .lunarisQsActiveColorReveal(
+                                    brush = activeIconBrush,
+                                    shape = iconShape,
+                                    progress = { iconActiveReveal.value },
                                 )
                         }
                         .thenIf(toggleClick != null) {
@@ -327,6 +342,7 @@ fun AxLargeTileContent(
             AxLargeTileIcon(
                 iconProvider = iconProvider,
                 colors = colors,
+                tileState = tileState,
                 scale = scale,
                 toggleClick = toggleClick,
                 toggleInteractionSource = toggleInteractionSource,
@@ -384,6 +400,7 @@ private fun AxCenteredDeviceTileContent(
     iconProvider: Context.() -> Icon,
     deviceArtwork: Drawable?,
     colors: TileColors,
+    tileState: Int,
     isVisible: () -> Boolean,
     accessibilityUiState: AccessibilityUiState?,
     textScale: () -> Float,
@@ -400,6 +417,16 @@ private fun AxCenteredDeviceTileContent(
     val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
     val focusBorderColor = MaterialTheme.colorScheme.secondary
     val iconShape = RoundedCornerShape(12.dp)
+    val activeIconBrush =
+        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
+    val iconBaseColor =
+        if (!iconOnlyActiveColor) {
+            Color.Transparent
+        } else if (tileState == STATE_UNAVAILABLE) {
+            colors.iconBackground
+        } else {
+            LocalAndroidColorScheme.current.surfaceEffect2
+        }
 
     Column(
         modifier =
@@ -424,8 +451,9 @@ private fun AxCenteredDeviceTileContent(
             Box(
                 Modifier.size(64.dp * scale)
                     .lunarisQsAnimatedIconBackground(
-                        color = if (iconOnlyActiveColor) colors.iconBackground else Color.Transparent,
-                        brush = colors.iconBackgroundGradient.takeIf { iconOnlyActiveColor },
+                        inactiveColor = iconBaseColor,
+                        active = iconOnlyActiveColor && tileState == STATE_ACTIVE,
+                        activeBrush = activeIconBrush,
                     )
             )
             if (deviceArtwork != null) {
@@ -479,6 +507,7 @@ private fun AxCenteredDeviceTileContent(
 private fun AxLargeTileIcon(
     iconProvider: Context.() -> Icon,
     colors: TileColors,
+    tileState: Int,
     scale: Float,
     toggleClick: (() -> Unit)?,
     toggleInteractionSource: MutableInteractionSource?,
@@ -489,8 +518,16 @@ private fun AxLargeTileIcon(
 ) {
     val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
     val focusBorderColor = MaterialTheme.colorScheme.secondary
+    val activeIconBrush =
+        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
     val chipColor =
-        if (deviceArtwork != null && !iconOnlyActiveColor) {
+        if (iconOnlyActiveColor) {
+            if (tileState == STATE_UNAVAILABLE) {
+                colors.iconBackground
+            } else {
+                LocalAndroidColorScheme.current.surfaceEffect2
+            }
+        } else if (deviceArtwork != null) {
             Color.White
         } else if (colors.iconBackground == Color.Transparent) {
             colors.icon.copy(alpha = ICON_CHIP_ALPHA)
@@ -501,8 +538,9 @@ private fun AxLargeTileIcon(
         modifier =
             modifier
                 .lunarisQsAnimatedIconBackground(
-                    color = chipColor,
-                    brush = colors.iconBackgroundGradient.takeIf { iconOnlyActiveColor },
+                    inactiveColor = chipColor,
+                    active = iconOnlyActiveColor && tileState == STATE_ACTIVE,
+                    activeBrush = activeIconBrush,
                 )
                 .thenIf(toggleClick != null) {
                     Modifier.borderOnFocus(color = focusBorderColor, CircleShape.topEnd)

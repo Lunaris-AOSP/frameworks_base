@@ -80,10 +80,12 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeWidth
 import com.android.systemui.qs.panels.ui.compose.LocalTileScale
 import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
+import com.android.systemui.qs.panels.ui.compose.animateLunarisQsActiveReveal
 import com.android.systemui.qs.panels.ui.compose.axQsTileIconSize
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileAnimationStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileHaptic
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileToggleAnimation
+import com.android.systemui.qs.panels.ui.compose.lunarisQsActiveColorReveal
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
 import com.android.systemui.qs.panels.ui.compose.lunarisQsInsetBackground
 import com.android.systemui.qs.panels.ui.compose.lunarisTilePressAnimation
@@ -244,12 +246,11 @@ fun RingerSliderTileContent(
         val activeBrush = gradient.tileBrush()
         val strokeStyle = LocalLunarisQsTileStrokeStyle.current
         val scale = LocalTileScale.current
-        val background by
-            animateColorAsState(
-                targetValue =
-                    if (active && !strokeStyle) MaterialTheme.colorScheme.primary
-                    else AxTileDefaults.backgroundColor(),
-                label = "RingerTileBackground",
+        val background = AxTileDefaults.backgroundColor()
+        val activeReveal =
+            animateLunarisQsActiveReveal(
+                active = active,
+                label = "RingerTileActiveReveal",
             )
         val foreground by
             animateColorAsState(
@@ -260,23 +261,13 @@ fun RingerSliderTileContent(
                 label = "RingerTileForeground",
             )
         val fillModifier =
-            if (strokeStyle) {
-                val fillAlpha =
-                    animateFloatAsState(
-                        targetValue = if (active) 1f else 0f,
-                        label = "RingerTileStrokeFill",
-                    )
-                Modifier.lunarisQsInsetBackground(
-                    brush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary),
-                    shape = tileShape,
-                    insetWidth = LocalLunarisQsTileStrokeWidth.current * scale,
-                    alpha = { fillAlpha.value },
-                )
-            } else if (active && activeBrush != null) {
-                Modifier.background(activeBrush)
-            } else {
-                Modifier
-            }
+            Modifier.lunarisQsActiveColorReveal(
+                brush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary),
+                shape = tileShape,
+                progress = { activeReveal.value },
+                insetWidth =
+                    if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * scale else 0.dp,
+            )
         BoxWithConstraints(
             modifier =
                 modifier

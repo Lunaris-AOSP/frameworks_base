@@ -26,12 +26,10 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -191,32 +189,56 @@ fun ContentScope.AxTile(
 
         val defaultTileShape = animateAxQsTileShape(span, uiState.state)
         val tileShape = tileShapeOverride ?: defaultTileShape
+        val isActive = uiState.state == STATE_ACTIVE
+        val useTileActiveReveal = !useDualTargetStyle && !iconOnlyActiveColor
         val useStrokeStyle =
-            strokeStyle && !useDualTargetStyle && !iconOnlyActiveColor &&
-                uiState.state != STATE_UNAVAILABLE
-        val animatedColor by animateColorAsState(
-            if (useStrokeStyle) inactiveBackgroundColor ?: AxTileDefaults.backgroundColor()
-            else colors.background,
+            strokeStyle && useTileActiveReveal && uiState.state != STATE_UNAVAILABLE
+        val activeReveal =
+            animateLunarisQsActiveReveal(
+                active = useTileActiveReveal && isActive,
+                label = "AxTileActiveReveal",
+            )
+        val baseBackgroundColor = animateColorAsState(
+            if (useTileActiveReveal && uiState.state != STATE_UNAVAILABLE) {
+                inactiveBackgroundColor ?: AxTileDefaults.backgroundColor()
+            } else {
+                colors.background
+            },
             label = "QSTileBackgroundColor",
         )
+        val activeBackgroundColor = rememberUpdatedState(colors.background)
+        val useActiveExpandableColor =
+            rememberUpdatedState(useTileActiveReveal && !useStrokeStyle && isActive)
+        val expandableColor = remember {
+            {
+                if (
+                    useActiveExpandableColor.value &&
+                        activeReveal.value >= ACTIVE_REVEAL_FULL_THRESHOLD
+                ) {
+                    activeBackgroundColor.value
+                } else {
+                    baseBackgroundColor.value
+                }
+            }
+        }
+        val activeBrush =
+            rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
+        val strokeInsetWidth =
+            if (strokeStyle && useTileActiveReveal) {
+                LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
+            } else {
+                0.dp
+            }
         val backgroundModifier =
-            if (useStrokeStyle) {
-                val fillAlpha = animateFloatAsState(
-                    if (uiState.state == STATE_ACTIVE) 1f else 0f,
-                    label = "QSTileStrokeFill",
-                )
-                Modifier.lunarisQsInsetBackground(
-                    brush = rememberLunarisQsGradient().tileBrush()
-                        ?: SolidColor(MaterialTheme.colorScheme.primary),
+            if (useTileActiveReveal) {
+                Modifier.lunarisQsActiveColorReveal(
+                    brush = activeBrush,
                     shape = tileShape,
-                    insetWidth = LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current,
-                    alpha = { fillAlpha.value },
+                    progress = { activeReveal.value },
+                    insetWidth = strokeInsetWidth,
                 )
             } else {
-                Modifier.thenIf(colors.backgroundGradient != null) {
-                    // The outer clip is not captured in Expandable's dialog animation layer.
-                    Modifier.background(brush = colors.backgroundGradient!!, shape = tileShape)
-                }
+                Modifier
             }
         val isDualTarget = uiState.handlesSecondaryClick
 
@@ -235,7 +257,7 @@ fun ContentScope.AxTile(
         }
 
         AxTileExpandable(
-            color = { animatedColor },
+            color = expandableColor,
             shape = tileShape,
             squishiness = squishiness,
             modifier =
