@@ -343,7 +343,7 @@ constructor(
         if (isShadeVisible) emptyList() else availablePopupChips
     }
 
-    private val availablePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
+    private val candidateEventChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled)) {
             return@derivedStateOf emptyList()
         }
@@ -372,19 +372,38 @@ constructor(
                 )
             }
 
-        val visibleCandidates =
-            candidateChips
-                .filterIsInstance<PopupChipModel.Shown>()
-                .filterNot { it.chipId == PopupChipId.MediaControl && mediaHiddenAfterPause }
-                .filterNot(::hiddenByForeground)
-        val candidateNotificationKeys =
-            visibleCandidates.mapNotNull { it.sourceNotificationKey }.toSet()
-        val activeChips =
-            (systemEventChips.chips.filterNot {
-                    it.sourceNotificationKey in candidateNotificationKeys
-                } + visibleCandidates)
-                .filterNot(::hiddenByForeground)
-                .distinctBy { it.sourceNotificationKey ?: it.chipId }
+        candidateChips.filterIsInstance<PopupChipModel.Shown>()
+            .filterNot { it.chipId == PopupChipId.MediaControl && mediaHiddenAfterPause }
+    }
+
+    private fun eventChips(includeInForeground: Boolean): List<PopupChipModel.Shown> {
+        val candidates =
+            if (includeInForeground) candidateEventChips
+            else candidateEventChips.filterNot(::hiddenByForeground)
+        val candidateNotificationKeys = candidates.mapNotNull { it.sourceNotificationKey }.toSet()
+        val events = systemEventChips.chips.filterNot {
+            it.sourceNotificationKey in candidateNotificationKeys
+        } + candidates
+        return (if (includeInForeground) events else events.filterNot(::hiddenByForeground))
+            .distinctBy { it.sourceNotificationKey ?: it.chipId }
+    }
+
+    val eventTransitionChips: List<PopupChipModel.Shown> by derivedStateOf {
+        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen ||
+            isShadeVisible || resolvedSettings.isReducedMotion
+        ) return@derivedStateOf emptyList()
+
+        eventChips(includeInForeground = true)
+            .filter { it.chipId != PopupChipId.MediaControl && it.sourcePackageName != null &&
+                it.sourceUserId != null && !it.popupContent.isNotificationPopup }
+            .distinctBy { it.sourcePackageName to it.sourceUserId }
+    }
+
+    private val availablePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
+        if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled)) {
+            return@derivedStateOf emptyList()
+        }
+        val activeChips = eventChips(includeInForeground = false)
         val settings = resolvedSettings
         val utilityCards =
             settings.cards

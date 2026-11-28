@@ -8,6 +8,7 @@ import com.android.systemui.axdynamicbar.data.IslandEventRepository
 import com.android.systemui.islandevents.data.ForegroundApp
 import com.android.systemui.islandevents.data.observeForegroundApp
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.axdynamicbar.model.IslandState
 import com.android.systemui.axdynamicbar.model.IslandUiState
 import com.android.systemui.islandevents.model.RecordingState
@@ -89,7 +90,9 @@ constructor(
     private val autoDismissJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var notifAlertJob: Job? = null
 
-    private val dismissedEventIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val dismissedEventIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _closeTargetOwners = MutableStateFlow<Set<IslandEventOwner>>(emptySet())
+    val closeTargetOwners = _closeTargetOwners.asStateFlow()
 
     override var onFocusableRequested: ((Boolean) -> Unit)? = null
 
@@ -302,7 +305,7 @@ constructor(
                     repository.stopListening()
                     autoDismissJobs.values.forEach { it.cancel() }
                     autoDismissJobs.clear()
-                    dismissedEventIds.clear()
+                    dismissedEventIds.value = emptySet()
                     repository.clearAllIndicationEvents()
                     _uiState.value = IslandUiState()
                 }
@@ -327,8 +330,12 @@ constructor(
                 combine(settings.isKeyguardMusicPillEnabled, _lockscreenPrivacyTick) { pill, tick ->
                     pill to tick
                 },
-                combine(_isOnKeyguard, foregroundApp) { kg, app -> kg to app },
-            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app) ->
+                combine(_isOnKeyguard, foregroundApp, dismissedEventIds) { kg, app, dismissed ->
+                    Triple(kg, app, dismissed)
+                },
+            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app, dismissed) ->
+                val liveIds = raw.mapTo(HashSet()) { it.id }
+                dismissedEventIds.update { ids -> ids.intersect(liveIds) }
                 raw.filter { e ->
                     if (kg && e is IslandEvent.Media) {
                         // The lock screen music pill has its own switch and event source.
@@ -336,11 +343,14 @@ constructor(
                     } else {
                         (if (kg) kgEnabled else enabled) && settings.isEventEnabled(e, kg)
                     }
-                }.let { Triple(it, kg, app) }
+                }.filterNot { it.id in dismissed }.let { Triple(it, kg, app) }
             }.collect { (rawEvents, onKeyguard, app) ->
-                dismissedEventIds.removeAll { id -> rawEvents.none { it.id == id } }
+                _closeTargetOwners.value =
+                    if (onKeyguard) emptySet()
+                    else rawEvents.mapNotNullTo(mutableSetOf()) { event ->
+                        event.owner.takeIf { event !is IslandEvent.Notification }
+                    }
                 val events = rawEvents.mapNotNull { e ->
-                    if (e.id in dismissedEventIds) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.Notification) return@mapNotNull null
                     if (!onKeyguard && !e.staysVisibleInOwnerApp() && e.isOwnedBy(app)) {
                         return@mapNotNull null
@@ -456,7 +466,7 @@ constructor(
         autoDismissJobs[event.id]?.cancel()
         autoDismissJobs.remove(event.id)
         if (event.behavior.suppressOnDismiss) {
-            dismissedEventIds.add(event.id)
+            dismissedEventIds.update { it + event.id }
         }
 
         val current = _uiState.value

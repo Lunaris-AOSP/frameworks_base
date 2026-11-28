@@ -19,70 +19,76 @@ package com.android.systemui.statusbar.featurepods.popups.data.repository
 import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.os.SystemClock
+import com.android.systemui.islandevents.model.IslandEventOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object LunarisBarTransitionState {
     private data class Target(
-        val owner: Any,
-        val packageName: String,
-        val userId: Int,
+        val owners: Set<IslandEventOwner>,
         val displayId: Int,
         val rotation: Int,
         val bounds: Rect,
+        val requestMediaArrival: Boolean,
         val lastRequestUptime: Long? = null,
-    )
+    ) {
+        fun matches(packageName: String, userId: Int, displayId: Int, rotation: Int): Boolean =
+            this.displayId == displayId && this.rotation == rotation &&
+                owners.any { it.matches(packageName, userId) }
+    }
 
-    @Volatile private var targets: Map<Int, Target> = emptyMap()
+    private val targets = mutableMapOf<Any, Target>()
     private val _targetRequestVersion = MutableStateFlow(0L)
     val targetRequestVersion = _targetRequestVersion.asStateFlow()
 
     @Synchronized
     fun update(
         owner: Any,
-        packageName: String,
-        userId: Int,
+        apps: Set<IslandEventOwner>,
         displayId: Int,
         rotation: Int,
         bounds: Rect,
+        requestMediaArrival: Boolean = false,
     ) {
-        if (bounds.isEmpty || packageName.isEmpty() || userId < 0) {
+        if (bounds.isEmpty || apps.isEmpty()) {
             clear(owner)
             return
         }
-        val lastRequestUptime =
-            targets[displayId]
-                ?.takeIf { it.owner === owner && it.matches(packageName, userId, rotation) }
-                ?.lastRequestUptime
-        targets =
-            targets +
-                (displayId to
-                    Target(
-                        owner,
-                        packageName,
-                        userId,
-                        displayId,
-                        rotation,
-                        Rect(bounds),
-                        lastRequestUptime,
-                    ))
+        val previous = targets[owner]
+        targets[owner] =
+            Target(
+                apps,
+                displayId,
+                rotation,
+                Rect(bounds),
+                requestMediaArrival,
+                previous?.lastRequestUptime?.takeIf {
+                    previous.owners == apps && previous.displayId == displayId &&
+                        previous.rotation == rotation && requestMediaArrival
+                },
+            )
     }
 
     @Synchronized
     fun clear(owner: Any) {
-        targets = targets.filterValues { it.owner !== owner }
+        targets.remove(owner)
     }
 
     @JvmStatic
     @Synchronized
     fun getTarget(packageName: String?, userId: Int, displayId: Int, rotation: Int): Rect? {
-        val current = targets[displayId] ?: return null
-        if (!current.matches(packageName, userId, rotation)) {
-            return null
+        if (packageName.isNullOrEmpty() || userId < 0) return null
+        val matches = targets.entries.filter { (_, target) ->
+            target.matches(packageName, userId, displayId, rotation)
         }
-        targets =
-            targets + (displayId to current.copy(lastRequestUptime = SystemClock.uptimeMillis()))
-        _targetRequestVersion.value += 1L
+        val entry = matches.firstOrNull { it.value.requestMediaArrival }
+            ?: matches.firstOrNull()
+            ?: return null
+        val current = entry.value
+        if (current.requestMediaArrival) {
+            targets[entry.key] = current.copy(lastRequestUptime = SystemClock.uptimeMillis())
+            _targetRequestVersion.value += 1L
+        }
         return Rect(current.bounds)
     }
 
@@ -93,14 +99,14 @@ object LunarisBarTransitionState {
         displayId: Int,
         rotation: Int,
     ): Boolean {
-        val current = targets[displayId] ?: return false
-        if (!current.matches(packageName, userId, rotation)) return false
+        if (packageName == null) return false
+        val entry = targets.entries.firstOrNull { (_, target) ->
+            target.lastRequestUptime != null && target.matches(packageName, userId, displayId, rotation)
+        } ?: return false
+        val current = entry.value
         val requestedAt = current.lastRequestUptime ?: return false
-        targets = targets + (displayId to current.copy(lastRequestUptime = null))
+        targets[entry.key] = current.copy(lastRequestUptime = null)
         val timeout = (1500L * ValueAnimator.getDurationScale().coerceAtLeast(1f)).toLong()
         return SystemClock.uptimeMillis() - requestedAt in 0L until timeout
     }
-
-    private fun Target.matches(packageName: String?, userId: Int, rotation: Int): Boolean =
-        this.packageName == packageName && this.userId == userId && this.rotation == rotation
 }

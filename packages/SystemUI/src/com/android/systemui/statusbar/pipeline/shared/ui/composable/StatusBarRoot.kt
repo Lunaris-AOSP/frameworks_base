@@ -82,7 +82,7 @@ import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ui.composable.VariableDayDate
 import com.android.systemui.statusbar.StatusBarAlwaysUseRegionSampling
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
-import com.android.systemui.axdynamicbar.ui.compose.AxDynamicBarChip
+import com.android.systemui.axdynamicbar.ui.compose.AxDynamicBarStatusBarChip
 import com.android.systemui.statusbar.chips.ui.compose.OngoingActivityChips
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.core.RudimentaryBattery
@@ -352,6 +352,7 @@ fun StatusBarRoot(
                                 chips = statusBarViewModel.popupChips,
                                 collapseForShade = statusBarViewModel.collapsePopupChips,
                                 mediaTransitionChip = statusBarViewModel.mediaTransitionChip,
+                                eventTransitionChips = statusBarViewModel.eventTransitionChips,
                                 onMediaControlPopupVisibilityChanged = { popupShowing ->
                                     mediaHierarchyManager.isMediaControlPopupShowing =
                                         popupShowing
@@ -530,9 +531,10 @@ private fun addStartSideComposable(
                     val axEnabled by
                         axDynamicBarChipViewModel.interactor.settings.isEnabled.collectAsState()
                     if (axEnabled) {
-                        AxDynamicBarChip(
+                        AxDynamicBarStatusBarChip(
                             viewModel = axDynamicBarChipViewModel,
-                            modifier = Modifier.widthIn(max = chipsMaxWidth),
+                            maxWidth = chipsMaxWidth,
+                            anchorView = startSideContainerView,
                         )
                     }
                     val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
