@@ -71,9 +71,33 @@ constructor(
 
     override fun start() {
         listenForAodToAwake()
+        listenForAodToGoneViaBiometrics()
         listenForAodToOccluded()
         listenForAodToPrimaryBouncer()
         listenForTransitionToCamera(scope, keyguardInteractor)
+    }
+
+    private fun listenForAodToGoneViaBiometrics() {
+        if (KeyguardWmStateRefactor.isEnabled) {
+            return
+        }
+
+        scope.launch("$TAG#listenForAodToGoneViaBiometrics") {
+            powerInteractor.isAwake
+                .filterRelevantKeyguardStateAnd { it }
+                .collect {
+                    val biometricUnlockMode = keyguardInteractor.biometricUnlockState.value.mode
+                    if (isWakeAndUnlock(biometricUnlockMode)) {
+                        if (!SceneContainerFlag.isEnabled) {
+                            startTransitionTo(
+                                toState = KeyguardState.GONE,
+                                modeOnCanceled = TransitionModeOnCanceled.REVERSE,
+                                ownerReason = "biometric wake and unlock",
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     private fun canDismissLockscreen(): Boolean {

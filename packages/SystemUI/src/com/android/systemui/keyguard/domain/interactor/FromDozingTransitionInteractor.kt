@@ -93,7 +93,7 @@ constructor(
         // This is separate from `listenForDozingToAny` because any delay on wake and unlock will
         // cause a noticeable issue with animations
         scope.launch {
-            powerInteractor.isAwakeForAnimations
+            powerInteractor.isAwake
                 .filterRelevantKeyguardStateAnd { it }
                 .collect {
                     val biometricUnlockState = keyguardInteractor.biometricUnlockState.value
