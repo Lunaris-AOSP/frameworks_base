@@ -54,7 +54,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -371,19 +370,39 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, AxQsTileStyle.PILL)
 
     val spacing: StateFlow<LunarisQsSpacing> =
-        combine(
-            intSetting(TILE_GAP, LunarisQsSpacing().tileGap),
-            intSetting(SIDE_PADDING, LunarisQsSpacing().sidePadding),
-            intSetting(TOP_PADDING, LunarisQsSpacing().topPadding),
-            intSetting(HEADER_TOP_OFFSET, LunarisQsSpacing().headerTopOffset),
-        ) { tileGap, sidePadding, topPadding, headerTopOffset ->
-            LunarisQsSpacing(
-                tileGap = tileGap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE),
-                sidePadding = sidePadding.coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE),
-                topPadding = topPadding.coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
-                headerTopOffset = headerTopOffset.coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE),
-            )
-        }.distinctUntilChanged()
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                val defaults = LunarisQsSpacing()
+                secureSettings
+                    .observerFlow(user.id, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET)
+                    .onStart { emit(Unit) }
+                    .map {
+                        LunarisQsSpacing(
+                            tileGap =
+                                secureSettings
+                                    .getIntForUser(TILE_GAP, defaults.tileGap, user.id)
+                                    .coerceIn(LunarisQsSpacing.TILE_GAP_RANGE),
+                            sidePadding =
+                                secureSettings
+                                    .getIntForUser(SIDE_PADDING, defaults.sidePadding, user.id)
+                                    .coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE),
+                            topPadding =
+                                secureSettings
+                                    .getIntForUser(TOP_PADDING, defaults.topPadding, user.id)
+                                    .coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
+                            headerTopOffset =
+                                secureSettings
+                                    .getIntForUser(
+                                        HEADER_TOP_OFFSET,
+                                        defaults.headerTopOffset,
+                                        user.id,
+                                    )
+                                    .coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE),
+                        )
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsSpacing())
 
     val sliderStyles: StateFlow<Map<LunarisQsSliderKey, LunarisQsSliderStyle>> =
@@ -420,48 +439,110 @@ constructor(
     val tileStacks: StateFlow<Map<AxQsLayout, Map<String, List<String>>>> =
         userRepository.selectedUserInfo
             .flatMapLatest { user ->
-                combine(
-                    STACK_KEYS.map { (layout, key) ->
-                        secureSettings
-                            .observerFlow(user.id, key)
-                            .onStart { emit(Unit) }
-                            .map {
-                                layout to
-                                    AxQsTileStacks.decode(
-                                        secureSettings.getStringForUser(key, user.id)
-                                    )
-                            }
+                secureSettings
+                    .observerFlow(user.id, *STACK_KEYS.values.toTypedArray())
+                    .onStart { emit(Unit) }
+                    .map {
+                        STACK_KEYS.mapValues { (_, key) ->
+                            AxQsTileStacks.decode(secureSettings.getStringForUser(key, user.id))
+                        }
                     }
-                ) {
-                    it.toMap()
-                }
             }
-            .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
 
     val tileFolders: StateFlow<Map<AxQsLayout, Map<String, LunarisQsTileFolder>>> =
         userRepository.selectedUserInfo
             .flatMapLatest { user ->
-                combine(
-                    FOLDER_KEYS.map { (layout, key) ->
-                        secureSettings
-                            .observerFlow(user.id, key)
-                            .onStart { emit(Unit) }
-                            .map {
-                                layout to
-                                    LunarisQsTileFolderController.decode(
-                                        secureSettings.getStringForUser(key, user.id)
-                                    )
-                            }
+                secureSettings
+                    .observerFlow(user.id, *FOLDER_KEYS.values.toTypedArray())
+                    .onStart { emit(Unit) }
+                    .map {
+                        FOLDER_KEYS.mapValues { (_, key) ->
+                            LunarisQsTileFolderController.decode(
+                                secureSettings.getStringForUser(key, user.id)
+                            )
+                        }
                     }
-                ) {
-                    it.toMap()
-                }
             }
-            .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
+
+    val tileAnimationStyle: StateFlow<Int> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                systemSettings
+                    .observerFlow(user.id, Settings.System.QS_TILE_ANIMATION_STYLE)
+                    .onStart { emit(Unit) }
+                    .map {
+                        systemSettings.getIntForUser(
+                            Settings.System.QS_TILE_ANIMATION_STYLE, 0, user.id
+                        )
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, 0)
+
+    val tileHapticEnabled: StateFlow<Boolean> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                systemSettings
+                    .observerFlow(user.id, Settings.System.QS_TILE_HAPTIC)
+                    .onStart { emit(Unit) }
+                    .map {
+                        systemSettings.getIntForUser(Settings.System.QS_TILE_HAPTIC, 1, user.id) == 1
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, true)
+
+    val brightnessSliderHapticEnabled: StateFlow<Boolean> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                systemSettings
+                    .observerFlow(user.id, Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC)
+                    .onStart { emit(Unit) }
+                    .map {
+                        systemSettings.getIntForUser(
+                            Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC, 1, user.id
+                        ) == 1
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, true)
+
+    val volumeSliderHapticEnabled: StateFlow<Boolean> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                systemSettings
+                    .observerFlow(user.id, Settings.System.QS_VOLUME_SLIDER_HAPTIC)
+                    .onStart { emit(Unit) }
+                    .map {
+                        systemSettings.getIntForUser(
+                            Settings.System.QS_VOLUME_SLIDER_HAPTIC, 1, user.id
+                        ) == 1
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, true)
+
+    val headerClockStyle: StateFlow<Int> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                systemSettings
+                    .observerFlow(user.id, "qs_header_clock_style")
+                    .onStart { emit(Unit) }
+                    .map { systemSettings.getIntForUser("qs_header_clock_style", 0, user.id) }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, 0)
 
     fun setOrder(order: List<String>, layout: AxQsLayout, section: AxQsGridSection) {
         putString(sectionOrderKey(layout, section), order.distinct())
@@ -749,52 +830,79 @@ constructor(
         }
     }
 
-    fun init() {
-        applicationScope.launch(backgroundDispatcher) {
-            val userId = userRepository.getSelectedUserInfo().id
-            CONTROL_ORDER_KEYS.forEach { key ->
-                secureSettings.getStringForUser(key, userId)
-            }
-            TILE_ORDER_KEYS.forEach { key ->
-                secureSettings.getStringForUser(key, userId)
-            }
-            EXTRA_PAGE_ORDER_KEYS.forEach { key ->
-                secureSettings.getStringForUser(key, userId)
-            }
-            SPANS_KEYS.values.forEach { key ->
-                secureSettings.getStringForUser(key, userId)
-            }
-        }
-    }
-
     private fun orderSetting(key: String, default: String? = null): StateFlow<List<String>?> =
-        stringSetting(key, default)
-            .map(::parseOrder)
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                secureSettings
+                    .observerFlow(user.id, key)
+                    .onStart { emit(Unit) }
+                    .map { parseOrder(secureSettings.getStringForUser(key, user.id) ?: default) }
+            }
             .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, parseOrder(default))
 
     private fun spansSetting(
         key: String,
         default: String = DEFAULT_SPANS_STRING,
     ): StateFlow<Map<String, AxQsSpan>> {
-        val values =
-            if (key == SPLIT_SHADE_SPANS) {
-                combine(stringSetting(LANDSCAPE_SPANS, DEFAULT_SPANS_STRING), stringSetting(key)) {
-                    inherited, current -> listOfNotNull(inherited, current).joinToString(",")
-                }
-            } else {
-                stringSetting(key, default)
-            }
+        val orderKeys = controlOrderKeys(key)
+        val observedKeys =
+            buildList {
+                add(key)
+                if (key == SPLIT_SHADE_SPANS) add(LANDSCAPE_SPANS)
+                addAll(orderKeys)
+            }.distinct().toTypedArray()
         val initial = if (default == DEFAULT_SPANS_STRING) defaultControlSpans else emptyMap()
-        return combine(values, controlOrderSetting(key), ::parseSpans)
+        return userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                secureSettings
+                    .observerFlow(user.id, *observedKeys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        val rawSpans =
+                            if (key == SPLIT_SHADE_SPANS) {
+                                val inherited =
+                                    secureSettings.getStringForUser(LANDSCAPE_SPANS, user.id)
+                                        ?: DEFAULT_SPANS_STRING
+                                val current = secureSettings.getStringForUser(key, user.id)
+                                listOfNotNull(inherited, current).joinToString(",")
+                            } else {
+                                secureSettings.getStringForUser(key, user.id) ?: default
+                            }
+                        val order =
+                            orderKeys.firstNotNullOfOrNull { orderKey ->
+                                secureSettings.getStringForUser(orderKey, user.id)
+                            }
+                        parseSpans(rawSpans, order)
+                    }
+            }
             .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, initial)
     }
 
-    private fun positionsSetting(key: String): StateFlow<Map<String, AxQsGridPosition>> =
-        combine(stringSetting(key), controlOrderSetting(key), ::parsePositions)
+    private fun positionsSetting(key: String): StateFlow<Map<String, AxQsGridPosition>> {
+        val orderKeys = controlOrderKeys(key)
+        val observedKeys = (listOf(key) + orderKeys).distinct().toTypedArray()
+        return userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                secureSettings
+                    .observerFlow(user.id, *observedKeys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        val rawPositions = secureSettings.getStringForUser(key, user.id)
+                        val order =
+                            orderKeys.firstNotNullOfOrNull { orderKey ->
+                                secureSettings.getStringForUser(orderKey, user.id)
+                            }
+                        parsePositions(rawPositions, order)
+                    }
+            }
             .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
+    }
 
     private fun controlOrderKeys(key: String): List<String> =
         when (key) {
@@ -808,22 +916,6 @@ constructor(
                 listOf(SPLIT_SHADE_CONTROL_ORDER, LANDSCAPE_CONTROL_ORDER, LANDSCAPE_ORDER)
             else -> error("Unknown control layout setting: $key")
         }
-
-    private fun controlOrderSetting(key: String): Flow<String?> =
-        combine(controlOrderKeys(key).map { stringSetting(it) }) { orders ->
-            orders.firstOrNull { it != null }
-        }
-
-    private fun stringSetting(key: String, default: String? = null): Flow<String?> {
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
-                secureSettings
-                    .observerFlow(user.id, key)
-                    .onStart { emit(Unit) }
-                    .map { secureSettings.getStringForUser(key, user.id) ?: default }
-            }
-            .flowOn(backgroundDispatcher)
-    }
 
     private fun intSetting(key: String, default: Int): Flow<Int> {
         return userRepository.selectedUserInfo
@@ -889,23 +981,21 @@ constructor(
         layouts: Iterable<AxQsGridLayout>,
         keyForLayout: (AxQsGridLayout) -> String,
     ): StateFlow<Map<AxQsGridLayout, Int>> {
+        val entries = layouts.map { it to keyForLayout(it) }
+        val keys = entries.map { it.second }.toTypedArray()
         return userRepository.selectedUserInfo
             .flatMapLatest { user ->
-                combine(
-                    layouts.map { layout ->
-                        val key = keyForLayout(layout)
-                        secureSettings
-                            .observerFlow(user.id, key)
-                            .onStart { emit(Unit) }
-                            .map { layout to secureSettings.getIntForUser(key, 0, user.id) }
-                    }
-                ) { values ->
-                    values
-                        .mapNotNull { (layout, value) ->
-                            value.takeIf { it > 0 }?.let { layout to it }
+                secureSettings
+                    .observerFlow(user.id, *keys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        buildMap {
+                            entries.forEach { (layout, key) ->
+                                val value = secureSettings.getIntForUser(key, 0, user.id)
+                                if (value > 0) put(layout, value)
+                            }
                         }
-                        .toMap()
-                }
+                    }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
@@ -913,23 +1003,21 @@ constructor(
     }
 
     private fun tileLabelSettings(): StateFlow<Map<AxQsGridLayout, Boolean>> {
+        val keys = TILE_LABEL_KEYS.values.toTypedArray()
         return userRepository.selectedUserInfo
             .flatMapLatest { user ->
-                combine(
-                    TILE_LABEL_KEYS.map { (layout, key) ->
-                        secureSettings
-                            .observerFlow(user.id, key)
-                            .onStart { emit(Unit) }
-                            .map {
-                                layout to
-                                    (secureSettings.getIntForUser(
-                                        key,
-                                        layout.showTileLabelsByDefault.toSetting(),
-                                        user.id,
-                                    ) != 0)
-                            }
+                secureSettings
+                    .observerFlow(user.id, *keys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        TILE_LABEL_KEYS.mapValues { (layout, key) ->
+                            secureSettings.getIntForUser(
+                                key,
+                                layout.showTileLabelsByDefault.toSetting(),
+                                user.id,
+                            ) != 0
+                        }
                     }
-                ) { values -> values.toMap() }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
@@ -938,26 +1026,25 @@ constructor(
 
     private fun sliderStyleSettings():
         StateFlow<Map<LunarisQsSliderKey, LunarisQsSliderStyle>> {
+        val entries = SLIDER_KEYS.map { it to sliderStyleKey(it) }
+        val keys = entries.map { it.second }.toTypedArray()
         return userRepository.selectedUserInfo
             .flatMapLatest { user ->
-                combine(
-                    SLIDER_KEYS.map { slider ->
-                        val key = sliderStyleKey(slider)
-                        secureSettings
-                            .observerFlow(user.id, key)
-                            .onStart { emit(Unit) }
-                            .map {
-                                slider to
-                                    LunarisQsSliderStyle.fromSetting(
-                                        secureSettings.getIntForUser(
-                                            key,
-                                            LunarisQsSliderStyle.M3_EXPRESSIVE.settingValue,
-                                            user.id,
-                                        )
+                secureSettings
+                    .observerFlow(user.id, *keys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        entries.associate { (slider, key) ->
+                            slider to
+                                LunarisQsSliderStyle.fromSetting(
+                                    secureSettings.getIntForUser(
+                                        key,
+                                        LunarisQsSliderStyle.M3_EXPRESSIVE.settingValue,
+                                        user.id,
                                     )
-                            }
+                                )
+                        }
                     }
-                ) { values -> values.toMap() }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)

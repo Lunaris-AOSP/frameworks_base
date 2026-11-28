@@ -333,6 +333,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mBounceEnabled = true;
     /** Coalesces QS translation while a spring frame updates height and overscroll together. */
     private boolean mBatchingQsExpansionUpdates;
+    private float mLastMiuiShadeExpansion = -1f;
+    private boolean mLastMiuiShadeEnabled;
+    private boolean mLastMiuiShadeFromLeft;
 
     private final Region mInterceptRegion = new Region();
     /** The end bounds of a clipping animation. */
@@ -1349,8 +1352,17 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void updateMiuiShadeExpansion() {
+        boolean enabled = useMiuiShadeAnimation();
+        if (mLastMiuiShadeExpansion == mShadeExpandedFraction
+                && mLastMiuiShadeEnabled == enabled
+                && mLastMiuiShadeFromLeft == mQsExpansionFromLeft) {
+            return;
+        }
+        mLastMiuiShadeExpansion = mShadeExpandedFraction;
+        mLastMiuiShadeEnabled = enabled;
+        mLastMiuiShadeFromLeft = mQsExpansionFromLeft;
         mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
-                mShadeExpandedFraction, useMiuiShadeAnimation(), mQsExpansionFromLeft);
+                mShadeExpandedFraction, enabled, mQsExpansionFromLeft);
     }
 
     private boolean useMiuiShadeAnimation() {

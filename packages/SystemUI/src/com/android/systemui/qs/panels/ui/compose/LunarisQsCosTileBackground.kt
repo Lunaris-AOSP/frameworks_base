@@ -54,20 +54,36 @@ internal fun Modifier.lunarisQsCosTileBorder(
                 ?: RoundRect(0f, 0f, size.width, size.height)
         fun CornerRadius.insetRadius() =
             CornerRadius((x - inset).coerceAtLeast(0f), (y - inset).coerceAtLeast(0f))
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = inset,
-                    top = inset,
-                    right = size.width - inset,
-                    bottom = size.height - inset,
-                    topLeftCornerRadius = outer.topLeftCornerRadius.insetRadius(),
-                    topRightCornerRadius = outer.topRightCornerRadius.insetRadius(),
-                    bottomRightCornerRadius = outer.bottomRightCornerRadius.insetRadius(),
-                    bottomLeftCornerRadius = outer.bottomLeftCornerRadius.insetRadius(),
-                )
+        val tl = outer.topLeftCornerRadius.insetRadius()
+        val tr = outer.topRightCornerRadius.insetRadius()
+        val br = outer.bottomRightCornerRadius.insetRadius()
+        val bl = outer.bottomLeftCornerRadius.insetRadius()
+        val uniformRadius = tl == tr && tr == br && br == bl
+        val rectTopLeft = Offset(inset, inset)
+        val rectSize =
+            androidx.compose.ui.geometry.Size(
+                (size.width - inset * 2f).coerceAtLeast(0f),
+                (size.height - inset * 2f).coerceAtLeast(0f),
             )
-        }
+        val path =
+            if (uniformRadius) {
+                null
+            } else {
+                Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = inset,
+                            top = inset,
+                            right = size.width - inset,
+                            bottom = size.height - inset,
+                            topLeftCornerRadius = tl,
+                            topRightCornerRadius = tr,
+                            bottomRightCornerRadius = br,
+                            bottomLeftCornerRadius = bl,
+                        )
+                    )
+                }
+            }
         val brush = Brush.linearGradient(
             0f to Color.White.copy(alpha = 0.45f),
             0.45f to Color.White.copy(alpha = 0.45f),
@@ -78,8 +94,26 @@ internal fun Modifier.lunarisQsCosTileBorder(
         val stroke = Stroke(width = strokeWidth)
         val feather = Stroke(width = featherWidth)
         val drawBorder: DrawScope.() -> Unit = {
-            drawPath(path, brush, alpha = 0.18f, style = feather)
-            drawPath(path, brush, style = stroke)
+            if (path == null) {
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    cornerRadius = tl,
+                    alpha = 0.18f,
+                    style = feather,
+                )
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    cornerRadius = tl,
+                    style = stroke,
+                )
+            } else {
+                drawPath(path, brush, alpha = 0.18f, style = feather)
+                drawPath(path, brush, style = stroke)
+            }
         }
         onDrawWithContent {
             drawContent()

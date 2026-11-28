@@ -206,7 +206,13 @@ import com.android.systemui.qs.composefragment.ui.toAxEditMode
 import com.android.systemui.qs.panels.ui.compose.AxQsControlPreview
 import com.android.systemui.qs.panels.ui.compose.AxQsMixedGrid
 import com.android.systemui.qs.panels.ui.compose.axSharedQsEntrance
+import com.android.systemui.qs.panels.ui.compose.LocalAxBrightnessSliderHaptic
+import com.android.systemui.qs.panels.ui.compose.LocalAxFullColorDualTargetTiles
+import com.android.systemui.qs.panels.ui.compose.LocalAxHeaderClockStyle
 import com.android.systemui.qs.panels.ui.compose.LocalAxQsTileStyle
+import com.android.systemui.qs.panels.ui.compose.LocalAxTileAnimationStyle
+import com.android.systemui.qs.panels.ui.compose.LocalAxTileHaptic
+import com.android.systemui.qs.panels.ui.compose.LocalAxVolumeSliderHaptic
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradientSettings
@@ -309,6 +315,7 @@ constructor(
     private val miuiQsMotionController = MiuiQsMotionController()
     private var lastMiuiPanelExpansion = 0f
     private var lastQsExpansion = 0f
+    private var dialogExitCancelledForGesture = false
     private val isSeparateShade: Boolean
         get() =
             axQsViewModel.panelMode == AxQsPanelMode.SEPARATE && !viewModel.isInSplitShade &&
@@ -472,6 +479,14 @@ constructor(
                         LocalBlurEnabled provides blurEnabled,
                         LocalAxBlurEnabled provides blurEnabled,
                         LocalAxQsTileStyle provides axQsViewModel.tileStyle,
+                        LocalAxTileAnimationStyle provides axQsViewModel.tileAnimationStyle,
+                        LocalAxTileHaptic provides axQsViewModel.tileHapticEnabled,
+                        LocalAxBrightnessSliderHaptic provides
+                            axQsViewModel.brightnessSliderHapticEnabled,
+                        LocalAxVolumeSliderHaptic provides axQsViewModel.volumeSliderHapticEnabled,
+                        LocalAxHeaderClockStyle provides axQsViewModel.headerClockStyle,
+                        LocalAxFullColorDualTargetTiles provides
+                            axQsViewModel.fullColorDualTargetTiles,
                         LocalLunarisQsBluetoothTileStyle provides axQsViewModel.bluetoothTileStyle,
                         LocalLunarisQsGradientSettings provides axQsViewModel.gradientSettings,
                         LocalLunarisQsTileStrokeStyle provides axQsViewModel.tileStrokeStyle,
@@ -590,11 +605,10 @@ constructor(
             scrollState.scrollTo(0)
         }
 
-        val showQuickSettings = viewModel.isQsVisibleAndAnyShadeExpanded
-        LaunchedEffect(showQuickSettings) {
+        LaunchedEffect(Unit) {
             snapshotFlow {
                     useOverlayShadeHeader() &&
-                        showQuickSettings &&
+                        viewModel.isQsVisibleAndAnyShadeExpanded &&
                         viewModel.viewAlpha > 0f
                 }
                 .collect { shadeHeaderController.setOverlayShadeHeaderActive(it) }
@@ -696,31 +710,13 @@ constructor(
                 }
             }
 
-            val editProgress = sceneState.editModeTransitionProgress()
-            val splitPageProgress =
-                if (useSplitQsPages) {
-                    splitQsPagerState?.let {
-                        (it.currentPage + it.currentPageOffsetFraction).coerceIn(0f, 1f)
-                    } ?: 0f
-                } else 0f
-            val pageHeaderAlpha = (1f - splitPageProgress * 1.45f).coerceIn(0f, 1f)
-            val headerAlpha = (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha
-            if (useOverlayShadeHeader() && sceneState.shouldComposeLiveAxQs() && headerAlpha > 0f) {
-                CompositionLocalProvider(LocalMiuiQsHeaderMotion provides miuiHeaderMotion) {
-                    QuickSettingsStatusOverlayHeader(
-                        headerViewModel = viewModel.containerViewModel.shadeHeaderViewModel,
-                        isTransitioning =
-                            if (sharedLayout) sharedQsTransitioning
-                            else sceneState.isTransitioningBetween(QuickQuickSettings, QuickSettings),
-                        modifier =
-                            Modifier.graphicsLayer {
-                                alpha = headerAlpha
-                                scaleX = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
-                                scaleY = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
-                                translationY = -editProgress * 40f - splitPageProgress * 28f
-                            },
-                    )
-                }
+            if (useOverlayShadeHeader() && sceneState.shouldComposeLiveAxQs()) {
+                OverlayShadeHeaderHost(
+                    sceneState = sceneState,
+                    miuiHeaderMotion = miuiHeaderMotion,
+                    sharedLayout = sharedLayout,
+                    sharedQsTransitioning = { sharedQsTransitioning },
+                )
             }
         }
     }
@@ -824,8 +820,6 @@ constructor(
     override fun setPanelSwipeProgress(progress: Float) {
         if (progress >= 0f && currentPanelSwipeProgress < 0f) {
             panelSwipeFromQs = progress >= 0.5f
-        }
-        if (progress >= 0f && progress != currentPanelSwipeProgress) {
             cancelTileDialogExitAnimations()
         }
         currentPanelSwipeProgress = progress
@@ -876,11 +870,16 @@ constructor(
             miuiQsSceneResetSequence++
         }
         lastMiuiPanelExpansion = panelExpansionFraction
-        if (
+        val collapsing =
             qsExpansionFraction < lastQsExpansion ||
                 panelExpansionFraction < viewModel.panelExpansionFraction
-        ) {
-            cancelTileDialogExitAnimations()
+        if (collapsing) {
+            if (!dialogExitCancelledForGesture) {
+                dialogExitCancelledForGesture = true
+                cancelTileDialogExitAnimations()
+            }
+        } else {
+            dialogExitCancelledForGesture = false
         }
         lastQsExpansion = qsExpansionFraction
         viewModel.setQsExpansionValue(
@@ -949,15 +948,14 @@ constructor(
         visible: Boolean,
         fullWidth: Boolean,
     ) {
-        containerView?.clipData =
-            visible to
-                NotificationScrimClipParams(
-                    top,
-                    bottom,
-                    if (fullWidth) 0 else leftInset,
-                    if (fullWidth) 0 else rightInset,
-                    cornerRadius,
-                )
+        containerView?.updateClipData(
+            visible = visible,
+            top = top,
+            bottom = bottom,
+            leftInset = if (fullWidth) 0 else leftInset,
+            rightInset = if (fullWidth) 0 else rightInset,
+            cornerRadius = cornerRadius,
+        )
     }
 
     override fun isFullyCollapsed(): Boolean {
@@ -1077,11 +1075,13 @@ constructor(
                     with(LocalDensity.current) { axQsViewModel.spacing.tileGap.dp.roundToPx() }
                 else -> 0
             }
-        val compactHeaderOffset =
-            if (useCompactQsStyle()) {
-                val currentPadding = quickSettingsContentTopPadding(viewModel.expansionState.progress)
-                val collapsedPadding = quickSettingsContentTopPadding()
-                with(LocalDensity.current) { currentPadding.roundToPx() - collapsedPadding.roundToPx() }
+        val compactStyle = useCompactQsStyle()
+        val density = LocalDensity.current
+        val compactHeightDeltaPx =
+            if (compactStyle) {
+                val expandedHeight = AxCompactHeaderDimensions.height(1f)
+                val collapsedHeight = AxCompactHeaderDimensions.height(0f)
+                with(density) { (expandedHeight - collapsedHeight).roundToPx() }
             } else 0
         val squishiness by
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
@@ -1166,7 +1166,16 @@ constructor(
                                     animationResetSequence = { miuiAnimationResetSequence },
                                     modifier =
                                         Modifier.fillMaxWidth()
-                                            .offset { IntOffset(0, compactHeaderOffset) },
+                                            .offset {
+                                                val y =
+                                                    if (compactHeightDeltaPx != 0) {
+                                                        (compactHeightDeltaPx *
+                                                                viewModel.expansionState.progress
+                                                                    .coerceIn(0f, 1f))
+                                                            .fastRoundToInt()
+                                                    } else 0
+                                                IntOffset(0, y)
+                                            },
                                 )
                             }
                         }
@@ -1330,8 +1339,7 @@ constructor(
                                 },
                                 modifier =
                                     Modifier.fillMaxSize()
-                                        .sysuiResTag(ResIdTags.quickSettingsPanel)
-                                        .graphicsLayer {},
+                                        .sysuiResTag(ResIdTags.quickSettingsPanel),
                             )
                         } else {
                             AxQsMixedGrid(
@@ -1363,8 +1371,7 @@ constructor(
                                 },
                                 modifier =
                                     Modifier.fillMaxSize()
-                                        .sysuiResTag(ResIdTags.quickSettingsPanel)
-                                        .graphicsLayer {},
+                                        .sysuiResTag(ResIdTags.quickSettingsPanel),
                             )
                         }
                     }
@@ -1493,6 +1500,56 @@ constructor(
     }
 
     @Composable
+    private fun OverlayShadeHeaderHost(
+        sceneState: SceneTransitionLayoutState,
+        miuiHeaderMotion: com.android.systemui.qs.panels.ui.compose.MiuiQsPanelMotion?,
+        sharedLayout: Boolean,
+        sharedQsTransitioning: () -> Boolean,
+    ) {
+        val headerVisible by remember(sceneState) {
+            derivedStateOf {
+                val editProgress = sceneState.editModeTransitionProgress()
+                val splitPageProgress =
+                    if (useSplitQsPages) {
+                        splitQsPagerState?.let {
+                            (it.currentPage + it.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        } ?: 0f
+                    } else 0f
+                val pageHeaderAlpha = (1f - splitPageProgress * 1.45f).coerceIn(0f, 1f)
+                (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha > 0f
+            }
+        }
+        if (!headerVisible) return
+        val isTransitioning by remember(sceneState, sharedLayout) {
+            derivedStateOf {
+                if (sharedLayout) sharedQsTransitioning()
+                else sceneState.isTransitioningBetween(QuickQuickSettings, QuickSettings)
+            }
+        }
+        CompositionLocalProvider(LocalMiuiQsHeaderMotion provides miuiHeaderMotion) {
+            QuickSettingsStatusOverlayHeader(
+                headerViewModel = viewModel.containerViewModel.shadeHeaderViewModel,
+                isTransitioning = isTransitioning,
+                modifier =
+                    Modifier.graphicsLayer {
+                        val editProgress = sceneState.editModeTransitionProgress()
+                        val splitPageProgress =
+                            if (useSplitQsPages) {
+                                splitQsPagerState?.let {
+                                    (it.currentPage + it.currentPageOffsetFraction).coerceIn(0f, 1f)
+                                } ?: 0f
+                            } else 0f
+                        val pageHeaderAlpha = (1f - splitPageProgress * 1.45f).coerceIn(0f, 1f)
+                        alpha = (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha
+                        scaleX = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
+                        scaleY = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
+                        translationY = -editProgress * 40f - splitPageProgress * 28f
+                    },
+            )
+        }
+    }
+
+    @Composable
     private fun QuickSettingsStatusOverlayHeader(
         headerViewModel: ShadeHeaderViewModel,
         isTransitioning: Boolean,
@@ -1512,9 +1569,12 @@ constructor(
             .padding(top = quickSettingsHeaderTopPadding())
             .onSizeChanged { if (it.height > 0) overlayHeaderContentHeightPx = it.height }
         if (useTwoRowHeader) {
+            val isQuickSettings by remember {
+                derivedStateOf { sceneExpansionState.progress >= 0.5f }
+            }
             AxSeparatePanelHeader(
                 viewModel = headerViewModel,
-                quickSettings = sceneExpansionState.progress >= 0.5f,
+                quickSettings = isQuickSettings,
                 isTransitioning = isTransitioning,
                 carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
@@ -1820,6 +1880,32 @@ private class FrameLayoutTouchPassthrough(
                 invalidate()
             }
         }
+
+    fun updateClipData(
+        visible: Boolean,
+        top: Int,
+        bottom: Int,
+        leftInset: Int,
+        rightInset: Int,
+        cornerRadius: Int,
+    ) {
+        val current = _clipData.value
+        val params = current.second
+        if (
+            current.first == visible &&
+                params.top == top &&
+                params.bottom == bottom &&
+                params.leftInset == leftInset &&
+                params.rightInset == rightInset &&
+                params.radius == cornerRadius
+        ) {
+            return
+        }
+        _clipData.value =
+            visible to NotificationScrimClipParams(top, bottom, leftInset, rightInset, cornerRadius)
+        dirtyClipData = true
+        invalidate()
+    }
 
     var qsVisible: Boolean = false
         set(value) {

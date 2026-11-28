@@ -88,7 +88,7 @@ internal fun AxInteractiveTileContainer(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val selected = tileState == Selected
-    val borderAlpha by animateFloatAsState(if (selected) 1f else 0f)
+    val borderAlpha = animateFloatAsState(if (selected) 1f else 0f)
     Box(modifier.zIndex(if (selected) 2f else 1f)) {
         Box(
             modifier =
@@ -101,7 +101,7 @@ internal fun AxInteractiveTileContainer(
                         shape = selectionShape,
                         horizontalPadding = selectionHorizontalPadding,
                         verticalPadding = selectionVerticalPadding,
-                        alpha = borderAlpha,
+                        alpha = { borderAlpha.value },
                     ),
             content = content,
         )
@@ -182,7 +182,7 @@ private fun Modifier.selectionDecoration(
     shape: Shape,
     horizontalPadding: Dp,
     verticalPadding: Dp,
-    alpha: Float,
+    alpha: () -> Float,
 ): Modifier {
     return drawWithCache {
         val borderWidthPx = borderWidth.toPx()
@@ -190,28 +190,38 @@ private fun Modifier.selectionDecoration(
         val handleExtentPx = handleExtent.toPx()
         val horizontalPaddingPx = horizontalPadding.toPx() + borderWidthPx / 2
         val verticalPaddingPx = verticalPadding.toPx() + borderWidthPx / 2
+        val borderStroke = Stroke(borderWidthPx)
+        val handleStroke = Stroke(handleWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val insetSize =
+            androidx.compose.ui.geometry.Size(
+                (size.width - horizontalPaddingPx * 2).coerceAtLeast(0f),
+                (size.height - verticalPaddingPx * 2).coerceAtLeast(0f),
+            )
+        val outline = shape.createOutline(insetSize, layoutDirection, this)
+        val capCenters = outline.handleCapCenters(layoutDirection, handleExtentPx)
+        val handleLeft =
+            if (layoutDirection == LayoutDirection.Ltr) {
+                (insetSize.width - handleExtentPx).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+        val handleRight =
+            if (layoutDirection == LayoutDirection.Ltr) {
+                insetSize.width
+            } else {
+                handleExtentPx.coerceAtMost(insetSize.width)
+            }
+        val handleTop = (insetSize.height - handleExtentPx).coerceAtLeast(0f)
         onDrawWithContent {
             drawContent()
+            val currentAlpha = alpha()
+            if (currentAlpha <= 0f) return@onDrawWithContent
             inset(horizontalPaddingPx, verticalPaddingPx, horizontalPaddingPx, verticalPaddingPx) {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val handleLeft =
-                    if (layoutDirection == LayoutDirection.Ltr) {
-                        (size.width - handleExtentPx).coerceAtLeast(0f)
-                    } else {
-                        0f
-                    }
-                val handleRight =
-                    if (layoutDirection == LayoutDirection.Ltr) {
-                        size.width
-                    } else {
-                        handleExtentPx.coerceAtMost(size.width)
-                    }
-                val handleTop = (size.height - handleExtentPx).coerceAtLeast(0f)
                 drawOutline(
                     outline = outline,
                     color = color,
-                    style = Stroke(borderWidthPx),
-                    alpha = alpha,
+                    style = borderStroke,
+                    alpha = currentAlpha,
                 )
                 clipRect(
                     left = handleLeft,
@@ -222,23 +232,22 @@ private fun Modifier.selectionDecoration(
                     drawOutline(
                         outline = outline,
                         color = color,
-                        style =
-                            Stroke(handleWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        alpha = alpha,
+                        style = handleStroke,
+                        alpha = currentAlpha,
                     )
                 }
-                outline.handleCapCenters(layoutDirection, handleExtentPx)?.let {
+                capCenters?.let {
                     drawCircle(
                         color = color,
                         radius = handleWidthPx / 2,
                         center = it.first,
-                        alpha = alpha,
+                        alpha = currentAlpha,
                     )
                     drawCircle(
                         color = color,
                         radius = handleWidthPx / 2,
                         center = it.second,
-                        alpha = alpha,
+                        alpha = currentAlpha,
                     )
                 }
             }

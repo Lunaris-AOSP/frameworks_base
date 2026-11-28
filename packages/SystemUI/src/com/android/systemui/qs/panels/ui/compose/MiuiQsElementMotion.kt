@@ -11,11 +11,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -187,6 +186,9 @@ private data class MiuiQsHeaderGeometryElement(
 private class MiuiQsHeaderGeometryNode(
     private var geometry: MiuiQsGridGeometry,
 ) : Modifier.Node(), LayoutAwareModifierNode {
+    private var lastSize = IntSize.Zero
+    private var lastOrigin = Offset.Unspecified
+
     fun updateGeometry(value: MiuiQsGridGeometry) {
         if (geometry === value) return
         value.origin = geometry.origin
@@ -201,17 +203,29 @@ private class MiuiQsHeaderGeometryNode(
             clearGeometry()
             return
         }
-        geometry.origin = coordinates.positionInRoot()
-        geometry.itemBounds =
-            mapOf(
-                "header" to
-                    Rect(0f, 0f, coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
-            )
-        geometry.placed = true
+        val origin = coordinates.positionInRoot()
+        val size = coordinates.size
+        if (origin != lastOrigin) {
+            lastOrigin = origin
+            geometry.origin = origin
+        }
+        if (size != lastSize || geometry.itemBounds.isEmpty()) {
+            lastSize = size
+            geometry.itemBounds =
+                mapOf(
+                    "header" to
+                        Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                )
+        }
+        if (!geometry.placed) {
+            geometry.placed = true
+        }
     }
 
     override fun onRemeasured(size: IntSize) {
-        geometry.placed = false
+        if (size != lastSize) {
+            geometry.placed = false
+        }
     }
 
     override fun onDetach() {
@@ -219,6 +233,8 @@ private class MiuiQsHeaderGeometryNode(
     }
 
     private fun clearGeometry() {
+        lastSize = IntSize.Zero
+        lastOrigin = Offset.Unspecified
         geometry.placed = false
         geometry.itemBounds = emptyMap()
     }
@@ -317,17 +333,13 @@ internal fun Modifier.miuiQsElementMotion(
     itemId: String,
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
+    rowTranslationY: () -> Float = { 0f },
     originY: Float = motion.headerY,
 ): Modifier {
     val resetSequence = motion.resetSequence()
-    val previousResetSequence = remember(motion) { intArrayOf(resetSequence) }
-    val freshCycle = previousResetSequence[0] != resetSequence
-    SideEffect { previousResetSequence[0] = resetSequence }
-    return key(motion, resetSequence) {
-        miuiQsElementMotionLayer(
-            motion, geometry, itemId, canAnimate, rowTranslationX, originY, freshCycle
-        )
-    }
+    return miuiQsElementMotionLayer(
+        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY, originY, resetSequence
+    )
 }
 
 @Composable
@@ -337,9 +349,12 @@ private fun Modifier.miuiQsElementMotionLayer(
     itemId: String,
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
+    rowTranslationY: () -> Float,
     originY: Float,
-    freshCycle: Boolean,
+    resetSequence: Int,
 ): Modifier {
+    var lastResetSequence by remember(motion) { mutableIntStateOf(resetSequence) }
+    val freshCycle = lastResetSequence != resetSequence
     val itemBounds = geometry.itemBounds[itemId]
     val panel = motion.bounds
     val ready =
@@ -373,7 +388,6 @@ private fun Modifier.miuiQsElementMotionLayer(
         when {
             motion.expansion() <= 0f -> 0f
             motion.interacting || motion.swiping() || !currentCanAnimate() -> 1f
-            freshCycle -> 0f
             motion.expansion() >= 1f -> 1f
             else -> 0f
         }
@@ -427,8 +441,15 @@ private fun Modifier.miuiQsElementMotionLayer(
         onDispose { motion.removeAnimation(token) }
     }
 
-    LaunchedEffect(motion, ready, target, resetNow, motion.interacting) {
+    LaunchedEffect(motion, resetSequence, ready, target, resetNow, motion.interacting) {
         jobs.animation = currentCoroutineContext().job
+        val cycleChanged = lastResetSequence != resetSequence
+        if (cycleChanged) {
+            lastResetSequence = resetSequence
+            if (!motion.interacting && !swiping && currentCanAnimate()) {
+                snapProgress(0f)
+            }
+        }
         if (motion.interacting && !resetNow) return@LaunchedEffect
         if (resetNow) {
             snapProgress(target)
@@ -462,20 +483,31 @@ private fun Modifier.miuiQsElementMotionLayer(
     }
     return graphicsLayer {
         val holdExpanded = motion.swiping() || !active
+        val currentAppearance = appearanceProgress.value
+        val currentHorizontal = horizontal.value
+        val currentVertical = vertical.value
+        val pendingReset =
+            lastResetSequence != resetSequence &&
+                !motion.interacting &&
+                !holdExpanded &&
+                currentCanAnimate()
+        val aValue = if (pendingReset) 0f else currentAppearance
+        val hValue = if (pendingReset) 0f else currentHorizontal
+        val vValue = if (pendingReset) 0f else currentVertical
         alpha =
             if (ready && !withinViewport && motion.animationsRunning) 0f
             else if (holdExpanded) 1f
-            else if (ready || initial == 1f) MiuiQsMotion.clamp(appearanceProgress.value)
+            else if (ready || initial == 1f) MiuiQsMotion.clamp(aValue)
             else 0f
-        scaleX = if (holdExpanded) 1f else MiuiQsMotion.scale(appearanceProgress.value)
+        scaleX = if (holdExpanded) 1f else MiuiQsMotion.scale(aValue)
         scaleY = scaleX
         transformOrigin = TransformOrigin.Center
         translationX =
             (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.x, cornerX, horizontal.value)) + rowTranslationX()
+            else MiuiQsMotion.translation(center.x, cornerX, hValue)) + rowTranslationX()
         translationY =
-            if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.y, originY, vertical.value)
+            (if (holdExpanded) 0f
+            else MiuiQsMotion.translation(center.y, originY, vValue)) + rowTranslationY()
     }
 }
 

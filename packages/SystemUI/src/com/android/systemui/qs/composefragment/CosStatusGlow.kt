@@ -30,24 +30,26 @@ fun Modifier.cosStatusGlow(
     visible: Boolean = true,
     alpha: () -> Float = { 1f },
 ): Modifier {
-    if (!enabled || trigger == null) return this
-    val glow =
-        remember {
-            runCatching { EdgeSweep() }
-                .onFailure { Log.w("CosStatusGlow", "Could not create the edge sweep", it) }
-                .getOrNull()
-        } ?: return this
+    val glowHolder = remember { EdgeSweepHolder() }
     val progress = remember { Animatable(1f) }
     val restartAlpha = remember { Animatable(1f) }
-    var previousTrigger by remember { mutableStateOf(trigger) }
+    var previousTrigger by remember { mutableStateOf<Any?>(null) }
 
-    LaunchedEffect(trigger, visible) {
+    LaunchedEffect(trigger, enabled, visible) {
+        if (!enabled || trigger == null) {
+            previousTrigger = null
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (!visible) return@LaunchedEffect
         val newTrigger = previousTrigger != trigger
+        if (!newTrigger && progress.value >= 1f) {
+            return@LaunchedEffect
+        }
         if (newTrigger && progress.value < 1f && alpha() > 0f) {
             restartAlpha.animateTo(0f, tween(100))
         }
-        if (newTrigger || progress.value >= 1f || alpha() <= 0f) {
+        if (newTrigger || alpha() <= 0f) {
             progress.snapTo(0f)
             restartAlpha.snapTo(1f)
         }
@@ -58,11 +60,13 @@ fun Modifier.cosStatusGlow(
         )
     }
 
+    if (!enabled || trigger == null) return this
     return drawWithContent {
         drawContent()
         val p = progress.value
         val opacity = (alpha() * restartAlpha.value).coerceIn(0f, 1f)
         if (p < 1f && opacity > 0f) {
+            val glow = glowHolder.getOrCreate() ?: return@drawWithContent
             drawIntoCanvas {
                 val canvas = it.nativeCanvas
                 if (canvas.isHardwareAccelerated) {
@@ -72,10 +76,28 @@ fun Modifier.cosStatusGlow(
                         size.width.toInt(),
                         size.height.toInt(),
                         minOf(cornerRadius.toPx(), size.minDimension / 2),
-                        capsule = false,
                     )
                 }
             }
         }
+    }
+}
+
+private class EdgeSweepHolder {
+    private var glow: EdgeSweep? = null
+    private var failed = false
+
+    fun getOrCreate(): EdgeSweep? {
+        if (failed) return null
+        glow?.let { return it }
+        val created =
+            runCatching { EdgeSweep() }
+                .onFailure {
+                    failed = true
+                    Log.w("CosStatusGlow", "Could not create the edge sweep", it)
+                }
+                .getOrNull()
+        glow = created
+        return created
     }
 }

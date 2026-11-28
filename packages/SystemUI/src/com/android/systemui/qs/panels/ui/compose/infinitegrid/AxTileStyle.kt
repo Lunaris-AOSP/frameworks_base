@@ -85,16 +85,13 @@ object AxTileDefaults {
         label = "AxTileCornerRadius",
     )
 
+    private val StaticIconShapeState = mutableStateOf(RoundedCornerShape(TileCornerRadius))
+
     @Composable
     fun animateIconShapeAsState(
         state: Int,
         invertRadius: Boolean = false,
-    ): androidx.compose.runtime.State<RoundedCornerShape> = animateAxShape(
-        state = state,
-        activeCornerRadius = TileCornerRadius,
-        inactiveCornerRadius = TileCornerRadius,
-        label = "AxIconCornerRadius",
-    )
+    ): androidx.compose.runtime.State<RoundedCornerShape> = StaticIconShapeState
 
     @Composable
     private fun animateAxShape(

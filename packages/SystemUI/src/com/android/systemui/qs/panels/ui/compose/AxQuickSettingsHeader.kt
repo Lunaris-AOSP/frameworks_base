@@ -19,10 +19,7 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.content.Intent
-import android.database.ContentObserver
 import android.graphics.Typeface
-import android.os.Handler
-import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.TypedValue
@@ -39,7 +36,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,14 +63,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -388,6 +385,8 @@ internal fun AxSeparatePanelHeader(
     }
 }
 
+private val privacyAppLabelCache = android.util.LruCache<Pair<String, Int>, String>(64)
+
 @Composable
 private fun AxSeparatePrivacyPill(
     privacyItems: List<PrivacyItem>,
@@ -408,19 +407,31 @@ private fun AxSeparatePrivacyPill(
         remember(privacyItems) {
             (privacyItems.map { it.application }.distinct().size - 1).coerceAtLeast(0)
         }
-    val appLabel =
-        remember(primaryItem.application, extraApps) {
-            val pkg = primaryItem.application.packageName
-            val userId = UserHandle.getUserId(primaryItem.application.uid)
-            val label =
-                try {
-                    val pm = context.packageManager
-                    pm.getApplicationLabel(pm.getApplicationInfoAsUser(pkg, 0, userId)).toString()
-                } catch (_: Exception) {
-                    pkg
+    val pkg = primaryItem.application.packageName
+    val userId = UserHandle.getUserId(primaryItem.application.uid)
+    val cacheKey = remember(pkg, userId) { pkg to userId }
+    val cachedLabel = remember(cacheKey) { privacyAppLabelCache.get(cacheKey) }
+    val rawLabel by
+        produceState(initialValue = cachedLabel ?: "", cacheKey, context) {
+            if (cachedLabel != null) {
+                value = cachedLabel
+                return@produceState
+            }
+            val resolved =
+                withContext(Dispatchers.IO) {
+                    try {
+                        val pm = context.packageManager
+                        pm.getApplicationLabel(pm.getApplicationInfoAsUser(pkg, 0, userId))
+                            .toString()
+                    } catch (_: Exception) {
+                        pkg
+                    }
                 }
-            if (extraApps > 0) "$label +$extraApps" else label
+            privacyAppLabelCache.put(cacheKey, resolved)
+            value = resolved
         }
+    val appLabel =
+        if (rawLabel.isNotEmpty() && extraApps > 0) "$rawLabel +$extraApps" else rawLabel
     val locationOnly = types.size == 1 && types[0] == PrivacyType.TYPE_LOCATION
     val badgeColor = if (locationOnly) Color(0xFF2B7FFF) else Color(0xFF34C759)
     Row(
@@ -502,7 +513,7 @@ fun AxQuickSettingsHeader(
     val foregroundColor = ShadeHeader.Colors.textColor
     val clockStyle = rememberClockStyle()
     val clockHasEmbeddedDate = clockStyle in 1..3
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         val startContent: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.padding(start = sidePadding),
@@ -770,42 +781,7 @@ private fun AxCarrierMobileIconsKairos(viewModel: ShadeHeaderViewModel, @ColorIn
 }
 
 @Composable
-fun rememberClockStyle(): Int {
-    val context = LocalContext.current
-    var clockStyle by remember {
-        mutableIntStateOf(
-            Settings.System.getIntForUser(
-                context.contentResolver,
-                "qs_header_clock_style",
-                0,
-                UserHandle.USER_CURRENT,
-            )
-        )
-    }
-
-    DisposableEffect(context) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                clockStyle = Settings.System.getIntForUser(
-                    context.contentResolver,
-                    "qs_header_clock_style",
-                    0,
-                    UserHandle.USER_CURRENT,
-                )
-            }
-        }
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor("qs_header_clock_style"),
-            false,
-            observer,
-            UserHandle.USER_ALL,
-        )
-        onDispose {
-            context.contentResolver.unregisterContentObserver(observer)
-        }
-    }
-    return clockStyle
-}
+fun rememberClockStyle(): Int = LocalAxHeaderClockStyle.current
 
 @Composable
 fun AxQuickSettingsClock(
@@ -837,12 +813,23 @@ private fun AxCustomClockView(
                 val themedContext =
                     ContextThemeWrapper(context, R.style.Theme_SystemUI_QuickSettings_Header)
                 val view = LayoutInflater.from(themedContext).inflate(layoutRes, null, false)
-                view.setOnClickListener { onClick() }
+                view.setTag(
+                    R.id.oos_time,
+                    view.findViewById<TextView>(R.id.oos_time) to
+                        view.findViewById<TextView>(R.id.oos_date),
+                )
                 view
             },
             update = { view ->
-                view.findViewById<TextView>(R.id.oos_time)?.setTextColor(textColor)
-                view.findViewById<TextView>(R.id.oos_date)?.setTextColor(textColor)
+                val cached = view.getTag(R.id.oos_time) as? Pair<*, *>
+                val timeView = cached?.first as? TextView
+                val dateView = cached?.second as? TextView
+                if (timeView != null && timeView.currentTextColor != textColor) {
+                    timeView.setTextColor(textColor)
+                }
+                if (dateView != null && dateView.currentTextColor != textColor) {
+                    dateView.setTextColor(textColor)
+                }
             },
             modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
         )
@@ -910,15 +897,26 @@ private fun AxHeaderClock(
                     }
             },
             update = { view ->
-                val clockEndPadding =
-                    view.context.resources.getDimensionPixelSize(
-                        R.dimen.status_bar_clock_end_padding
+                val argb = textColor.toArgb()
+                if (view.currentTextColor != argb) {
+                    view.setTextColor(argb)
+                }
+                if (view.includeFontPadding != !bold) {
+                    view.includeFontPadding = !bold
+                }
+                val targetStyle = if (bold) Typeface.BOLD else Typeface.NORMAL
+                if (view.typeface?.style != targetStyle) {
+                    view.setTypeface(view.typeface, targetStyle)
+                }
+                val targetSizePx =
+                    TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_SP,
+                        textSize,
+                        view.resources.displayMetrics,
                     )
-                view.setTextColor(textColor.toArgb())
-                view.includeFontPadding = !bold
-                view.setTypeface(view.typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
-                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
-                view.setPaddingRelative(0, 0, clockEndPadding, 0)
+                if (kotlin.math.abs(view.textSize - targetSizePx) > 0.5f) {
+                    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
+                }
             },
             modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
         )

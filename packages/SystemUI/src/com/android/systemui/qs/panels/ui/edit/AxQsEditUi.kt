@@ -1203,6 +1203,7 @@ private fun AxEditableGridSection(
                 minimumRows = visibleRows,
                 squareCells = circleCells,
                 animateItemBounds = animateItemBounds,
+                useLookaheadScope = true,
                 staticItemId = listState.draggedId ?: resizingItemId,
                 onItemBounds = { id, bounds -> listState.updateItemBounds(id, section, bounds) },
                 onCells =

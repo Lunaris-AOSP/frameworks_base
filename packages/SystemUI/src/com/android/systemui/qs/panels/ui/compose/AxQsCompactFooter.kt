@@ -96,12 +96,11 @@ internal fun AxQsCompactFooter(
         Box(Modifier.weight(1f).padding(horizontal = 4.dp)) { CompactFooterInfo(viewModel) }
         if (viewModel.securityInfoViewModel != null && viewModel.foregroundServicesCount > 0) {
             val count = viewModel.foregroundServicesCount
+            val resources = LocalContext.current.resources
             val description =
-                icuMessageFormat(
-                    LocalContext.current.resources,
-                    R.string.fgs_manager_footer_label,
-                    count,
-                )
+                remember(resources, count) {
+                    icuMessageFormat(resources, R.string.fgs_manager_footer_label, count)
+                }
             CompactFooterButton(
                 onClick = viewModel::onForegroundServicesButtonClicked,
                 modifier = Modifier.sysuiResTag("fgs_manager_button"),
@@ -152,7 +151,9 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
     if (security == null && count <= 0) return
     val text =
         security?.text
-            ?: icuMessageFormat(context.resources, R.string.fgs_manager_footer_label, count)
+            ?: remember(context.resources, count) {
+                icuMessageFormat(context.resources, R.string.fgs_manager_footer_label, count)
+            }
     val textColor = ShadeHeader.Colors.textColor
     val onClick: ((SystemUiExpandable) -> Unit)? =
         if (security != null) security.onClick?.let { click -> { click(context, it) } }

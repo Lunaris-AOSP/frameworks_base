@@ -71,17 +71,16 @@ fun <T> AxQsGrid(
     squareCells: Boolean = false,
     minimumRows: Int = 0,
     animateItemBounds: Boolean = false,
+    useLookaheadScope: Boolean = false,
     staticItemId: String? = null,
     motionRowOffset: Int = 0,
     miuiEntranceVisible: () -> Boolean = { true },
-    onItemBounds: (String, Rect) -> Unit = { _, _ -> },
+    onItemBounds: ((String, Rect) -> Unit)? = null,
     onCells: ((List<AxQsGridCell>) -> Unit)? = null,
     content: @Composable (AxQsGridItem<T>) -> Unit,
 ) {
     require(columns > 0)
-    val itemSnapshot = items.toList()
-    val placements =
-        remember(itemSnapshot, columns, maxRows) { packItems(itemSnapshot, columns, maxRows) }
+    val placements = remember(items, columns, maxRows) { packItems(items, columns, maxRows) }
     val elementMotion = LocalLunarisQsElementMotion.current
     val miuiMotion = elementMotion?.miuiAnimation
     val miuiGeometry = if (miuiMotion != null) remember(miuiMotion) { MiuiQsGridGeometry() } else null
@@ -91,42 +90,42 @@ fun <T> AxQsGrid(
             onDispose { miuiMotion.removeGrid(miuiGeometry) }
         }
     }
-    LookaheadScope {
-        val lookaheadScope = this
+    val gridLayout: @Composable (LookaheadScope?) -> Unit = { lookaheadScope ->
+        val totalRows =
+            if (elementMotion != null) (elementMotion.controlRows + elementMotion.tileRows).coerceAtLeast(1)
+            else 1
         Layout(
             content = {
                 placements.forEach { placement ->
                     key(placement.item.id) {
                         val itemModifier =
-                            if (animateItemBounds && placement.item.id != staticItemId) {
+                            if (animateItemBounds && lookaheadScope != null && placement.item.id != staticItemId) {
                                 Modifier.animateBounds(lookaheadScope)
                             } else {
                                 Modifier
                             }
+                        val rowIndex = motionRowOffset + placement.row
                         val entranceModifier =
-                            if (miuiMotion != null && miuiGeometry != null) {
+                            if (elementMotion != null && miuiMotion != null && miuiGeometry != null) {
                                 Modifier.miuiQsElementMotion(
                                     miuiMotion, miuiGeometry, placement.item.id,
                                     canAnimate = miuiEntranceVisible,
                                     rowTranslationX = {
-                                        elementMotion?.panelRowTranslation(
-                                            motionRowOffset + placement.row
+                                        elementMotion.panelRowTranslation(rowIndex)
+                                    },
+                                    rowTranslationY = {
+                                        elementMotion.onePlusOverScroll?.rowOverScrollY(
+                                            rowIndex,
+                                            totalRows,
                                         ) ?: 0f
                                     },
                                 )
                             } else {
-                                Modifier.lunarisQsElementMotion(
-                                    elementMotion, motionRowOffset + placement.row
-                                )
+                                Modifier.lunarisQsElementMotion(elementMotion, rowIndex)
                             }
-                        Box(
-                            itemModifier.fillMaxSize()
-                                .onePlusQsRowOverScroll(
-                                    elementMotion,
-                                    motionRowOffset + placement.row,
-                                )
-                                .then(entranceModifier)
-                        ) { content(placement.item) }
+                        Box(itemModifier.fillMaxSize().then(entranceModifier)) {
+                            content(placement.item)
+                        }
                     }
                 }
             },
@@ -160,24 +159,26 @@ fun <T> AxQsGrid(
                         rowHeightPx * placement.item.span.rows +
                             verticalSpacingPx * (placement.item.span.rows - 1)
                     val top = placement.row * (rowHeightPx + verticalSpacingPx)
-                    val physicalLeft =
-                        if (layoutDirection == LayoutDirection.Rtl) width - end else start
-                    miuiItemBounds?.set(
-                        placement.item.id,
-                        Rect(
-                            physicalLeft.toFloat(), top.toFloat(),
-                            (physicalLeft + itemWidth).toFloat(), (top + itemHeight).toFloat(),
-                        ),
-                    )
-                    onItemBounds(
-                        placement.item.id,
-                        Rect(
-                            left = start.toFloat(),
-                            top = top.toFloat(),
-                            right = (start + itemWidth).toFloat(),
-                            bottom = (top + itemHeight).toFloat(),
-                        ),
-                    )
+                    if (miuiItemBounds != null) {
+                        val physicalLeft =
+                            if (layoutDirection == LayoutDirection.Rtl) width - end else start
+                        miuiItemBounds[placement.item.id] =
+                            Rect(
+                                physicalLeft.toFloat(), top.toFloat(),
+                                (physicalLeft + itemWidth).toFloat(), (top + itemHeight).toFloat(),
+                            )
+                    }
+                    if (onItemBounds != null) {
+                        onItemBounds(
+                            placement.item.id,
+                            Rect(
+                                left = start.toFloat(),
+                                top = top.toFloat(),
+                                right = (start + itemWidth).toFloat(),
+                                bottom = (top + itemHeight).toFloat(),
+                            ),
+                        )
+                    }
                     measurable.measure(Constraints.fixed(itemWidth, itemHeight))
                 }
             if (miuiGeometry != null && miuiItemBounds != null) {
@@ -225,6 +226,11 @@ fun <T> AxQsGrid(
                 }
             }
         }
+    }
+    if (useLookaheadScope || animateItemBounds) {
+        LookaheadScope { gridLayout(this) }
+    } else {
+        gridLayout(null)
     }
 }
 
@@ -401,25 +407,6 @@ fun <T> AxQsTileGrid(
     val onTilePagerGestureStart = LocalQsTilePagerGestureStart.current
     val elementMotion = LocalLunarisQsElementMotion.current
     val layoutDirection = LocalLayoutDirection.current
-    val swipeOverflow = qsPanelSwipeOverflow()
-    val entranceOverflow = qsMiuiEntranceOverflow()
-    val miuiMotion = elementMotion?.miuiAnimation
-    val miuiAnimating by remember(miuiMotion) {
-        derivedStateOf { miuiMotion?.animationsRunning == true }
-    }
-    val panelSwiping = swipeOverflow > 0.dp
-    var pagerInterruptedByPanelSwipe by remember(pagerState) { mutableStateOf(false) }
-    LaunchedEffect(pagerState, panelSwiping) {
-        if (panelSwiping) {
-            pagerInterruptedByPanelSwipe = true
-            pagerState.stopScroll()
-        } else if (pagerInterruptedByPanelSwipe) {
-            pagerInterruptedByPanelSwipe = false
-            if (!pagerState.isScrollInProgress && pagerState.currentPageOffsetFraction != 0f) {
-                pagerState.animateScrollToPage(pagerState.currentPage)
-            }
-        }
-    }
     val pages = remember(items, columns, rows) { items.chunked(columns * rows) }
     val pageCount = pages.size.coerceAtLeast(1)
     LaunchedEffect(pageCount) {
@@ -438,62 +425,29 @@ fun <T> AxQsTileGrid(
             } else {
                 itemHeight * rows + spacing * (rows - 1)
             }
-        val overScrollOverflow = qsOverScrollOverflow()
-        val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
-        val pagerPadding = spacing + maxOf(swipeOverflow, entranceOverflow)
-        HorizontalPager(
-            state = pagerState,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .height(pageHeight)
-                    .qsTouchBounds()
-                    .padding(
-                        start = { -pagerPadding.roundToPx() },
-                        end = { -pagerPadding.roundToPx() },
-                        top = { -verticalTopOverflow.roundToPx() },
-                        bottom = { -overScrollOverflow.roundToPx() },
-                    )
-                    .motionEventSpy { event ->
-                        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                            onTilePagerGestureStart?.invoke(
-                                pagerState.currentPage == 0 &&
-                                    !pagerState.canScrollBackward &&
-                                    !pagerState.isScrollInProgress &&
-                                    (layoutDirection == LayoutDirection.Ltr ||
-                                        !pagerState.canScrollForward)
-                            )
-                        }
-                    },
-            contentPadding =
-                PaddingValues(
-                    start = pagerPadding,
-                    end = pagerPadding,
-                    top = verticalTopOverflow,
-                    bottom = overScrollOverflow,
-                ),
-            beyondViewportPageCount = 1,
-            pageSpacing = spacing,
-            verticalAlignment = Alignment.Top,
-            userScrollEnabled = userScrollEnabled && !panelSwiping,
-            overscrollEffect = null,
-        ) { page ->
-            val pageItems = pages.getOrNull(page).orEmpty()
+        if (pageCount == 1) {
+            val pageItems = pages.firstOrNull().orEmpty()
             val itemIndices =
-                remember(pageItems) { pageItems.mapIndexed { index, item -> item.id to index }.toMap() }
+                remember(pageItems) {
+                    pageItems.mapIndexed { index, item -> item.id to index }.toMap()
+                }
             AxQsGrid(
                 items = pageItems,
                 columns = columns,
                 rowHeight = itemHeight,
                 spacing = spacing,
-                modifier = Modifier.fillMaxSize().drawWithContent {
-                    if ((!panelSwiping && !miuiAnimating) || page == pagerState.currentPage) {
-                        drawContent()
-                    }
-                },
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(pageHeight)
+                        .motionEventSpy { event ->
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                onTilePagerGestureStart?.invoke(true)
+                            }
+                        },
                 motionRowOffset = motionRowOffset ?: elementMotion?.controlRows ?: 0,
-                miuiEntranceVisible = { page == pagerState.currentPage },
+                miuiEntranceVisible = { true },
             ) { item ->
-                itemWrapper(page, itemIndices.getValue(item.id)) {
+                itemWrapper(0, itemIndices.getValue(item.id)) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -510,6 +464,104 @@ fun <T> AxQsTileGrid(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 label(item)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val swipeOverflow = qsPanelSwipeOverflow()
+            val entranceOverflow = qsMiuiEntranceOverflow()
+            val miuiMotion = elementMotion?.miuiAnimation
+            val miuiAnimating by remember(miuiMotion) {
+                derivedStateOf { miuiMotion?.animationsRunning == true }
+            }
+            val panelSwiping = swipeOverflow > 0.dp
+            var pagerInterruptedByPanelSwipe by remember(pagerState) { mutableStateOf(false) }
+            LaunchedEffect(pagerState, panelSwiping) {
+                if (panelSwiping) {
+                    pagerInterruptedByPanelSwipe = true
+                    pagerState.stopScroll()
+                } else if (pagerInterruptedByPanelSwipe) {
+                    pagerInterruptedByPanelSwipe = false
+                    if (!pagerState.isScrollInProgress && pagerState.currentPageOffsetFraction != 0f) {
+                        pagerState.animateScrollToPage(pagerState.currentPage)
+                    }
+                }
+            }
+            val overScrollOverflow = qsOverScrollOverflow()
+            val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
+            val pagerPadding = spacing + maxOf(swipeOverflow, entranceOverflow)
+            HorizontalPager(
+                state = pagerState,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(pageHeight)
+                        .qsTouchBounds()
+                        .padding(
+                            start = { -pagerPadding.roundToPx() },
+                            end = { -pagerPadding.roundToPx() },
+                            top = { -verticalTopOverflow.roundToPx() },
+                            bottom = { -overScrollOverflow.roundToPx() },
+                        )
+                        .motionEventSpy { event ->
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                onTilePagerGestureStart?.invoke(
+                                    pagerState.currentPage == 0 &&
+                                        !pagerState.canScrollBackward &&
+                                        !pagerState.isScrollInProgress &&
+                                        (layoutDirection == LayoutDirection.Ltr ||
+                                            !pagerState.canScrollForward)
+                                )
+                            }
+                        },
+                contentPadding =
+                    PaddingValues(
+                        start = pagerPadding,
+                        end = pagerPadding,
+                        top = verticalTopOverflow,
+                        bottom = overScrollOverflow,
+                    ),
+                beyondViewportPageCount = 1,
+                pageSpacing = spacing,
+                verticalAlignment = Alignment.Top,
+                userScrollEnabled = userScrollEnabled && !panelSwiping,
+                overscrollEffect = null,
+            ) { page ->
+                val pageItems = pages.getOrNull(page).orEmpty()
+                val itemIndices =
+                    remember(pageItems) { pageItems.mapIndexed { index, item -> item.id to index }.toMap() }
+                AxQsGrid(
+                    items = pageItems,
+                    columns = columns,
+                    rowHeight = itemHeight,
+                    spacing = spacing,
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        if ((!panelSwiping && !miuiAnimating) || page == pagerState.currentPage) {
+                            drawContent()
+                        }
+                    },
+                    motionRowOffset = motionRowOffset ?: elementMotion?.controlRows ?: 0,
+                    miuiEntranceVisible = { page == pagerState.currentPage },
+                ) { item ->
+                    itemWrapper(page, itemIndices.getValue(item.id)) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().height(tileHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                content(item)
+                            }
+                            if (showLabels) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().height(AX_TILE_LABEL_HEIGHT),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    label(item)
+                                }
                             }
                         }
                     }

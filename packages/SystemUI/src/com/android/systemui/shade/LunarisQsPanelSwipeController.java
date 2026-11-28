@@ -150,8 +150,9 @@ final class LunarisQsPanelSwipeController {
             }
             return true;
         }
-        if (!mDragging && !onInterceptTouchEvent(event)) return false;
-        if (mVelocityTracker != null) mVelocityTracker.addMovement(event);
+        boolean wasDragging = mDragging;
+        if (!wasDragging && !onInterceptTouchEvent(event)) return false;
+        if (wasDragging && mVelocityTracker != null) mVelocityTracker.addMovement(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
                 updateProgress(event);

@@ -54,8 +54,6 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileAnimationStyle
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileHaptic
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileToggleAnimation
 import com.android.systemui.qs.panels.ui.media.AxMediaPanel
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
@@ -137,8 +135,8 @@ internal fun AxQsButtonControl(
     val interactionSource = remember { MutableInteractionSource() }
     val shape = if (inSliderTile) animateAxQsInsetTileShape(active) else CircleShape
     val view = LocalView.current
-    val hapticEnabled = inSliderTile && interactive && rememberTileHaptic()
-    val animationStyle = if (inSliderTile && interactive) rememberQSTileAnimationStyle() else 0
+    val hapticEnabled = inSliderTile && interactive && LocalAxTileHaptic.current
+    val animationStyle = if (inSliderTile && interactive) LocalAxTileAnimationStyle.current else 0
     val state =
         when {
             !available -> STATE_UNAVAILABLE
@@ -206,7 +204,7 @@ internal fun AxQsButtonControl(
                 .semantics { contentDescription = description },
     ) {
         Box(
-            Modifier.tileToggleAnimation(animationStyle, state),
+            if (animationStyle != 0) Modifier.tileToggleAnimation(animationStyle, state) else Modifier,
             contentAlignment = Alignment.Center,
         ) {
             icon(foreground)
