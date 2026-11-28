@@ -17,19 +17,13 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
@@ -45,18 +39,18 @@ internal fun usesIconOnlyActiveColor(span: AxQsSpan): Boolean =
         (LocalAxQsTileStack.current || (span.columns == 2 && span.rows == 2))
 
 @Composable
-internal fun Modifier.lunarisQsAnimatedIconBackground(color: Color, brush: Brush?): Modifier {
-    val animatedColor by animateColorAsState(color, label = "LunarisQsIconBackground")
-    var lastBrush by remember { mutableStateOf(brush) }
-    LaunchedEffect(brush) { if (brush != null) lastBrush = brush }
-    val gradientAlpha =
-        animateFloatAsState(if (brush != null) 1f else 0f, label = "LunarisQsIconGradientAlpha")
-    return background(animatedColor, CircleShape).drawWithCache {
-        val gradient = lastBrush
-        onDrawBehind {
-            if (gradient != null) {
-                drawCircle(brush = gradient, alpha = gradientAlpha.value)
-            }
-        }
-    }
+internal fun Modifier.lunarisQsAnimatedIconBackground(
+    inactiveColor: Color,
+    active: Boolean,
+    activeBrush: Brush,
+): Modifier {
+    val animatedColor by animateColorAsState(inactiveColor, label = "LunarisQsIconBackground")
+    val activeReveal =
+        animateLunarisQsActiveReveal(active = active, label = "LunarisQsIconActiveReveal")
+    return background(animatedColor, CircleShape)
+        .lunarisQsActiveColorReveal(
+            brush = activeBrush,
+            shape = CircleShape,
+            progress = { activeReveal.value },
+        )
 }

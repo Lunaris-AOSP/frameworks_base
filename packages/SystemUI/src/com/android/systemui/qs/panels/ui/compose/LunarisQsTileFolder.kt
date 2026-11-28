@@ -18,6 +18,7 @@ package com.android.systemui.qs.panels.ui.compose
 
 import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -413,15 +414,26 @@ private fun LunarisFolderSmallTile(tile: TileViewModel) {
             provider.icon?.getDrawable(context)?.let { TileIcon.Loaded(it, null) }
                 ?: TileIcon.Resource(R.drawable.ic_error_outline, null)
         }
-    val style = LocalAxQsTileStyle.current
-    val corner = if (style.usesPillShape(isActive = state.state == STATE_ACTIVE)) 50 else 25
-    val shape = RoundedCornerShape(percent = corner)
+    val isActive = state.state == STATE_ACTIVE
+    val activeReveal =
+        animateLunarisQsActiveReveal(active = isActive, label = "LunarisFolderSmallTileReveal")
+    val baseColor by
+        animateColorAsState(
+            if (state.state == STATE_UNAVAILABLE) colors.background
+            else AxTileDefaults.folderPreviewTileBackgroundColor(),
+            label = "LunarisFolderSmallTileBackground",
+        )
+    val activeBrush =
+        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
+    val shape = animateAxQsInsetTileShape(isActive)
     Box(
         Modifier.fillMaxSize()
             .clearAndSetSemantics {}
-            .background(
-                colors.backgroundGradient ?: SolidColor(colors.background),
-                shape,
+            .background(baseColor, shape)
+            .lunarisQsActiveColorReveal(
+                brush = activeBrush,
+                shape = shape,
+                progress = { activeReveal.value },
             )
             .lunarisQsCosTileBorder(
                 shape = shape,

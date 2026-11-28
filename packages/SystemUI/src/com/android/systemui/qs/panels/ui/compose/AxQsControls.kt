@@ -22,7 +22,6 @@ import android.service.quicksettings.Tile.STATE_INACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -161,9 +160,9 @@ internal fun AxQsButtonControl(
                 else MaterialTheme.colorScheme.onSurface,
             label = "AxQsButtonForeground",
         )
-    val fillAlpha =
-        animateFloatAsState(
-            if (active && available) 1f else 0f,
+    val activeReveal =
+        animateLunarisQsActiveReveal(
+            active = active && available,
             label = "AxQsButtonFill",
         )
     Box(
@@ -174,14 +173,14 @@ internal fun AxQsButtonControl(
                 .lunarisTilePressAnimation(interactionSource, interactive && available)
                 .clip(shape)
                 .background(backgroundColor)
-                .lunarisQsInsetBackground(
+                .lunarisQsActiveColorReveal(
                     brush = brush ?: SolidColor(MaterialTheme.colorScheme.primary),
                     shape = shape,
+                    progress = { activeReveal.value },
                     insetWidth =
                         if (strokeStyle)
                             LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
                         else 0.dp,
-                    alpha = { fillAlpha.value },
                 )
                 .lunarisQsCosTileBorder(
                     shape,
