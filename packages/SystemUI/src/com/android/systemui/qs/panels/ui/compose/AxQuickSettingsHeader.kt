@@ -293,8 +293,7 @@ internal fun AxSeparatePanelHeader(
     modifier: Modifier = Modifier,
 ) {
     val tint = ShadeHeader.Colors.textColor
-    val buttonColor = if (tint.luminance() > 0.5f) Color.Black.copy(alpha = 0.38f)
-        else Color.White.copy(alpha = 0.55f)
+    val buttonColor = AxTileDefaults.backgroundColor()
     Column(
         modifier
             .wrapContentHeight(align = Alignment.Top, unbounded = true)

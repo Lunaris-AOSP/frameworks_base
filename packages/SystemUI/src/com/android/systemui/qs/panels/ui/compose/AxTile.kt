@@ -632,8 +632,8 @@ object AxTileColorsDefaults {
         TileColors(
             background = backgroundTileColors(),
             iconBackground =
-                if (LocalBlurEnabled.current) {
-                    AxTileDefaults.folderPreviewTileBackgroundColor()
+                if (LocalBlurEnabled.current && LocalLunarisQsCosTileBackground.current) {
+                    LocalAndroidColorScheme.current.surfaceEffect1
                 } else {
                     LocalAndroidColorScheme.current.surfaceEffect2
                 },
