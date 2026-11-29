@@ -23,7 +23,10 @@ import android.graphics.Path;
 import android.graphics.PointF;
 import android.util.Log;
 import android.util.Property;
+import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
+
+import com.android.internal.util.lunaris.Luminous;
 
 /**
  * This subclass of {@link ValueAnimator} provides support for animating properties on target objects.
@@ -834,6 +837,9 @@ public final class ObjectAnimator extends ValueAnimator {
     @Override
     public void start() {
         AnimationHandler.getInstance().autoCancelBasedOn(this);
+        if (getStartDelay() == 0 && getDuration() > 0 && mTarget instanceof View) {
+            Luminous.notifyAnimationStart((View) mTarget);
+        }
         if (DBG) {
             Log.d(LOG_TAG, "Anim target, duration: " + getTarget() + ", " + getDuration());
             for (int i = 0; i < mValues.length; ++i) {

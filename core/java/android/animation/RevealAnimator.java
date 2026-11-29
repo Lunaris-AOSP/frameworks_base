@@ -19,6 +19,8 @@ package android.animation;
 import android.view.RenderNodeAnimator;
 import android.view.View;
 
+import com.android.internal.util.lunaris.Luminous;
+
 /**
  * Reveals a View with an animated clipping circle.
  * The clipping is implemented efficiently by talking to a private reveal API on View.
@@ -35,6 +37,14 @@ public class RevealAnimator extends RenderNodeAnimator {
         super(x, y, startRadius, endRadius);
         mClipView = clipView;
         setTarget(mClipView);
+    }
+
+    @Override
+    public void start() {
+        if (getStartDelay() == 0) {
+            Luminous.notifyAnimationStart(mClipView);
+        }
+        super.start();
     }
 
     @Override

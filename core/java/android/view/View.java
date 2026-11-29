@@ -19887,6 +19887,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
         return mTransformationInfo != null ? mTransformationInfo.mTransitionAlpha : 1;
     }
 
+    /** @hide */
+    public boolean canOffloadAlphaAnimation() {
+        return (mPrivateFlags & PFLAG_ALPHA_SET) == 0 && getTransitionAlpha() == 1f;
+    }
+
     /**
      * Sets whether or not to allow force dark to apply to this view.
      *

@@ -97,28 +97,32 @@ float OvershootInterpolator::interpolate(float t) {
 }
 
 SpringInterpolator::SpringInterpolator(float stiffness, float dampingRatio, float velocity,
-                                       float durationSec)
+                                       float durationSec, float scale)
         : mOmega(std::sqrt(static_cast<double>(std::max(stiffness, 0.0001f))))
         , mDampingRatio(std::max(dampingRatio, 0.0f))
         , mVelocity(velocity)
-        , mDuration(std::max(durationSec, 0.0f)) {}
+        , mDuration(std::max(durationSec, 0.0f))
+        , mScale(std::isfinite(scale) && scale > 0.0f ? scale : 1.0) {}
 
 float SpringInterpolator::interpolate(float input) {
+    if (input <= 0.0f) {
+        return 0.0f;
+    }
     if (input >= 1.0f || mDuration <= 0) {
         return 1.0f;
     }
-    const double t = std::max(input, 0.0f) * mDuration;
+    const double t = input * mDuration;
     const double w = mOmega;
     const double z = mDampingRatio;
     const double d0 = -1.0;
     const double v0 = mVelocity;
     double d;
-    if (z < 1.0) {
+    if (std::abs(z - 1.0) < 1e-6) {
+        d = std::exp(-w * t) * (d0 + (v0 + w * d0) * t);
+    } else if (z < 1.0) {
         const double wd = w * std::sqrt(1.0 - z * z);
         d = std::exp(-z * w * t) *
             (d0 * std::cos(wd * t) + (v0 + z * w * d0) / wd * std::sin(wd * t));
-    } else if (z == 1.0) {
-        d = std::exp(-w * t) * (d0 + (v0 + w * d0) * t);
     } else {
         const double root = std::sqrt(z * z - 1.0);
         const double r1 = -w / (z + root);
@@ -127,7 +131,24 @@ float SpringInterpolator::interpolate(float input) {
         const double c1 = d0 - c2;
         d = c1 * std::exp(r1 * t) + c2 * std::exp(r2 * t);
     }
-    return static_cast<float>(1.0 + d);
+    return static_cast<float>((1.0 + d) * mScale);
+}
+
+DecayInterpolator::DecayInterpolator(float decayRate)
+        : mDecayRate(std::min(static_cast<double>(decayRate), 0.0))
+        , mDenom(std::expm1(mDecayRate)) {}
+
+float DecayInterpolator::interpolate(float input) {
+    if (input <= 0.0f) {
+        return 0.0f;
+    }
+    if (input >= 1.0f) {
+        return 1.0f;
+    }
+    if (std::abs(mDecayRate) < 1e-5 || mDenom == 0.0) {
+        return input;
+    }
+    return static_cast<float>(std::expm1(mDecayRate * input) / mDenom);
 }
 
 float PathInterpolator::interpolate(float t) {
