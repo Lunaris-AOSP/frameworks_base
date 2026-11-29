@@ -45,6 +45,7 @@ class LockscreenNotificationStack {
     private float mBottom;
     private boolean mEnabled;
     private boolean mBottomAnchored;
+    private boolean mHideNotificationsOnly;
     private boolean mExpanded;
     private boolean mApplied;
 
@@ -87,6 +88,14 @@ class LockscreenNotificationStack {
 
     boolean isBottomAnchored() {
         return mBottomAnchored;
+    }
+
+    boolean setHideNotificationsOnly(boolean hideNotificationsOnly) {
+        if (mHideNotificationsOnly == hideNotificationsOnly) {
+            return false;
+        }
+        mHideNotificationsOnly = hideNotificationsOnly;
+        return true;
     }
 
     float getAvailableHeight(float defaultHeight, float screenHeight, float viewTop,
@@ -163,9 +172,10 @@ class LockscreenNotificationStack {
         ExpandableViewState shelfState = shelf != null ? shelf.getViewState() : null;
         final boolean wasShowingShelf = shelfState != null && !shelfState.hidden;
         boolean hasExpandedGroup = false;
+        ExpandableViewState mediaState = null;
         for (ExpandableView child : algorithmState.visibleChildren) {
             ExpandableViewState state = child.getViewState();
-            final boolean includeShelfRow = mEnabled && state.inShelf
+            final boolean includeShelfRow = !mHideNotificationsOnly && mEnabled && state.inShelf
                     && child instanceof ExpandableNotificationRow;
             if (!includeShelfRow && wasShowingShelf
                     && state.getYTranslation() >= shelfState.getYTranslation()) {
@@ -173,6 +183,18 @@ class LockscreenNotificationStack {
             }
             if (state.gone || ((state.hidden || state.inShelf) && !includeShelfRow)
                     || state.getAlpha() == 0f) {
+                continue;
+            }
+            if (child instanceof MediaContainerView) {
+                if (!mRows.isEmpty()) {
+                    return;
+                }
+                if (state.height > 0) {
+                    mediaState = state;
+                }
+                continue;
+            }
+            if (mHideNotificationsOnly) {
                 continue;
             }
             if (!(child instanceof ExpandableNotificationRow row)) {
@@ -201,13 +223,22 @@ class LockscreenNotificationStack {
         if (!collapsed) {
             mRows.removeIf(row -> row.getViewState().hidden || row.getViewState().inShelf);
         }
-        final boolean showShelf = wasShowingShelf && !collapsed;
+        final boolean showShelf = !mHideNotificationsOnly && wasShowingShelf && !collapsed;
         if (mRows.isEmpty()) {
-            if (mBottomAnchored && showShelf) {
-                final float naturalBottom = shelfState.getYTranslation() + shelfState.height;
+            if (mBottomAnchored && (showShelf || mediaState != null)) {
+                final float shelfBottom = showShelf
+                        ? shelfState.getYTranslation() + shelfState.height : 0f;
+                final float mediaBottom = mediaState != null
+                        ? mediaState.getYTranslation() + mediaState.height : 0f;
+                final float naturalBottom = Math.max(shelfBottom, mediaBottom);
                 final float bottom = calculateBottom(naturalBottom);
                 mBottom = MathUtils.lerp(naturalBottom, bottom, amount);
-                updateShelf(algorithmState, shelfState, true, naturalBottom, bottom, amount);
+                if (mediaState != null) {
+                    final float mediaY = mediaState.getYTranslation();
+                    final float targetMediaY = mediaY + Math.max(0f, bottom - naturalBottom);
+                    mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount));
+                }
+                updateShelf(algorithmState, shelfState, showShelf, naturalBottom, bottom, amount);
             }
             return;
         }
@@ -247,6 +278,13 @@ class LockscreenNotificationStack {
                 cardsBottom - listBottom - extraGap * (mRows.size() - 1)) : 0f;
         mApplied = collapsed;
         mBottom = MathUtils.lerp(naturalBottom, bottom, amount);
+
+        if (mediaState != null && mBottomAnchored) {
+            final float mediaY = mediaState.getYTranslation();
+            final float firstTargetY = collapsed ? deckTop : listTop + listOffset;
+            final float targetMediaY = mediaY + Math.max(0f, firstTargetY - listTop);
+            mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount));
+        }
 
         for (int i = 0; i < mRows.size(); i++) {
             ExpandableViewState state = mRows.get(i).getViewState();
