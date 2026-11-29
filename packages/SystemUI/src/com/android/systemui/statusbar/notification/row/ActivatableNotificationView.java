@@ -26,14 +26,9 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Point;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.UserHandle;
-import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
 import android.util.MathUtils;
@@ -49,8 +44,6 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
-import com.android.systemui.qs.flags.MistQsMode;
-import com.android.systemui.qs.flags.QsCosTileBackground;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
 import com.android.systemui.statusbar.NotificationShelf;
@@ -94,7 +87,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private int mNormalRippleColor;
     private Gefingerpoken mTouchHandler;
 
-    private ContentObserver mColorSettingObserver;
+    private boolean mUseAlternateColor;
     private boolean mCosTileBackgroundEnabled;
     private boolean mUseCosTileBackground;
     private boolean mBackgroundTintNeedsUpdate;
@@ -146,14 +139,20 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected boolean mIsDozing;
     protected boolean mShadeExpanded;
 
-    private static final String NOTIFICATION_ROW_TRANSPARENCY =
-            Settings.Secure.NOTIFICATION_ROW_TRANSPARENCY;
-    private static final String NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN =
-            Settings.Secure.NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN;
-
     private boolean mRowTransparencyEnabled = true;
     private boolean mRowTransparencyLockscreenEnabled = true;
-    private ContentObserver mRowTransparencyObserver;
+    private final NotificationRowSettingsCache.Listener mSettingsListener =
+            new NotificationRowSettingsCache.Listener() {
+                @Override
+                public void onColorSettingsChanged() {
+                    updateBackgroundColors();
+                }
+
+                @Override
+                public void onTransparencySettingsChanged() {
+                    updateRowTransparencySettings();
+                }
+            };
 
     public ActivatableNotificationView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -175,15 +174,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected void updateColors() {
-        mCosTileBackgroundEnabled = QsCosTileBackground.isEnabled(mContext);
-        boolean useAltColor = Settings.System.getInt(
-                mContext.getContentResolver(),
-                Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR,
-                0
-        ) != 0;
+        NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
+        mCosTileBackgroundEnabled = settings.isCosTileBackgroundEnabled();
+        mUseAlternateColor = settings.isAlternateColorEnabled();
 
         if (usesTransparentBackground()) {
-            mNormalColor = usesCosTileBackground() || useAltColor
+            mNormalColor = usesCosTileBackground() || mUseAlternateColor
                     ? SurfaceEffectColors.surfaceEffect2(getContext())
                     : SurfaceEffectColors.surfaceEffect1(getContext());
             mOpaqueColor = mContext.getColor(
@@ -420,14 +416,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     private void updateRowTransparencySettings() {
-        mRowTransparencyEnabled = Settings.Secure.getInt(
-                mContext.getContentResolver(),
-                NOTIFICATION_ROW_TRANSPARENCY,
-                1) != 0;
-        mRowTransparencyLockscreenEnabled = Settings.Secure.getInt(
-                mContext.getContentResolver(),
-                NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN,
-                1) != 0;
+        NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
+        mRowTransparencyEnabled = settings.isRowTransparencyEnabled();
+        mRowTransparencyLockscreenEnabled = settings.isRowTransparencyLockscreenEnabled();
         updateAxBlurEnabled();
     }
 
@@ -1015,54 +1006,21 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        mColorSettingObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-            @Override
-            public void onChange(boolean selfChange) {
-                updateBackgroundColors();
-            }
-        };
-        mContext.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR),
-                false,
-                mColorSettingObserver
-        );
-        if (MistQsMode.isEnabled()) {
-            mContext.getContentResolver().registerContentObserver(
-                    Settings.Secure.getUriFor(QsCosTileBackground.SETTING),
-                    false, mColorSettingObserver, UserHandle.USER_ALL);
+        NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
+        settings.addListener(mSettingsListener);
+        if (mCosTileBackgroundEnabled != settings.isCosTileBackgroundEnabled()
+                || mUseAlternateColor != settings.isAlternateColorEnabled()) {
             updateBackgroundColors();
         }
-        mRowTransparencyObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-            @Override
-            public void onChange(boolean selfChange) {
-                updateRowTransparencySettings();
-            }
-        };
-        mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(NOTIFICATION_ROW_TRANSPARENCY),
-                false,
-                mRowTransparencyObserver);
-        mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN),
-                false,
-                mRowTransparencyObserver);
         updateRowTransparencySettings();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        
-        if (mColorSettingObserver != null) {
-            mContext.getContentResolver().unregisterContentObserver(mColorSettingObserver);
-            mColorSettingObserver = null;
-        }
 
-        if (mRowTransparencyObserver != null) {
-            mContext.getContentResolver().unregisterContentObserver(mRowTransparencyObserver);
-            mRowTransparencyObserver = null;
-        }
-        
+        NotificationRowSettingsCache.get(mContext).removeListener(mSettingsListener);
+
         if (!mOnDetachResetRoundness.isEmpty()) {
             for (SourceType sourceType : mOnDetachResetRoundness) {
                 requestRoundnessReset(sourceType);

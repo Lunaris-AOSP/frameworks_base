@@ -336,6 +336,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private float mLastMiuiShadeExpansion = -1f;
     private boolean mLastMiuiShadeEnabled;
     private boolean mLastMiuiShadeFromLeft;
+    private float mLastTransparencyBoundaryFraction = Float.NaN;
+    private final Runnable mUpdateTransparencyRunnable = this::runUpdateTransparency;
 
     private final Region mInterceptRegion = new Region();
     /** The end bounds of a clipping animation. */
@@ -1578,8 +1580,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         // Update the light bar
         mLightBarController.setQsExpanded(mFullyExpanded);
 
-        if (adjustedExpansionFraction == 1.0f || adjustedExpansionFraction == 0.0f) {
-            updateTransparencyIfNeeded();
+        if (adjustedExpansionFraction != mLastTransparencyBoundaryFraction) {
+            mLastTransparencyBoundaryFraction = adjustedExpansionFraction;
+            if (adjustedExpansionFraction == 1.0f || adjustedExpansionFraction == 0.0f) {
+                updateTransparencyIfNeeded();
+            }
         }
 
         // Update full screen state
@@ -2987,6 +2992,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             // panel, mQs will not need to be null cause it will be tied to the same lifecycle.
             if (fragment == mQs) {
                 cancelShadeOverscroll();
+                mLastTransparencyBoundaryFraction = Float.NaN;
+                if (mNotificationStackScrollLayoutController != null
+                        && mNotificationStackScrollLayoutController.getView() != null) {
+                    mNotificationStackScrollLayoutController.getView()
+                            .removeCallbacks(mUpdateTransparencyRunnable);
+                }
                 // Clear it to remove bindings to mQs from the provider.
                 if (QSComposeFragment.isEnabled()) {
                     mNotificationStackScrollLayoutController.setQsHeaderBoundsProvider(null);
@@ -3028,13 +3039,22 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
     }
 
+    private void runUpdateTransparency() {
+        NotificationStackScrollLayoutController controller =
+                mNotificationStackScrollLayoutController;
+        if (controller != null && controller.getView() != null) {
+            controller.getView().updateIfNeeded();
+        }
+    }
+
     private void updateTransparencyIfNeeded() {
         NotificationStackScrollLayoutController controller = mNotificationStackScrollLayoutController;
         if (controller == null || controller.getView() == null) {
             return;
         }
         NotificationStackScrollLayout view = controller.getView();
-        view.post(view::updateIfNeeded);
+        view.removeCallbacks(mUpdateTransparencyRunnable);
+        view.post(mUpdateTransparencyRunnable);
     }
 
     private final class LockscreenShadeTransitionCallback

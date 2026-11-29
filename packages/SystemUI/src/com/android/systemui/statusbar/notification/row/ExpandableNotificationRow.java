@@ -837,6 +837,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mUpdateSelfBackgroundOnUpdate = false;
             updateBackgroundColorsOfSelf();
         }
+        updateIfNeeded();
         Trace.endSection();
     }
 
