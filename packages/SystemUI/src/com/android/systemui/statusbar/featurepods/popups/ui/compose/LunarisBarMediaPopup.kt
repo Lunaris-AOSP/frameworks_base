@@ -85,23 +85,25 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
     val artwork = (model.artworkIcon as? IconModel.Loaded)?.drawable
     var scrubbing by remember(model.packageName, model.songName) { mutableStateOf(false) }
     var position by
-        remember(model.packageName, model.songName) { mutableLongStateOf(model.positionMs) }
+        remember(model.packageName, model.songName) { mutableLongStateOf(model.currentPositionMs()) }
     var showSlider by
         remember(settings.isSliderVisible) { mutableStateOf(settings.isSliderVisible) }
     LaunchedEffect(
         model.packageName,
         model.songName,
         model.positionMs,
+        model.positionUpdateTimeMs,
         model.durationMs,
         model.isPlaying,
         model.playbackSpeed,
         scrubbing,
     ) {
         if (scrubbing) return@LaunchedEffect
+        val basePosition = model.currentPositionMs()
         val start = SystemClock.elapsedRealtime()
         do {
             position =
-                (model.positionMs +
+                (basePosition +
                         if (model.isPlaying)
                             ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
                         else 0L)

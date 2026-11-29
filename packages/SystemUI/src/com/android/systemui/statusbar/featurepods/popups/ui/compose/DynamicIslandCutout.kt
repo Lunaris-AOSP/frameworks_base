@@ -59,19 +59,36 @@ fun rememberDynamicIslandCutoutSpec(): DynamicIslandCutoutSpec {
     var snapshot by remember(view, configuration) { mutableStateOf(readDynamicIslandCutout(view)) }
     DisposableEffect(view, configuration) {
         val observer = view.rootView.viewTreeObserver
+        var lastCutout = view.rootWindowInsets?.displayCutout ?: view.display?.cutout
+        var lastWidth =
+            view.rootView.width.takeIf { it > 0 }
+                ?: view.resources.configuration.windowConfiguration.maxBounds.width()
         val listener =
-            ViewTreeObserver.OnGlobalLayoutListener { snapshot = readDynamicIslandCutout(view) }
+            ViewTreeObserver.OnGlobalLayoutListener {
+                val cutout = view.rootWindowInsets?.displayCutout ?: view.display?.cutout
+                val width =
+                    view.rootView.width.takeIf { it > 0 }
+                        ?: view.resources.configuration.windowConfiguration.maxBounds.width()
+                if (cutout != lastCutout || width != lastWidth) {
+                    lastCutout = cutout
+                    lastWidth = width
+                    snapshot = readDynamicIslandCutout(view)
+                }
+            }
         observer.addOnGlobalLayoutListener(listener)
         snapshot = readDynamicIslandCutout(view)
         onDispose { if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener) }
     }
-    return with(density) {
-        DynamicIslandCutoutSpec(
-            embeddedGapWidth = snapshot.bounds?.width?.toDp()?.plus(8.dp) ?: 25.dp,
-            horizontalOffset =
-                snapshot.bounds?.let { (it.center.x - snapshot.windowWidth / 2f).toDp() } ?: 0.dp,
-            cutoutBounds = snapshot.bounds,
-            windowWidthPx = snapshot.windowWidth,
-        )
+    return remember(density, snapshot) {
+        with(density) {
+            DynamicIslandCutoutSpec(
+                embeddedGapWidth = snapshot.bounds?.width?.toDp()?.plus(8.dp) ?: 25.dp,
+                horizontalOffset =
+                    snapshot.bounds?.let { (it.center.x - snapshot.windowWidth / 2f).toDp() }
+                        ?: 0.dp,
+                cutoutBounds = snapshot.bounds,
+                windowWidthPx = snapshot.windowWidth,
+            )
+        }
     }
 }

@@ -85,6 +85,13 @@ internal fun Modifier.dynamicIslandIconFade(
         }
         .onGloballyPositioned {
             val rect = it.boundsInWindow()
-            bounds = RectF(rect.left, rect.top, rect.right, rect.bottom)
+            if (
+                bounds.left != rect.left ||
+                    bounds.top != rect.top ||
+                    bounds.right != rect.right ||
+                    bounds.bottom != rect.bottom
+            ) {
+                bounds = RectF(rect.left, rect.top, rect.right, rect.bottom)
+            }
         }
 }

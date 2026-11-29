@@ -154,7 +154,9 @@ fun MediaControlPopup(
                 MediaProgressSection(
                     modifier = Modifier.islandPopupRow(1),
                     artwork = artworkDrawable,
-                    positionMs = model.positionMs,
+                    positionMs = model.currentPositionMs(),
+                    positionUpdateTimeMs = model.positionUpdateTimeMs,
+                    playbackSpeed = model.playbackSpeed,
                     durationMs = model.durationMs,
                     isPlaying = model.isPlaying,
                     canBeScrubbed = model.canBeScrubbed,
@@ -225,6 +227,8 @@ private fun MediaArtwork(model: MediaControlChipModel) {
 private fun MediaProgressSection(
     artwork: Drawable?,
     positionMs: Long,
+    positionUpdateTimeMs: Long,
+    playbackSpeed: Float,
     durationMs: Long,
     isPlaying: Boolean,
     canBeScrubbed: Boolean,
@@ -244,7 +248,7 @@ private fun MediaProgressSection(
     var displayedPositionMs by remember { mutableStateOf(positionMs.coerceIn(0L, durationMs)) }
     val currentSeekAction by rememberUpdatedState(onSeekTo)
 
-    LaunchedEffect(positionMs, durationMs, isPlaying, isScrubbing) {
+    LaunchedEffect(positionMs, positionUpdateTimeMs, playbackSpeed, durationMs, isPlaying, isScrubbing) {
         if (isScrubbing) {
             return@LaunchedEffect
         }
@@ -259,8 +263,8 @@ private fun MediaProgressSection(
         val startPositionMs = displayedPositionMs
         while (!isScrubbing) {
             delay(16L)
-            val elapsedMs = System.currentTimeMillis() - startWallClockMs
-            displayedPositionMs = (startPositionMs + elapsedMs).coerceAtMost(durationMs)
+            val elapsedMs = ((System.currentTimeMillis() - startWallClockMs) * playbackSpeed).toLong()
+            displayedPositionMs = (startPositionMs + elapsedMs).coerceIn(0L, durationMs)
             if (displayedPositionMs >= durationMs) {
                 break
             }

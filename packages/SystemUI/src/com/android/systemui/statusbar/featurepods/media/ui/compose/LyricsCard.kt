@@ -69,19 +69,21 @@ fun LyricsCard(
 
     val settings = LocalLunarisBarState.current.settings
     var positionMs by
-        remember(model.packageName, model.songName) { mutableLongStateOf(model.positionMs) }
+        remember(model.packageName, model.songName) { mutableLongStateOf(model.currentPositionMs()) }
     LaunchedEffect(
         model.packageName,
         model.songName,
         syncedLyrics,
         model.positionMs,
+        model.positionUpdateTimeMs,
         model.isPlaying,
         model.playbackSpeed,
     ) {
+        val basePosition = model.currentPositionMs()
         val start = SystemClock.elapsedRealtime()
         do {
             positionMs =
-                model.positionMs +
+                basePosition +
                     if (model.isPlaying)
                         ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
                     else 0L

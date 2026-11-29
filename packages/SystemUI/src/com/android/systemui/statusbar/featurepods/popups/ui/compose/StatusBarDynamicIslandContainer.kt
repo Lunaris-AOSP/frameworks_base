@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -164,19 +165,22 @@ private fun LunarisBarContainer(
         }
     }
     val displayCutout = rememberDynamicIslandCutoutSpec()
-    val (widthScale, heightScale) = rememberDynamicIslandSizeScale()
+    val widthScale = state.widthScale
+    val heightScale = state.heightScale
     val camera =
         displayCutout.cutoutBounds?.takeIf {
             lunarisBarCutoutMatches(alignment, it.center.x, displayCutout.windowWidthPx.toFloat())
         }
     val configuredGap = settings.integer("camera_width", 25, 0, 120).dp * widthScale
     val cutoutSpec =
-        displayCutout.copy(
-            cutoutBounds = camera,
-            embeddedGapWidth =
-                if (camera != null) maxOf(configuredGap, displayCutout.embeddedGapWidth)
-                else if (alignment == LunarisBarAlignment.CENTER) configuredGap else 0.dp,
-        )
+        remember(displayCutout, camera, configuredGap, alignment) {
+            displayCutout.copy(
+                cutoutBounds = camera,
+                embeddedGapWidth =
+                    if (camera != null) maxOf(configuredGap, displayCutout.embeddedGapWidth)
+                    else if (alignment == LunarisBarAlignment.CENTER) configuredGap else 0.dp,
+            )
+        }
     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
     var popupVisible by remember { mutableStateOf(false) }
@@ -193,6 +197,12 @@ private fun LunarisBarContainer(
     var mediaArrival by remember { mutableStateOf(false) }
     val squish = rememberLunarisBarMediaTransitionSquish(squishTrigger, settings)
     val targetRequestVersion by LunarisBarTransitionState.targetRequestVersion.collectAsState()
+    val currentSelectedChipId by rememberUpdatedState(selectedChipId)
+    val currentChipsSize by rememberUpdatedState(chips.size)
+    val currentMainChipBounds by rememberUpdatedState(mainChipBounds)
+    val currentCompanionChipBounds by rememberUpdatedState(companionChipBounds)
+    val currentPopupOriginBounds by rememberUpdatedState(popupOriginBounds)
+    val currentReducedMotion by rememberUpdatedState(settings.isReducedMotion)
 
     fun withIslandLaunch(
         chip: PopupChipModel.Shown,
@@ -223,15 +233,19 @@ private fun LunarisBarContainer(
                         content.model.copy(
                             openApp = {
                                 val bounds =
-                                    if (chip.isPopupShown || dismissPopup != null) popupOriginBounds
-                                    else if (chip.chipId == selectedChipId || chips.size == 1)
-                                        mainChipBounds
-                                    else companionChipBounds
+                                    if (chip.isPopupShown || dismissPopup != null)
+                                        currentPopupOriginBounds
+                                    else if (
+                                        chip.chipId == currentSelectedChipId ||
+                                            currentChipsSize == 1
+                                    )
+                                        currentMainChipBounds
+                                    else currentCompanionChipBounds
                                 val controller =
                                     lunarisBarLaunchController(
                                         view,
                                         bounds,
-                                        settings.isReducedMotion,
+                                        currentReducedMotion,
                                         onTransitionStart = { squishTrigger++ },
                                     )
                                 (dismissPopup ?: chip.hidePopup)()
@@ -241,6 +255,10 @@ private fun LunarisBarContainer(
                 )
         )
     }
+
+    @Composable
+    fun rememberLaunchableChip(chip: PopupChipModel.Shown): PopupChipModel.Shown =
+        remember(chip) { withIslandLaunch(chip) }
 
     LaunchedEffect(state.userId) {
         popupAnchorChip = null
@@ -467,34 +485,46 @@ private fun LunarisBarContainer(
     val effectivePageCount = if (showCompanion) 1 else chips.size
     val screenLocation = remember { IntArray(2) }
     val windowLocation = remember { IntArray(2) }
-    fun publishIslandBounds() {
-        view.getLocationOnScreen(screenLocation)
-        view.getLocationInWindow(windowLocation)
-        val dx = screenLocation[0] - windowLocation[0]
-        val dy = screenLocation[1] - windowLocation[1]
-        val coverage = android.graphics.Rect()
-        fun include(bounds: Rect?) {
-            if (bounds == null || bounds.isEmpty) return
-            coverage.union(
-                (bounds.left - dx).toInt(),
-                (bounds.top - dy).toInt(),
-                (bounds.right - dx).toInt(),
-                (bounds.bottom - dy).toInt(),
-            )
+    val coverageRect = remember { android.graphics.Rect() }
+    val lastPublishedCoverage = remember { android.graphics.Rect() }
+    var hasPublishedCoverage by remember { mutableStateOf(false) }
+    val isShadeRevealedState = remember { derivedStateOf { shadeReveal.value > 0f } }
+    val isShadeRevealed = isShadeRevealedState.value
+    fun publishIslandBounds(revealed: Boolean = isShadeRevealedState.value) {
+        coverageRect.setEmpty()
+        if (revealed) {
+            val includeMain = selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive
+            val includeCompanion = companionChip != null && showCompanionChip
+            if (includeMain || includeCompanion) {
+                view.getLocationOnScreen(screenLocation)
+                view.getLocationInWindow(windowLocation)
+                val dx = screenLocation[0] - windowLocation[0]
+                val dy = screenLocation[1] - windowLocation[1]
+                fun include(bounds: Rect?) {
+                    if (bounds == null || bounds.isEmpty) return
+                    coverageRect.union(
+                        (bounds.left - dx).toInt(),
+                        (bounds.top - dy).toInt(),
+                        (bounds.right - dx).toInt(),
+                        (bounds.bottom - dy).toInt(),
+                    )
+                }
+                if (includeMain) include(mainChipBounds)
+                if (includeCompanion) include(companionChipBounds)
+            }
         }
-        if (shadeReveal.value > 0f) {
-            if (selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive)
-                include(mainChipBounds)
-            if (companionChip != null && showCompanionChip) include(companionChipBounds)
+        if (!hasPublishedCoverage || lastPublishedCoverage != coverageRect) {
+            hasPublishedCoverage = true
+            lastPublishedCoverage.set(coverageRect)
+            currentOnIslandBoundsChanged(android.graphics.Rect(coverageRect))
         }
-        currentOnIslandBoundsChanged(coverage)
     }
     SideEffect {
         onIslandMotionChanged(settings.isReducedMotion, settings.animationSpeed)
         currentOnIslandActiveChanged(
             selectedChip != null || popupAnchorChip != null || mediaTransitionChip != null
         )
-        publishIslandBounds()
+        publishIslandBounds(isShadeRevealed)
     }
 
     Box(
@@ -566,7 +596,7 @@ private fun LunarisBarContainer(
             alignment,
             settings,
             hostLeft,
-            reveal = shadeReveal.value,
+            reveal = shadeReveal,
             collapseBounds = displayCutout.cutoutBounds,
         ) {
             if (state.useOriginalMotion) {
@@ -602,8 +632,9 @@ private fun LunarisBarContainer(
                         }
                     },
                 ) { chip, expansion, peek, onMainSizeChanged ->
+                    val launchableChip = rememberLaunchableChip(chip)
                     LunarisBarChip(
-                        viewModel = withIslandLaunch(chip),
+                        viewModel = launchableChip,
                         pageCount = effectivePageCount,
                         cutoutSpec = cutoutSpec,
                         onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
@@ -618,6 +649,7 @@ private fun LunarisBarContainer(
                             peek && !showCompanionChip && popupAnchorChip?.chipId != chip.chipId,
                         onMainSizeChanged = onMainSizeChanged,
                         onChipBoundsChanged = { bounds ->
+                            if (collapseForShade || shadeReveal.value < 0.999f) return@LunarisBarChip
                             if (chip.chipId == selectedChip.chipId) {
                                 measuredMainChipId = chip.chipId
                                 mainChipBounds = bounds
@@ -646,8 +678,9 @@ private fun LunarisBarContainer(
                         Spacer(modifier = Modifier.size(companionDiameter))
                         Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
                     } else {
+                        val launchableCompanion = rememberLaunchableChip(companionChip)
                         LunarisBarChip(
-                            viewModel = withIslandLaunch(companionChip),
+                            viewModel = launchableCompanion,
                             collapseForShade = collapseForShade,
                             shadeReveal = shadeReveal,
                             popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
@@ -658,6 +691,8 @@ private fun LunarisBarContainer(
                             onCard = ::selectCard,
                             onTap = { companionChip.showPopup() },
                             onChipBoundsChanged = {
+                                if (collapseForShade || shadeReveal.value < 0.999f)
+                                    return@LunarisBarChip
                                 measuredCompanionChipId = companionChip.chipId
                                 companionChipBounds = it
                                 publishIslandBounds()
@@ -756,7 +791,7 @@ private fun LunarisBarContainer(
                     label = "dynamic_island_chip",
                 ) { chipId ->
                     val chip = chips.firstOrNull { it.chipId == chipId } ?: return@AnimatedContent
-                    val launchableChip = withIslandLaunch(chip)
+                    val launchableChip = rememberLaunchableChip(chip)
                     val currentChip by rememberUpdatedState(launchableChip)
                     var dragAccumulator by remember(chipId, chips.size) { mutableFloatStateOf(0f) }
                     var verticalDragAccumulator by
@@ -775,6 +810,8 @@ private fun LunarisBarContainer(
                         pageCount = effectivePageCount,
                         cutoutSpec = cutoutSpec,
                         onChipBoundsChanged = { bounds ->
+                            if (collapseForShade || shadeReveal.value < 0.999f)
+                                return@LunarisBarChip
                             if (chipId == selectedChip.chipId) {
                                 measuredMainChipId = chipId
                                 mainChipBounds = bounds
@@ -900,8 +937,9 @@ private fun LunarisBarContainer(
                     if (companionAtEnd) {
                         Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
                         if (showCompanionChip) {
+                            val launchableCompanion = rememberLaunchableChip(companionChip)
                             LunarisBarChip(
-                                viewModel = withIslandLaunch(companionChip),
+                                viewModel = launchableCompanion,
                                 collapseForShade = collapseForShade,
                                 shadeReveal = shadeReveal,
                                 popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
@@ -912,6 +950,8 @@ private fun LunarisBarContainer(
                                 onCard = ::selectCard,
                                 onTap = { companionChip.showPopup() },
                                 onChipBoundsChanged = {
+                                    if (collapseForShade || shadeReveal.value < 0.999f)
+                                        return@LunarisBarChip
                                     measuredCompanionChipId = companionChip.chipId
                                     companionChipBounds = it
                                     publishIslandBounds()
@@ -935,7 +975,7 @@ private fun LunarisBarPositionedContent(
     alignment: LunarisBarAlignment,
     settings: LunarisBarSettings,
     hostLeft: Float,
-    reveal: Float = 1f,
+    reveal: State<Float>? = null,
     collapseBounds: Rect? = null,
     content: @Composable () -> Unit,
 ) {
@@ -986,6 +1026,12 @@ private fun LunarisBarPositionedContent(
         layout(constraints.maxWidth, placeable.height) {
             val expandedLeft = (left - hostLeft).roundToInt().toFloat()
             val expandedTop = settings.offsetY.dp.roundToPx().toFloat()
+            val expandedX = expandedLeft.roundToInt()
+            val expandedY = expandedTop.roundToInt()
+            if (reveal == null) {
+                placeable.place(expandedX, expandedY)
+                return@layout
+            }
             val expanded =
                 Rect(
                     expandedLeft,
@@ -1002,16 +1048,25 @@ private fun LunarisBarPositionedContent(
                         expanded.center.x + restDiameter / 2f,
                         expanded.center.y + restDiameter / 2f,
                     )
-            val frame = lerp(collapsed, expanded, reveal)
-            val x = frame.left.roundToInt()
-            val y = frame.top.roundToInt()
-            placeable.placeWithLayer(x, y) {
+            val placeableWidth = placeable.width.coerceAtLeast(1)
+            val placeableHeight = placeable.height.coerceAtLeast(1)
+            placeable.placeWithLayer(expandedX, expandedY) {
+                val r = reveal.value
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = frame.left - x
-                translationY = frame.top - y
-                scaleX = frame.width / placeable.width.coerceAtLeast(1)
-                scaleY = frame.height / placeable.height.coerceAtLeast(1)
-                alpha = reveal
+                if (r >= 0.9999f) {
+                    translationX = expandedLeft - expandedX
+                    translationY = expandedTop - expandedY
+                    scaleX = 1f
+                    scaleY = 1f
+                    alpha = 1f
+                } else {
+                    val frame = lerp(collapsed, expanded, r)
+                    translationX = frame.left - expandedX
+                    translationY = frame.top - expandedY
+                    scaleX = frame.width / placeableWidth
+                    scaleY = frame.height / placeableHeight
+                    alpha = r
+                }
             }
         }
     }

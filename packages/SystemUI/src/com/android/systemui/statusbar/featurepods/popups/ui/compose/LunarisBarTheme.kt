@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.android.internal.util.lunaris.LunarisBarSettings
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandScale
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,6 +55,8 @@ internal data class LunarisBarState(
     val userId: Int = UserHandle.USER_SYSTEM,
     val screenWidth: Int = 0,
     val screenHeight: Int = 0,
+    val widthScale: Float = 1f,
+    val heightScale: Float = 1f,
 )
 
 internal data class LunarisBarColors(
@@ -65,8 +69,12 @@ internal data class LunarisBarColors(
     val dark: Boolean = true,
 )
 
+internal data class LunarisBarDynamicSchemes(val light: ColorScheme, val dark: ColorScheme)
+
 internal val LocalLunarisBarState = staticCompositionLocalOf { LunarisBarState() }
 internal val LocalLunarisBarColors = staticCompositionLocalOf { LunarisBarColors() }
+internal val LocalLunarisBarDynamicSchemes =
+    staticCompositionLocalOf<LunarisBarDynamicSchemes?> { null }
 
 internal fun readLunarisBarState(context: Context): LunarisBarState {
     val resolver = context.contentResolver
@@ -97,6 +105,8 @@ internal fun readLunarisBarState(context: Context): LunarisBarState {
         userId = userId,
         screenWidth = LunarisBarSettings.screenWidth(context),
         screenHeight = LunarisBarSettings.screenHeight(context),
+        widthScale = resolver.readDynamicIslandScale(DynamicIslandFeatureSettings.WIDTH_SCALE),
+        heightScale = resolver.readDynamicIslandScale(DynamicIslandFeatureSettings.HEIGHT_SCALE),
     )
 }
 
@@ -120,6 +130,8 @@ internal fun observeLunarisBarState(context: Context) =
                     LunarisBarSettings.ALTERNATIVE_ANIMATION,
                     LunarisBarSettings.ALTERNATIVE_MEDIA,
                     LunarisBarSettings.ALTERNATIVE_FLASHLIGHT,
+                    DynamicIslandFeatureSettings.WIDTH_SCALE,
+                    DynamicIslandFeatureSettings.HEIGHT_SCALE,
                 )) {
                 context.contentResolver.registerContentObserver(
                     Settings.System.getUriFor(key),
@@ -150,53 +162,64 @@ internal fun LunarisBarTheme(content: @Composable () -> Unit) {
         remember(context) { observeLunarisBarState(context) }
             .collectAsState(initial = remember(context) { readLunarisBarState(context) })
     val configuration = LocalConfiguration.current
-    val settings = state.settings.forScreen(state.screenWidth, state.screenHeight)
+    val resolvedState =
+        remember(state) {
+            val resolved = state.settings.forScreen(state.screenWidth, state.screenHeight)
+            if (resolved === state.settings) state else state.copy(settings = resolved)
+        }
+    val settings = resolvedState.settings
     val dark =
         when (settings.theme) {
             1 -> false
             2 -> true
             else -> isSystemInDarkTheme()
         }
-    val scheme =
-        remember(context, dark, configuration) {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val dynamicSchemes =
+        remember(context, configuration) {
+            LunarisBarDynamicSchemes(
+                light = dynamicLightColorScheme(context),
+                dark = dynamicDarkColorScheme(context),
+            )
         }
-    val lightScheme = remember(context, configuration) { dynamicLightColorScheme(context) }
-    val darkScheme = remember(context, configuration) { dynamicDarkColorScheme(context) }
-    fun palette(mini: Boolean): Pair<Color, Color> =
-        lunarisBarPalette(
-            settings.palette(mini, dark),
-            scheme,
-            lightScheme,
-            darkScheme,
-            Color(settings.color(mini, dark, false)) to Color(settings.color(mini, dark, true)),
-        )
-    val (surface, foreground) = palette(false)
-    val (miniSurface, miniForeground) = palette(true)
-    val colors =
-        LunarisBarColors(
-            surface = surface.copy(alpha = settings.opacity(false, dark)),
-            content = foreground,
-            miniSurface = miniSurface.copy(alpha = settings.opacity(true, dark)),
-            miniContent = miniForeground,
-            accent = scheme.primary,
-            outline = foreground.copy(alpha = if (dark) 0.22f else 0.14f),
-            dark = dark,
-        )
-    CompositionLocalProvider(
-        LocalLunarisBarState provides state.copy(settings = settings),
-        LocalLunarisBarColors provides colors,
-    ) {
-        MaterialTheme(
-            colorScheme =
+    val scheme = if (dark) dynamicSchemes.dark else dynamicSchemes.light
+    val (colors, themeColorScheme) =
+        remember(settings, dark, scheme, dynamicSchemes) {
+            fun palette(mini: Boolean): Pair<Color, Color> =
+                lunarisBarPalette(
+                    settings.palette(mini, dark),
+                    scheme,
+                    dynamicSchemes.light,
+                    dynamicSchemes.dark,
+                    Color(settings.color(mini, dark, false)) to
+                        Color(settings.color(mini, dark, true)),
+                )
+            val (surface, foreground) = palette(false)
+            val (miniSurface, miniForeground) = palette(true)
+            val resolvedColors =
+                LunarisBarColors(
+                    surface = surface.copy(alpha = settings.opacity(false, dark)),
+                    content = foreground,
+                    miniSurface = miniSurface.copy(alpha = settings.opacity(true, dark)),
+                    miniContent = miniForeground,
+                    accent = scheme.primary,
+                    outline = foreground.copy(alpha = if (dark) 0.22f else 0.14f),
+                    dark = dark,
+                )
+            val resolvedScheme =
                 scheme.copy(
                     surface = surface,
                     surfaceContainerHigh = surface,
                     onSurface = foreground,
                     onSurfaceVariant = foreground.copy(alpha = 0.72f),
-                ),
-            content = content,
-        )
+                )
+            resolvedColors to resolvedScheme
+        }
+    CompositionLocalProvider(
+        LocalLunarisBarState provides resolvedState,
+        LocalLunarisBarColors provides colors,
+        LocalLunarisBarDynamicSchemes provides dynamicSchemes,
+    ) {
+        MaterialTheme(colorScheme = themeColorScheme, content = content)
     }
 }
 
@@ -233,9 +256,17 @@ internal fun lunarisBarPalette(
 
 @Composable
 internal fun rememberLunarisBarPalette(index: Int, custom: Pair<Color, Color>): Pair<Color, Color> {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val light = remember(context, configuration) { dynamicLightColorScheme(context) }
-    val dark = remember(context, configuration) { dynamicDarkColorScheme(context) }
+    val schemes = LocalLunarisBarDynamicSchemes.current
+    val light: ColorScheme
+    val dark: ColorScheme
+    if (schemes != null) {
+        light = schemes.light
+        dark = schemes.dark
+    } else {
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        light = remember(context, configuration) { dynamicLightColorScheme(context) }
+        dark = remember(context, configuration) { dynamicDarkColorScheme(context) }
+    }
     return lunarisBarPalette(index, MaterialTheme.colorScheme, light, dark, custom)
 }
