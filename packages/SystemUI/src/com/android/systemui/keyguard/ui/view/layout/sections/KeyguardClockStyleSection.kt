@@ -97,11 +97,14 @@ constructor(
                         keyguardTransitionInteractor.currentKeyguardState,
                         keyguardTransitionInteractor.isInTransition,
                     ) { state, transitioning -> state to transitioning },
-                    colorOsController.isHidingClockNotifications,
-                ) { notificationCount, hasActiveMedia, allowMediaOnLockscreen, (state, transitioning), hidingForPill ->
-                    val rawPresent =
-                        notificationCount > 0 || (hasActiveMedia && allowMediaOnLockscreen)
-                    val present = rawPresent && !hidingForPill
+                    combine(
+                        colorOsController.isHidingClockNotifications,
+                        colorOsController.isHidingClockMedia,
+                    ) { hidingNotifs, hidingMedia -> hidingNotifs to hidingMedia },
+                ) { notificationCount, hasActiveMedia, allowMediaOnLockscreen, (state, transitioning), (hidingNotifs, hidingMedia) ->
+                    val hasNotifs = notificationCount > 0 && !hidingNotifs
+                    val hasMedia = hasActiveMedia && allowMediaOnLockscreen && !hidingMedia
+                    val present = hasNotifs || hasMedia
                     present to (state == KeyguardState.LOCKSCREEN && !transitioning)
                 }.distinctUntilChanged().collect { (present, allowed) ->
                     val clock = clockStyleView ?: return@collect

@@ -27,6 +27,7 @@ import com.android.systemui.islandevents.model.IslandEvent
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +74,11 @@ constructor(
     private val keyguardExpansion: AxDynamicBarKeyguardExpansion,
 ) {
     fun interface Listener {
-        fun onColorOsStateChanged(active: Boolean, revealed: Boolean)
+        fun onColorOsStateChanged(
+            active: Boolean,
+            revealed: Boolean,
+            hideNotificationsOnly: Boolean,
+        )
     }
 
     private val pillAnchorRect = RectF()
@@ -85,6 +90,17 @@ constructor(
             interactor.settings.isKeyguardColorOsStyleEnabled,
         ) { keyguardEnabled, colorOsEnabled ->
             keyguardEnabled && colorOsEnabled
+        }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
+    val isHideNotificationsWithoutColorOsActive: StateFlow<Boolean> =
+        combine(
+            interactor.settings.isKeyguardEnabled,
+            interactor.settings.isKeyguardColorOsStyleEnabled,
+            interactor.settings.keyguardDisabledEventTypes,
+        ) { keyguardEnabled, colorOsEnabled, disabledTypes ->
+            keyguardEnabled && !colorOsEnabled && "notification" !in disabledTypes
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
@@ -116,56 +132,84 @@ constructor(
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
-    private val stackGatingState: StateFlow<Pair<Boolean, Boolean>> = run {
+    private val onKeyguardWithoutBouncer: Flow<Boolean> =
+        combine(
+            interactor.isOnKeyguard,
+            interactor.isBouncerShowing,
+        ) { onKeyguard, bouncer ->
+            onKeyguard && !bouncer
+        }
+            .distinctUntilChanged()
+
+    private val shadeClosedForNotifications: Flow<Boolean> =
+        combine(
+            interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
+            interactor.isPanelExpanded,
+        ) { qsOpen, panelExpanded ->
+            !qsOpen && !panelExpanded
+        }
+            .distinctUntilChanged()
+
+    private val isHidingNotificationsOnly: StateFlow<Boolean> =
+        combine(
+            isHideNotificationsWithoutColorOsActive,
+            onKeyguardWithoutBouncer,
+            shadeClosedForNotifications,
+        ) { modeActive, onKg, closed ->
+            modeActive && onKg && closed
+        }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
+    private val stackGatingState: StateFlow<Triple<Boolean, Boolean, Boolean>> = run {
         val lockscreenOrAod =
             combine(
                 isModeActive,
-                interactor.isOnKeyguard,
-                interactor.isBouncerShowing,
-            ) { modeActive, onKeyguard, bouncer ->
-                modeActive && onKeyguard && !bouncer
+                onKeyguardWithoutBouncer,
+            ) { modeActive, onKg ->
+                modeActive && onKg
             }
         val shadeClosed =
             combine(
-                interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
-                interactor.isPanelExpanded,
+                shadeClosedForNotifications,
                 keyguardExpansion.isExpanded,
-            ) { qsOpen, panelExpanded, kgExpanded ->
-                !qsOpen && !panelExpanded && !kgExpanded
+            ) { closed, kgExpanded ->
+                closed && !kgExpanded
             }
         combine(
             lockscreenOrAod,
             shadeClosed,
             hasRevealableEvents,
             _isRevealed,
-        ) { onKg, closed, hasEvents, revealed ->
+            isHidingNotificationsOnly,
+        ) { onKg, closed, hasEvents, revealed, hideNotifsOnly ->
             val active = onKg && closed && (hasEvents || revealed)
-            active to (active && revealed)
+            val effectiveRevealed = active && revealed
+            val effectiveHideNotifsOnly = !active && hideNotifsOnly
+            Triple(active, effectiveRevealed, effectiveHideNotifsOnly)
         }
             .distinctUntilChanged()
-            .stateIn(applicationScope, SharingStarted.Eagerly, false to false)
+            .stateIn(applicationScope, SharingStarted.Eagerly, Triple(false, false, false))
     }
 
     /**
-     * True while ColorOS mode is keeping lockscreen notifications/media tucked behind the pill
-     * (including across doze/AOD so large clock does not flicker on screen wake).
+     * True while ColorOS mode is keeping lockscreen media (and notifications) tucked behind the
+     * pill (including across doze/AOD so large clock does not flicker on screen wake).
      */
-    val isHidingClockNotifications: StateFlow<Boolean> = run {
+    val isHidingClockMedia: StateFlow<Boolean> = run {
         val lockscreenOrAod =
             combine(
                 isModeActive,
-                interactor.isOnKeyguard,
-                interactor.isBouncerShowing,
-            ) { modeActive, onKeyguard, bouncer ->
-                modeActive && onKeyguard && !bouncer
+                onKeyguardWithoutBouncer,
+            ) { modeActive, onKg ->
+                modeActive && onKg
             }
         val shadeClosed =
             combine(
-                interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
-                interactor.isPanelExpanded,
+                shadeClosedForNotifications,
                 keyguardExpansion.isExpanded,
-            ) { qsOpen, panelExpanded, kgExpanded ->
-                !qsOpen && !panelExpanded && !kgExpanded
+            ) { closed, kgExpanded ->
+                closed && !kgExpanded
             }
         combine(
             lockscreenOrAod,
@@ -179,10 +223,24 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
     }
 
+    /**
+     * True while lockscreen notifications are hidden for the Dynamic Bar pill (either tucked
+     * behind the ColorOS pill or suppressed when ColorOS animation is off).
+     */
+    val isHidingClockNotifications: StateFlow<Boolean> =
+        combine(
+            isHidingClockMedia,
+            isHidingNotificationsOnly,
+        ) { hidingColorOs, hidingNotifsOnly ->
+            hidingColorOs || hidingNotifsOnly
+        }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
     init {
         INSTANCE = this
-        val (initActive, initRevealed) = stackGatingState.value
-        notifyListeners(initActive, initRevealed)
+        val (initActive, initRevealed, initHideNotifsOnly) = stackGatingState.value
+        notifyListeners(initActive, initRevealed, initHideNotifsOnly)
 
         combine(
             isModeActive,
@@ -214,16 +272,23 @@ constructor(
             .launchIn(applicationScope)
 
         stackGatingState
-            .onEach { (active, revealed) ->
+            .onEach { (active, revealed, hideNotifsOnly) ->
                 if (!active) updateMediaBlurFraction(1f)
-                notifyListeners(active, revealed)
+                notifyListeners(active, revealed, hideNotifsOnly)
             }
             .launchIn(applicationScope)
 
-        isHidingClockNotifications
-            .onEach { hiding ->
-                _hidingClockNotificationsStatic.value = hiding
-                notifyClockListeners(hiding)
+        combine(
+            isHidingClockNotifications,
+            isHidingClockMedia,
+        ) { hidingNotifs, hidingMedia ->
+            hidingNotifs to hidingMedia
+        }
+            .distinctUntilChanged()
+            .onEach { (hidingNotifs, hidingMedia) ->
+                _hidingClockNotificationsStatic.value = hidingNotifs
+                _hidingClockMediaStatic.value = hidingMedia
+                notifyClockListeners(hidingNotifs)
             }
             .launchIn(applicationScope)
     }
@@ -279,18 +344,22 @@ constructor(
 
     fun addListener(listener: Listener) {
         staticListeners.add(listener)
-        val (active, revealed) = stackGatingState.value
-        postToMain { listener.onColorOsStateChanged(active, revealed) }
+        val (active, revealed, hideNotifsOnly) = stackGatingState.value
+        postToMain { listener.onColorOsStateChanged(active, revealed, hideNotifsOnly) }
     }
 
     fun removeListener(listener: Listener) {
         staticListeners.remove(listener)
     }
 
-    private fun notifyListeners(active: Boolean, revealed: Boolean) {
+    private fun notifyListeners(
+        active: Boolean,
+        revealed: Boolean,
+        hideNotificationsOnly: Boolean,
+    ) {
         postToMain {
             for (listener in staticListeners) {
-                listener.onColorOsStateChanged(active, revealed)
+                listener.onColorOsStateChanged(active, revealed, hideNotificationsOnly)
             }
         }
     }
@@ -319,10 +388,14 @@ constructor(
         private val staticListeners = CopyOnWriteArraySet<Listener>()
         private val clockListeners = CopyOnWriteArraySet<ClockListener>()
         private val _hidingClockNotificationsStatic = MutableStateFlow(false)
+        private val _hidingClockMediaStatic = MutableStateFlow(false)
         private val _mediaBlurFractionStatic = MutableStateFlow(1f)
 
         val hidingClockNotificationsFlow: StateFlow<Boolean> =
             _hidingClockNotificationsStatic.asStateFlow()
+
+        val hidingClockMediaFlow: StateFlow<Boolean> =
+            _hidingClockMediaStatic.asStateFlow()
 
         val mediaBlurFractionFlow: StateFlow<Float> =
             _mediaBlurFractionStatic.asStateFlow()
@@ -346,11 +419,16 @@ constructor(
         fun isHidingClockNotificationsStatic(): Boolean = _hidingClockNotificationsStatic.value
 
         @JvmStatic
+        fun isHidingClockMediaStatic(): Boolean = _hidingClockMediaStatic.value
+
+        @JvmStatic
         fun registerListener(listener: Listener) {
             staticListeners.add(listener)
             INSTANCE?.let { controller ->
-                val (active, revealed) = controller.stackGatingState.value
-                controller.postToMain { listener.onColorOsStateChanged(active, revealed) }
+                val (active, revealed, hideNotifsOnly) = controller.stackGatingState.value
+                controller.postToMain {
+                    listener.onColorOsStateChanged(active, revealed, hideNotifsOnly)
+                }
             }
         }
 
