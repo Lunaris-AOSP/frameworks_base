@@ -327,6 +327,8 @@ public class NotificationStackScrollLayout
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
     private boolean mSeparateNotificationShade;
+    private boolean mLastCompactLandscapeShade;
+    private boolean mDeferredChildrenUpdate;
     protected StackScrollerDecorView mEmptyShadeView;
     private boolean mClearAllInProgress;
     private boolean mFlingAfterUpEvent;
@@ -372,6 +374,13 @@ public class NotificationStackScrollLayout
                 getViewTreeObserver().removeOnPreDrawListener(this);
                 return true;
             }
+            if (shouldDeferChildrenUpdateWhileHidden()) {
+                mDeferredChildrenUpdate = true;
+                mChildrenUpdateRequested = false;
+                getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+            mDeferredChildrenUpdate = false;
             updateForcedScroll();
             updateChildren();
             mChildrenUpdateRequested = false;
@@ -1163,7 +1172,13 @@ public class NotificationStackScrollLayout
     public void setSeparateNotificationShade(boolean separate) {
         if (mSeparateNotificationShade == separate) return;
         mSeparateNotificationShade = separate;
-        requestLayout();
+        requestLayoutIfCompactLandscapeChanged();
+    }
+
+    private void requestLayoutIfCompactLandscapeChanged() {
+        if (isCompactLandscapeShade() != mLastCompactLandscapeShade) {
+            requestLayout();
+        }
     }
 
     private boolean isCompactLandscapeShade() {
@@ -1273,15 +1288,16 @@ public class NotificationStackScrollLayout
 
         // We need to measure all children even the GONE ones, such that the heights are calculated
         // correctly as they are used to calculate how many we can fit on the screen.
+        final boolean compactLandscape = isCompactLandscapeShade();
+        mLastCompactLandscapeShade = compactLandscape;
         final int size = getChildCount();
         for (int i = 0; i < size; i++) {
             View child = getChildAt(i);
             if (child == mFooterView) {
-                mFooterView.setSideLayout(isCompactLandscapeShade());
+                mFooterView.setSideLayout(compactLandscape);
             }
             int widthSpec = child == mFooterView && mFooterView.isSideLayout()
-                    ? MeasureSpec.makeMeasureSpec(getResources().getDimensionPixelSize(
-                            R.dimen.notification_side_clear_all_size), MeasureSpec.EXACTLY)
+                    ? MeasureSpec.makeMeasureSpec(mSideClearAllSize, MeasureSpec.EXACTLY)
                     : childWidthSpec;
             measureChild(child, widthSpec, childHeightSpec);
         }
@@ -1354,10 +1370,8 @@ public class NotificationStackScrollLayout
                 float height = child.getMeasuredHeight();
                 float childLeft = centerX - width / 2.0f;
                 if (child == mFooterView && mFooterView.isSideLayout()) {
-                    int gap = getResources().getDimensionPixelSize(
-                            R.dimen.notification_side_clear_all_gap);
-                    childLeft = isLayoutRtl() ? mSidePaddings - gap - width
-                            : getWidth() - mSidePaddings + gap;
+                    childLeft = isLayoutRtl() ? mSidePaddings - mSideClearAllGap - width
+                            : getWidth() - mSidePaddings + mSideClearAllGap;
                 }
                 child.layout((int) childLeft,
                         0,
@@ -1866,7 +1880,19 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private boolean shouldDeferChildrenUpdateWhileHidden() {
+        return getVisibility() != View.VISIBLE
+                && !mNeedsAnimation
+                && !isCurrentlyAnimating()
+                && mHeadsUpChangeAnimations.isEmpty()
+                && mAnimationFinishedRunnables.isEmpty();
+    }
+
     void requestChildrenUpdate() {
+        if (shouldDeferChildrenUpdateWhileHidden()) {
+            mDeferredChildrenUpdate = true;
+            return;
+        }
         if (!mChildrenUpdateRequested) {
             getViewTreeObserver().addOnPreDrawListener(mChildrenUpdater);
             mChildrenUpdateRequested = true;
@@ -5268,7 +5294,7 @@ public class NotificationStackScrollLayout
         mStateAnimator.setShadeExpanded(isExpanded);
         mSwipeHelper.setIsExpanded(isExpanded);
         if (changed) {
-            if (mSeparateNotificationShade) requestLayout();
+            requestLayoutIfCompactLandscapeChanged();
             if (!SceneContainerFlag.isEnabled()) {
                 updateNotificationShadeExpansion();
             }
@@ -6327,11 +6353,14 @@ public class NotificationStackScrollLayout
     }
     @VisibleForTesting
     public void setStatusBarState(int statusBarState) {
-        if (mStatusBarState != statusBarState) {
+        final boolean stateChanged = mStatusBarState != statusBarState;
+        if (stateChanged) {
             resetLockscreenNotificationStack();
-            if (mSeparateNotificationShade) requestLayout();
         }
         mStatusBarState = statusBarState;
+        if (stateChanged) {
+            requestLayoutIfCompactLandscapeChanged();
+        }
         mAmbientState.setStatusBarState(statusBarState);
         if (statusBarState != StatusBarState.SHADE) {
             mAmbientState.setMiuiShadeAnimationEnabled(false);
@@ -6596,8 +6625,14 @@ public class NotificationStackScrollLayout
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (changedView == this && mMiuiShadeAnimator != null) {
-            mMiuiShadeAnimator.refreshVisibility();
+        if (changedView == this) {
+            if (mMiuiShadeAnimator != null) {
+                mMiuiShadeAnimator.refreshVisibility();
+            }
+            if (visibility == View.VISIBLE && mDeferredChildrenUpdate) {
+                mDeferredChildrenUpdate = false;
+                requestChildrenUpdate();
+            }
         }
     }
 

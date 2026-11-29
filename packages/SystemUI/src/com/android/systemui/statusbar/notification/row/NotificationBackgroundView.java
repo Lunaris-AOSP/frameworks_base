@@ -30,7 +30,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
@@ -108,11 +107,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mDarkColoredStatefulColors = getResources().getColorStateList(
                 R.color.notification_state_color_dark);
 
-        boolean useAltColor = Settings.System.getInt(
-                context.getContentResolver(),
-                Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR,
-                0
-        ) != 0;
+        boolean useAltColor = NotificationRowSettingsCache.get(context).isAlternateColorEnabled();
 
         if (mIsBlurSupported) {
             mNormalColor = useAltColor
@@ -440,7 +435,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mAxBlurEnabled = enabled;
         mAxBlurRenderer.setEnabled(enabled);
-        if (enabled) {
+        if (!enabled) {
+            mAxBlurRenderer.clear();
+        } else {
             final int baseAlpha = mBackground != null ? mBackground.getAlpha() : mDrawableAlpha;
             final int effectiveAlpha = mTransientBlurFraction < 1f
                     ? Math.round(baseAlpha * mTransientBlurFraction)

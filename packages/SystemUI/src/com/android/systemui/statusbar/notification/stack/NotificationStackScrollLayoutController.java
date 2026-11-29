@@ -1548,17 +1548,23 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private float mLastAppliedBlurRadius = -1f;
 
     public void setBlurRadius(float blurRadius) {
-        if (Math.abs(blurRadius - mLastAppliedBlurRadius) < 1f) {
+        final float clampedRadius = Math.max(0.0f, blurRadius);
+        if (clampedRadius == 0.0f) {
+            if (mLastAppliedBlurRadius == 0.0f) {
+                return;
+            }
+        } else if (mLastAppliedBlurRadius > 0.0f
+                && Math.abs(clampedRadius - mLastAppliedBlurRadius) < 1f) {
             return;
         }
-        mLastAppliedBlurRadius = blurRadius;
-        if (blurRadius > 0.0f) {
+        mLastAppliedBlurRadius = clampedRadius;
+        if (clampedRadius > 0.0f) {
             debugLog(() ->
                     "Setting blur RenderEffect for NotificationStackScrollLayoutController with "
-                            + "radius " + blurRadius);
+                            + "radius " + clampedRadius);
             mView.setRenderEffect(RenderEffect.createBlurEffect(
-                    blurRadius,
-                    blurRadius,
+                    clampedRadius,
+                    clampedRadius,
                     Shader.TileMode.CLAMP));
         } else {
             debugLog(() -> "Resetting blur RenderEffect for NotificationStackScrollLayoutController");
