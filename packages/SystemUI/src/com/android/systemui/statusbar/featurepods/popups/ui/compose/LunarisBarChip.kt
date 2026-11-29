@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -176,6 +177,10 @@ private fun LunarisBarChipContent(
         else arrival.snapTo(1f)
     }
     val isShadeCollapsed by remember(shadeReveal) { derivedStateOf { shadeReveal?.value == 0f } }
+    val isShadeFullyRevealed by
+        remember(shadeReveal) {
+            derivedStateOf { shadeReveal == null || shadeReveal.value >= 0.999f }
+        }
     val mainContentVisible by
         remember(originalExpansion) {
             derivedStateOf { originalExpansion == null || originalExpansion.value > 0.35f }
@@ -187,6 +192,29 @@ private fun LunarisBarChipContent(
     val view = LocalView.current
     val screenLocation = remember { IntArray(2) }
     val windowLocation = remember { IntArray(2) }
+    val lastCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val boundsDeferred = remember { booleanArrayOf(false) }
+    val currentOnChipBoundsChanged by rememberUpdatedState(onChipBoundsChanged)
+    fun publishBounds(coordinates: LayoutCoordinates) {
+        view.getLocationOnScreen(screenLocation)
+        view.getLocationInWindow(windowLocation)
+        currentOnChipBoundsChanged(
+            coordinates
+                .boundsInWindow()
+                .translate(
+                    androidx.compose.ui.geometry.Offset(
+                        (screenLocation[0] - windowLocation[0]).toFloat(),
+                        (screenLocation[1] - windowLocation[1]).toFloat(),
+                    )
+                )
+        )
+    }
+    LaunchedEffect(isShadeFullyRevealed, collapseForShade, measuring) {
+        if (!measuring && !collapseForShade && isShadeFullyRevealed && boundsDeferred[0]) {
+            boundsDeferred[0] = false
+            lastCoordinates[0]?.takeIf { it.isAttached }?.let(::publishBounds)
+        }
+    }
     val media = (viewModel.popupContent as? PopupContentModel.Media)?.model
     val utility = (viewModel.popupContent as? PopupContentModel.Utility)?.card
     val resting =
@@ -225,7 +253,8 @@ private fun LunarisBarChipContent(
                 )
         }
     }
-    val (widthScale, heightScale) = rememberDynamicIslandSizeScale()
+    val widthScale = state.widthScale
+    val heightScale = state.heightScale
     val scale = settings.miniScale
     val sideCamera =
         !companion && alignment != LunarisBarAlignment.CENTER && cutoutSpec.cutoutBounds != null
@@ -469,20 +498,19 @@ private fun LunarisBarChipContent(
                         Modifier.size(DynamicIslandCompanionDiameter * heightScale * scale)
                     else Modifier
                 )
-                .onGloballyPositioned { coordinates ->
-                    view.getLocationOnScreen(screenLocation)
-                    view.getLocationInWindow(windowLocation)
-                    onChipBoundsChanged(
-                        coordinates
-                            .boundsInWindow()
-                            .translate(
-                                androidx.compose.ui.geometry.Offset(
-                                    (screenLocation[0] - windowLocation[0]).toFloat(),
-                                    (screenLocation[1] - windowLocation[1]).toFloat(),
-                                )
-                            )
-                    )
-                }
+                .then(
+                    if (measuring) Modifier
+                    else
+                        Modifier.onGloballyPositioned { coordinates ->
+                            lastCoordinates[0] = coordinates
+                            if (!collapseForShade && isShadeFullyRevealed) {
+                                boundsDeferred[0] = false
+                                publishBounds(coordinates)
+                            } else {
+                                boundsDeferred[0] = true
+                            }
+                        }
+                )
                 .graphicsLayer {
                     val returning =
                         if (original) originalPopup.returningChip(viewModel.chipId) else 0f
@@ -686,13 +714,19 @@ private fun LunarisBarChipContent(
                             settings.isEqualizerEnabled &&
                             media.isPlaying
                     ) {
-                        if (!isShadeCollapsed && mainContentVisible && originalContentActive) {
+                        if (measuring) {
+                            Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
+                        } else {
                             AudioReactiveBars(
-                                isPlaying = !settings.isReducedMotion && !measuring,
+                                isPlaying = !settings.isReducedMotion,
                                 color = if (ownMedia) rightPalette.second else colors.miniContent,
                                 artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
+                                active =
+                                    !isShadeCollapsed &&
+                                        mainContentVisible &&
+                                        originalContentActive,
                             )
-                        } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
+                        }
                     } else if (appIcon != null) {
                         Icon(
                             appIcon,

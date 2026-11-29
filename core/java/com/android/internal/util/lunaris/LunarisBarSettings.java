@@ -28,6 +28,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,8 @@ public final class LunarisBarSettings {
             "camera_width", "camera_height", "mini_fade"
     };
     private final JSONObject values;
+    private volatile String cachedJson;
+    private volatile int cachedHashCode;
 
     public LunarisBarSettings() {
         values = new JSONObject();
@@ -62,6 +65,16 @@ public final class LunarisBarSettings {
 
     private LunarisBarSettings(JSONObject values) {
         this.values = values;
+    }
+
+    private static JSONObject copyJson(JSONObject source) throws JSONException {
+        JSONObject copy = new JSONObject();
+        Iterator<String> keys = source.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            copy.put(key, source.opt(key));
+        }
+        return copy;
     }
 
     public static LunarisBarSettings parse(String json) {
@@ -136,8 +149,21 @@ public final class LunarisBarSettings {
 
     public LunarisBarSettings with(String key, Object value) {
         try {
-            JSONObject copy = new JSONObject(values.toString());
+            JSONObject copy = copyJson(values);
             copy.put(key, value);
+            return new LunarisBarSettings(copy);
+        } catch (JSONException e) {
+            return this;
+        }
+    }
+
+    public LunarisBarSettings withAll(Map<String, ?> overrides) {
+        if (overrides == null || overrides.isEmpty()) return this;
+        try {
+            JSONObject copy = copyJson(values);
+            for (Map.Entry<String, ?> entry : overrides.entrySet()) {
+                copy.put(entry.getKey(), entry.getValue());
+            }
             return new LunarisBarSettings(copy);
         } catch (JSONException e) {
             return this;
@@ -166,11 +192,18 @@ public final class LunarisBarSettings {
     public LunarisBarSettings forScreen(int width, int height) {
         JSONObject profile = values.optJSONObject("profile_" + width + "x" + height);
         if (profile == null) return this;
-        LunarisBarSettings result = this;
-        for (String key : PROFILE_KEYS) {
-            if (profile.has(key)) result = result.with(key, profile.opt(key));
+        try {
+            JSONObject copy = null;
+            for (String key : PROFILE_KEYS) {
+                if (profile.has(key)) {
+                    if (copy == null) copy = copyJson(values);
+                    copy.put(key, profile.opt(key));
+                }
+            }
+            return copy != null ? new LunarisBarSettings(copy) : this;
+        } catch (JSONException e) {
+            return this;
         }
-        return result;
     }
 
     public LunarisBarSettings withScreenProfile(int width, int height, boolean enabled) {
@@ -281,16 +314,31 @@ public final class LunarisBarSettings {
     }
 
     @Override
-    public String toString() { return values.toString(); }
+    public String toString() {
+        String cached = cachedJson;
+        if (cached == null) {
+            cached = values.toString();
+            cachedJson = cached;
+        }
+        return cached;
+    }
 
     @Override
     public boolean equals(Object other) {
+        if (this == other) return true;
         return other instanceof LunarisBarSettings
                 && toString().equals(other.toString());
     }
 
     @Override
-    public int hashCode() { return toString().hashCode(); }
+    public int hashCode() {
+        int hash = cachedHashCode;
+        if (hash == 0) {
+            hash = toString().hashCode();
+            cachedHashCode = hash;
+        }
+        return hash;
+    }
 
     public static final class Card {
         public static final String[] TYPES = {
@@ -298,6 +346,8 @@ public final class LunarisBarSettings {
                 "volume", "flashlight", "battery"
         };
         private final JSONObject values;
+        private volatile String cachedJson;
+        private volatile int cachedHashCode;
 
         private Card(JSONObject values) { this.values = values; }
 
@@ -308,7 +358,7 @@ public final class LunarisBarSettings {
 
         public Card with(String key, Object value) {
             try {
-                JSONObject copy = new JSONObject(values.toString());
+                JSONObject copy = copyJson(values);
                 copy.put(key, value);
                 return new Card(copy);
             } catch (JSONException e) {
@@ -347,13 +397,28 @@ public final class LunarisBarSettings {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof Card && values.toString().equals(other.toString());
+            if (this == other) return true;
+            return other instanceof Card && toString().equals(other.toString());
         }
 
         @Override
-        public String toString() { return values.toString(); }
+        public String toString() {
+            String cached = cachedJson;
+            if (cached == null) {
+                cached = values.toString();
+                cachedJson = cached;
+            }
+            return cached;
+        }
 
         @Override
-        public int hashCode() { return values.toString().hashCode(); }
+        public int hashCode() {
+            int hash = cachedHashCode;
+            if (hash == 0) {
+                hash = toString().hashCode();
+                cachedHashCode = hash;
+            }
+            return hash;
+        }
     }
 }

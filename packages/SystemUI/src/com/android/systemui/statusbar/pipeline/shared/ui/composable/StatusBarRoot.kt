@@ -461,82 +461,85 @@ private fun addStartSideComposable(
                     }
 
             setContent {
-                val statusBarBoundsViewModel =
-                    rememberViewModel("HomeStatusBar.Bounds") {
-                        statusBarViewModel.statusBarBoundsViewModelFactory.create(
-                            startSideContainerView = startSideContainerView,
-                            clockView = clockView,
-                        )
-                    }
-
-                if (showDate) {
-                    val clockViewModel =
-                        rememberViewModel("HomeStatusBar.Clock") {
-                            clockViewModelFactory.create(AmPmStyle.Gone)
+                CompositionLocalProvider(LocalDynamicIslandIconBounds provides islandBoundsState) {
+                    val statusBarBoundsViewModel =
+                        rememberViewModel("HomeStatusBar.Bounds") {
+                            statusBarViewModel.statusBarBoundsViewModelFactory.create(
+                                startSideContainerView = startSideContainerView,
+                                clockView = clockView,
+                            )
                         }
-                    VariableDayDate(
-                        longerDateText = clockViewModel.longerDateText,
-                        shorterDateText = clockViewModel.shorterDateText,
-                        textColor = colorAttr(R.attr.wallpaperTextColor),
-                        modifier =
-                            Modifier.padding(horizontal = 4.dp)
-                                .wrapContentSize()
-                                .dynamicIslandIconFade(islandBoundsState.value)
-                                .onGloballyPositioned { coordinates ->
-                                    val boundsInWindow = coordinates.boundsInWindow()
-                                    val bounds =
-                                        Rect(
-                                            boundsInWindow.left.toInt(),
-                                            boundsInWindow.top.toInt(),
-                                            boundsInWindow.right.toInt(),
-                                            boundsInWindow.bottom.toInt(),
-                                        )
-                                    statusBarBoundsViewModel.updateDateBounds(bounds)
-                                },
-                    )
-                }
 
-                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                val density = context.resources.displayMetrics.density
-
-                val chipsMaxWidth: Dp =
-                    remember(
-                        appHandlesViewModel.appHandleBounds,
-                        statusBarBoundsViewModel.startSideContainerBounds,
-                        statusBarBoundsViewModel.dateBounds,
-                        statusBarBoundsViewModel.clockBounds,
-                        isRtl,
-                        density,
-                    ) {
-                        chipsMaxWidth(
-                            appHandles = appHandlesViewModel.appHandleBounds,
-                            startSideContainerBounds =
-                                statusBarBoundsViewModel.startSideContainerBounds,
-                            dateBounds = statusBarBoundsViewModel.dateBounds,
-                            clockBounds = statusBarBoundsViewModel.clockBounds,
-                            isRtl = isRtl,
-                            density = density,
+                    if (showDate) {
+                        val clockViewModel =
+                            rememberViewModel("HomeStatusBar.Clock") {
+                                clockViewModelFactory.create(AmPmStyle.Gone)
+                            }
+                        VariableDayDate(
+                            longerDateText = clockViewModel.longerDateText,
+                            shorterDateText = clockViewModel.shorterDateText,
+                            textColor = colorAttr(R.attr.wallpaperTextColor),
+                            modifier =
+                                Modifier.padding(horizontal = 4.dp)
+                                    .wrapContentSize()
+                                    .dynamicIslandIconFade()
+                                    .onGloballyPositioned { coordinates ->
+                                        val boundsInWindow = coordinates.boundsInWindow()
+                                        val bounds =
+                                            Rect(
+                                                boundsInWindow.left.toInt(),
+                                                boundsInWindow.top.toInt(),
+                                                boundsInWindow.right.toInt(),
+                                                boundsInWindow.bottom.toInt(),
+                                            )
+                                        statusBarBoundsViewModel.updateDateBounds(bounds)
+                                    },
                         )
                     }
 
-                val axEnabled by axDynamicBarChipViewModel.interactor.settings.isEnabled.collectAsState()
-                if (axEnabled) {
-                    AxDynamicBarChip(
-                        viewModel = axDynamicBarChipViewModel,
-                        modifier = Modifier.widthIn(max = chipsMaxWidth),
-                    )
-                }
-                val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
-                if (chipsVisibilityModel.areChipsAllowed) {
-                    OngoingActivityChips(
-                        chips = chipsVisibilityModel.chips,
-                        iconViewStore = iconViewStore,
-                        onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
-                        modifier =
-                            Modifier.sysUiResTagContainer()
-                                .widthIn(max = chipsMaxWidth)
-                                .dynamicIslandIconFade(islandBoundsState.value),
-                    )
+                    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    val density = context.resources.displayMetrics.density
+
+                    val chipsMaxWidth: Dp =
+                        remember(
+                            appHandlesViewModel.appHandleBounds,
+                            statusBarBoundsViewModel.startSideContainerBounds,
+                            statusBarBoundsViewModel.dateBounds,
+                            statusBarBoundsViewModel.clockBounds,
+                            isRtl,
+                            density,
+                        ) {
+                            chipsMaxWidth(
+                                appHandles = appHandlesViewModel.appHandleBounds,
+                                startSideContainerBounds =
+                                    statusBarBoundsViewModel.startSideContainerBounds,
+                                dateBounds = statusBarBoundsViewModel.dateBounds,
+                                clockBounds = statusBarBoundsViewModel.clockBounds,
+                                isRtl = isRtl,
+                                density = density,
+                            )
+                        }
+
+                    val axEnabled by
+                        axDynamicBarChipViewModel.interactor.settings.isEnabled.collectAsState()
+                    if (axEnabled) {
+                        AxDynamicBarChip(
+                            viewModel = axDynamicBarChipViewModel,
+                            modifier = Modifier.widthIn(max = chipsMaxWidth),
+                        )
+                    }
+                    val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
+                    if (chipsVisibilityModel.areChipsAllowed) {
+                        OngoingActivityChips(
+                            chips = chipsVisibilityModel.chips,
+                            iconViewStore = iconViewStore,
+                            onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
+                            modifier =
+                                Modifier.sysUiResTagContainer()
+                                    .widthIn(max = chipsMaxWidth)
+                                    .dynamicIslandIconFade(),
+                        )
+                    }
                 }
             }
         }

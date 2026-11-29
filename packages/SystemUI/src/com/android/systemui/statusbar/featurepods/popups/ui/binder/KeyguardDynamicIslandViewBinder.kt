@@ -17,7 +17,6 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.binder
 
 import android.view.View
-import android.view.ViewTreeObserver
 import android.widget.RelativeLayout
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -95,7 +94,7 @@ constructor(
             }
         }
         val layoutListener =
-            ViewTreeObserver.OnGlobalLayoutListener {
+            View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 val params = composeView.layoutParams as RelativeLayout.LayoutParams
                 if (
                     params.leftMargin != -view.paddingLeft ||
@@ -109,13 +108,11 @@ constructor(
         composeView.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(attachedView: View) {
-                    view.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+                    view.addOnLayoutChangeListener(layoutListener)
                 }
 
                 override fun onViewDetachedFromWindow(detachedView: View) {
-                    if (view.viewTreeObserver.isAlive) {
-                        view.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
-                    }
+                    view.removeOnLayoutChangeListener(layoutListener)
                 }
             }
         )

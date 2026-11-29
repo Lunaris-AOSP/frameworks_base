@@ -71,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -217,13 +218,15 @@ constructor(
         systemEventChips.chips.firstOrNull { it.chipId == id }?.onPopupShown?.invoke()
     }
 
+    private val resolvedSettings: LunarisBarSettings by derivedStateOf {
+        lunarisBarState.settings.forScreen(
+            lunarisBarState.screenWidth,
+            lunarisBarState.screenHeight,
+        )
+    }
+
     private fun nextStackablePopupId(): PopupChipId? {
-        val settings =
-            lunarisBarState.settings.forScreen(
-                lunarisBarState.screenWidth,
-                lunarisBarState.screenHeight,
-            )
-        if (!settings.isStackedCompact || currentShownPopupIsStandalone) return null
+        if (!resolvedSettings.isStackedCompact || currentShownPopupIsStandalone) return null
         return visiblePopupChips
             .firstOrNull { chip ->
                 !chip.popupContent.isNotificationPopup &&
@@ -256,23 +259,19 @@ constructor(
     val shownPopupChips: List<PopupChipModel.Shown>
         get() = if (isOnLockscreen) emptyList() else availablePopupChips
 
-    val mediaTransitionChip: PopupChipModel.Shown?
-        get() {
-            if (
-                !isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen || isShadeVisible
-            ) {
-                return null
-            }
-            val settings =
-                lunarisBarState.settings.forScreen(
-                    lunarisBarState.screenWidth,
-                    lunarisBarState.screenHeight,
-                )
-            if (settings.isReducedMotion || !settings.enabled("media_mini", true)) return null
-            val chip = mediaControlChip.chip as? PopupChipModel.Shown ?: return null
-            val media = (chip.popupContent as? PopupContentModel.Media)?.model ?: return null
-            return chip.takeIf { media.isPlaying && (media.sourceUserId ?: -1) >= 0 }
+    val mediaTransitionChip: PopupChipModel.Shown? by derivedStateOf {
+        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen || isShadeVisible) {
+            return@derivedStateOf null
         }
+        val settings = resolvedSettings
+        if (settings.isReducedMotion || !settings.enabled("media_mini", true)) {
+            return@derivedStateOf null
+        }
+        val chip = mediaControlChip.chip as? PopupChipModel.Shown ?: return@derivedStateOf null
+        val media =
+            (chip.popupContent as? PopupContentModel.Media)?.model ?: return@derivedStateOf null
+        chip.takeIf { media.isPlaying && (media.sourceUserId ?: -1) >= 0 }
+    }
 
     val lockscreenPopupChips: List<PopupChipModel.Shown>
         get() =
@@ -384,11 +383,7 @@ constructor(
                 } + visibleCandidates)
                 .filterNot(::hiddenByForeground)
                 .distinctBy { it.sourceNotificationKey ?: it.chipId }
-        val settings =
-            lunarisBarState.settings.forScreen(
-                lunarisBarState.screenWidth,
-                lunarisBarState.screenHeight,
-            )
+        val settings = resolvedSettings
         val utilityCards =
             settings.cards
                 .filter { it.isEnabled && (!isOnLockscreen || it.isAllowedOnLockscreen) }
@@ -510,11 +505,11 @@ constructor(
             launch {
                 combine(
                         shadeInteractor.isAnyExpanded,
-                        shadeInteractor.anyExpansion,
+                        shadeInteractor.anyExpansion.map { it > 0f }.distinctUntilChanged(),
                         shadeInteractor.isUserInteracting,
                         keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN),
-                    ) { expanded, expansion, interacting, onLockscreen ->
-                        (expanded && !onLockscreen) || expansion > 0f || interacting
+                    ) { expanded, hasExpansion, interacting, onLockscreen ->
+                        (expanded && !onLockscreen) || hasExpansion || interacting
                     }
                     .distinctUntilChanged()
                     .collect { visible ->

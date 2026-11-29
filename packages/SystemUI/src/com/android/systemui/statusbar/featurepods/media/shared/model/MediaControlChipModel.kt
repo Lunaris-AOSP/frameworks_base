@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.media.shared.model
 
+import android.os.SystemClock
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.media.controls.shared.model.MediaAction
@@ -46,4 +47,18 @@ data class MediaControlChipModel(
     val sourceUserId: Int? = null,
     val openOutput: (() -> Unit)? = null,
     val openAppFromIsland: ((ActivityTransitionAnimator.Controller?) -> Unit)? = null,
-)
+    val positionUpdateTimeMs: Long = 0L,
+) {
+    fun currentPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
+        val base = positionMs.coerceAtLeast(0L)
+        val computed =
+            if (isPlaying && positionUpdateTimeMs > 0L) {
+                base +
+                    ((nowElapsedMs - positionUpdateTimeMs).coerceAtLeast(0L) * playbackSpeed)
+                        .toLong()
+            } else {
+                base
+            }
+        return if (durationMs > 0L) computed.coerceIn(0L, durationMs) else computed.coerceAtLeast(0L)
+    }
+}

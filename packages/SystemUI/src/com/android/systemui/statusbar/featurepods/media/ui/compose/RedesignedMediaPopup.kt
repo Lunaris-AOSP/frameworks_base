@@ -81,7 +81,7 @@ fun RedesignedMediaPopup(
                 appIcon = appIcon,
                 trackKey = "${model.packageName}\u0000${model.songName}\u0000${model.artistName}",
                 playing = model.isPlaying,
-                position = model.positionMs,
+                position = model.currentPositionMs(),
                 duration = model.durationMs,
                 playbackSpeed = model.playbackSpeed,
                 canSeek = model.canBeScrubbed,

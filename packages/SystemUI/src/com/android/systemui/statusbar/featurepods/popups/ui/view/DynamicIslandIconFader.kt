@@ -64,10 +64,13 @@ class DynamicIslandIconFader(
     private val candidates = linkedSetOf<View>()
     private val fades = mutableMapOf<View, Fade>()
     private val dateFades = mutableMapOf<TextView, DateFade>()
+    private val clockCaches = mutableMapOf<TextView, ClockRegionCache>()
     private var islandView: View? = null
     private var enabled = false
+    private var attached = false
     private var dirty = true
     private var observer: ViewTreeObserver? = null
+    private var preDrawRegistered = false
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { dirty = true }
     private val drawListener =
         ViewTreeObserver.OnPreDrawListener {
@@ -93,12 +96,16 @@ class DynamicIslandIconFader(
     }
 
     fun setEnabled(value: Boolean) {
+        if (enabled == value) return
         enabled = value
+        updateListeners()
         apply()
     }
 
     fun update(boundsInWindow: Rect) {
+        if (coverage == boundsInWindow) return
         coverage.set(boundsInWindow)
+        updatePreDrawRegistration()
         apply()
     }
 
@@ -113,30 +120,87 @@ class DynamicIslandIconFader(
     }
 
     private fun start() {
-        if (observer != null) return
-        observer =
-            root.viewTreeObserver.also {
-                it.addOnGlobalLayoutListener(layoutListener)
-                it.addOnPreDrawListener(drawListener)
-            }
+        attached = true
         dirty = true
+        updateListeners()
         apply()
     }
 
     private fun stop() {
+        attached = false
+        unregisterListeners()
+        resetFades()
+        candidates.clear()
+        clockCaches.clear()
+        publish(false)
+    }
+
+    private fun updateListeners() {
+        if (attached && enabled) {
+            if (observer?.isAlive != true) {
+                observer =
+                    root.viewTreeObserver.also {
+                        it.addOnGlobalLayoutListener(layoutListener)
+                    }
+                preDrawRegistered = false
+                dirty = true
+            }
+            updatePreDrawRegistration()
+        } else {
+            unregisterListeners()
+        }
+    }
+
+    private fun updatePreDrawRegistration() {
+        val vto = observer?.takeIf { it.isAlive } ?: return
+        val needPreDraw =
+            attached && enabled && (!coverage.isEmpty || fades.isNotEmpty() || dateFades.isNotEmpty())
+        if (needPreDraw && !preDrawRegistered) {
+            vto.addOnPreDrawListener(drawListener)
+            preDrawRegistered = true
+        } else if (!needPreDraw && preDrawRegistered) {
+            vto.removeOnPreDrawListener(drawListener)
+            preDrawRegistered = false
+        }
+    }
+
+    private fun unregisterListeners() {
         observer
             ?.takeIf { it.isAlive }
             ?.let {
                 it.removeOnGlobalLayoutListener(layoutListener)
-                it.removeOnPreDrawListener(drawListener)
+                if (preDrawRegistered) it.removeOnPreDrawListener(drawListener)
             }
         observer = null
-        fades.values.forEach { it.reset() }
-        dateFades.values.forEach { it.reset() }
-        fades.clear()
-        dateFades.clear()
-        candidates.clear()
-        publish(false)
+        preDrawRegistered = false
+    }
+
+    private fun resetFades() {
+        if (fades.isNotEmpty()) {
+            fades.values.forEach { it.reset() }
+            fades.clear()
+        }
+        if (dateFades.isNotEmpty()) {
+            dateFades.values.forEach { it.reset() }
+            dateFades.clear()
+        }
+    }
+
+    private fun pruneIdleFades() {
+        if (!coverage.isEmpty) return
+        val fadeIt = fades.entries.iterator()
+        while (fadeIt.hasNext()) {
+            if (fadeIt.next().value.isIdleAtFull) fadeIt.remove()
+        }
+        val dateIt = dateFades.entries.iterator()
+        while (dateIt.hasNext()) {
+            val entry = dateIt.next()
+            if (entry.value.fade.isIdleAtFull) {
+                entry.value.reset()
+                dateIt.remove()
+            }
+        }
+        updatePreDrawRegistration()
     }
 
     private fun publish(active: Boolean) {
@@ -160,15 +224,22 @@ class DynamicIslandIconFader(
 
     private fun apply() {
         val active =
-            observer != null &&
+            attached &&
+                observer != null &&
                 enabled &&
                 !coverage.isEmpty &&
                 root.isShown &&
                 islandView?.isShown == true
         publish(active)
         if (!active) {
-            fades.values.forEach { it.animateTo(1f) }
-            dateFades.values.forEach { it.fade.animateTo(1f) }
+            if (!enabled || !root.isShown) {
+                resetFades()
+            } else if (fades.isNotEmpty() || dateFades.isNotEmpty()) {
+                fades.values.forEach { it.animateTo(1f) }
+                dateFades.values.forEach { it.fade.animateTo(1f) }
+                pruneIdleFades()
+            }
+            updatePreDrawRegistration()
             return
         }
         if (dirty) collect()
@@ -258,7 +329,10 @@ class DynamicIslandIconFader(
         }
         for (removed in candidates - next) {
             fades.remove(removed)?.reset()
-            if (removed is TextView) dateFades.remove(removed)?.reset()
+            if (removed is TextView) {
+                dateFades.remove(removed)?.reset()
+                clockCaches.remove(removed)
+            }
         }
         candidates.clear()
         candidates.addAll(next)
@@ -292,13 +366,41 @@ class DynamicIslandIconFader(
         val text = view.text as? Spanned ?: return false
         val layout = view.layout ?: return false
         if (layout.lineCount != 1) return false
+        val padLeft = view.compoundPaddingLeft
+        val scrollX = view.scrollX
+        val width = view.width
+        val cache = clockCaches.getOrPut(view) { ClockRegionCache() }
+        if (
+            cache.text === text &&
+                cache.layout === layout &&
+                cache.width == width &&
+                cache.padLeft == padLeft &&
+                cache.scrollX == scrollX
+        ) {
+            if (!cache.hasRegions) return false
+            dateBounds.set(cache.date)
+            timeBounds.set(cache.time)
+            return true
+        }
+        cache.text = text
+        cache.layout = layout
+        cache.width = width
+        cache.padLeft = padLeft
+        cache.scrollX = scrollX
         val marker =
             text.getSpans(0, text.length, Annotation::class.java).firstOrNull {
                 it.key == CLOCK_DATE_ANNOTATION
-            } ?: return false
+            }
+        if (marker == null) {
+            cache.hasRegions = false
+            return false
+        }
         val start = text.getSpanStart(marker)
         val end = text.getSpanEnd(marker)
-        if (start < 0 || end <= start || end > text.length) return false
+        if (start < 0 || end <= start || end > text.length) {
+            cache.hasRegions = false
+            return false
+        }
         textPath.reset()
         layout.getSelectionPath(start, end, textPath)
         textPath.computeBounds(dateBounds, true)
@@ -306,10 +408,26 @@ class DynamicIslandIconFader(
         if (start > 0) layout.getSelectionPath(0, start, textPath)
         else if (end < text.length) layout.getSelectionPath(end, text.length, textPath)
         textPath.computeBounds(timeBounds, true)
-        val offset = (view.compoundPaddingLeft - view.scrollX).toFloat()
+        val offset = (padLeft - scrollX).toFloat()
         dateBounds.offset(offset, 0f)
         timeBounds.offset(offset, 0f)
-        return dateBounds.width() > 0 && timeBounds.width() > 0
+        cache.hasRegions = dateBounds.width() > 0 && timeBounds.width() > 0
+        if (cache.hasRegions) {
+            cache.date.set(dateBounds)
+            cache.time.set(timeBounds)
+        }
+        return cache.hasRegions
+    }
+
+    private class ClockRegionCache {
+        var text: CharSequence? = null
+        var layout: Any? = null
+        var width: Int = -1
+        var padLeft: Int = 0
+        var scrollX: Int = 0
+        var hasRegions: Boolean = false
+        val date = RectF()
+        val time = RectF()
     }
 
     private fun id(name: String): Int =
@@ -324,13 +442,16 @@ class DynamicIslandIconFader(
 
         private var value = 1f
         private var animator: ValueAnimator? = null
+        val isIdleAtFull: Boolean
+            get() = animator == null && target == 1f && value == 1f
 
         fun animateTo(next: Float, force: Boolean = false) {
             if (!force && target == next && (animator != null || value == next)) return
             target = next
-            animator?.cancel()
+            val prev = animator
+            animator = null
+            prev?.cancel()
             if (reducedMotion || !ValueAnimator.areAnimatorsEnabled() || value == next) {
-                animator = null
                 value = next
                 apply(next)
                 return
@@ -349,7 +470,10 @@ class DynamicIslandIconFader(
                     addListener(
                         object : AnimatorListenerAdapter() {
                             override fun onAnimationEnd(animation: Animator) {
-                                if (animator === animation) animator = null
+                                if (animator === animation) {
+                                    animator = null
+                                    if (target == 1f && coverage.isEmpty) pruneIdleFades()
+                                }
                             }
                         }
                     )
@@ -358,8 +482,9 @@ class DynamicIslandIconFader(
         }
 
         fun reset() {
-            animator?.cancel()
+            val prev = animator
             animator = null
+            prev?.cancel()
             value = 1f
             target = 1f
             apply(1f)

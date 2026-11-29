@@ -57,10 +57,7 @@ import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,8 +69,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-
-private const val PLAYBACK_POSITION_POLL_INTERVAL_MS = 1000L
 
 /**
  * Interactor for managing the state of the media control chip in the status bar.
@@ -441,30 +436,8 @@ private fun MediaSession.Token?.playbackInfoFlow(context: Context): Flow<Playbac
                     close()
                     return@callbackFlow
                 }
-        var poller: Job? = null
-
-        fun updatePolling(playbackInfo: PlaybackInfo) {
-            if (playbackInfo.isPlaying) {
-                if (poller?.isActive == true) {
-                    return
-                }
-                poller =
-                    launch {
-                        while (isActive) {
-                            delay(PLAYBACK_POSITION_POLL_INTERVAL_MS)
-                            trySend(controller.resolvePlaybackInfo(context))
-                        }
-                    }
-            } else {
-                poller?.cancel()
-                poller = null
-            }
-        }
-
         fun dispatchPlaybackInfo() {
-            val playbackInfo = controller.resolvePlaybackInfo(context)
-            trySend(playbackInfo)
-            updatePolling(playbackInfo)
+            trySend(controller.resolvePlaybackInfo(context))
         }
 
         val callback =
@@ -487,7 +460,6 @@ private fun MediaSession.Token?.playbackInfoFlow(context: Context): Flow<Playbac
         dispatchPlaybackInfo()
 
         awaitClose {
-            poller?.cancel()
             runCatching { controller.unregisterCallback(callback) }
         }
     }
@@ -498,9 +470,22 @@ private fun MediaController.resolvePlaybackInfo(context: Context): PlaybackInfo 
     val playbackState = playbackState
     val durationMs =
         metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+    val hasLiveAnchor =
+        playbackState != null &&
+            NotificationMediaManager.isPlayingState(playbackState.state) &&
+            playbackState.lastPositionUpdateTime > 0L
+    val positionMs =
+        if (hasLiveAnchor) {
+            val raw = playbackState!!.position.coerceAtLeast(0L)
+            if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw
+        } else {
+            playbackState?.computeActualPosition(durationMs) ?: 0L
+        }
+    val positionUpdateTimeMs = if (hasLiveAnchor) playbackState!!.lastPositionUpdateTime else 0L
     return PlaybackInfo(
         durationMs = durationMs,
-        positionMs = playbackState?.computeActualPosition(durationMs) ?: 0L,
+        positionMs = positionMs,
+        positionUpdateTimeMs = positionUpdateTimeMs,
         canSeek =
             (playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L && durationMs > 0L,
         isPlaying = playbackState?.isActivePlaybackState() == true,
@@ -600,6 +585,7 @@ private fun PlaybackState.isActivePlaybackState(): Boolean {
 private data class PlaybackInfo(
     val durationMs: Long,
     val positionMs: Long,
+    val positionUpdateTimeMs: Long,
     val canSeek: Boolean,
     val isPlaying: Boolean,
     val playOrPause: MediaAction?,
@@ -626,6 +612,7 @@ private fun MediaControlChipModel.withPlaybackInfo(playbackInfo: PlaybackInfo?):
         playOrPause = playbackInfo.playOrPause ?: playOrPause,
         durationMs = durationMs.takeIf { it > 0L } ?: playbackInfo.durationMs,
         positionMs = playbackInfo.positionMs,
+        positionUpdateTimeMs = playbackInfo.positionUpdateTimeMs,
         canBeScrubbed = canBeScrubbed || playbackInfo.canSeek,
         isPlaying = playbackInfo.isPlaying,
         customActions = playbackInfo.customActions,
