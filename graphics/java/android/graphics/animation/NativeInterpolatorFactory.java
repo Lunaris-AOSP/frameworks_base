@@ -64,6 +64,9 @@ public final class NativeInterpolatorFactory {
     public static native long createPathInterpolator(float[] x, float[] y);
     public static native long createSpringInterpolator(float stiffness, float dampingRatio,
             float velocity, float durationSec);
+    public static native long createNormalizedSpringInterpolator(float stiffness,
+            float dampingRatio, float velocity, float durationSec, float scale);
+    public static native long createDecayInterpolator(float decayRate);
     /** Creates a specialized native interpolator for LUT */
     public static native long createLutInterpolator(float[] values);
 }

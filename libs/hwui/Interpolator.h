@@ -119,7 +119,8 @@ private:
 
 class SpringInterpolator : public Interpolator {
 public:
-    SpringInterpolator(float stiffness, float dampingRatio, float velocity, float durationSec);
+    SpringInterpolator(float stiffness, float dampingRatio, float velocity, float durationSec,
+                       float scale = 1.0f);
     virtual float interpolate(float input) override;
 
 private:
@@ -127,6 +128,17 @@ private:
     const double mDampingRatio;
     const double mVelocity;
     const double mDuration;
+    const double mScale;
+};
+
+class DecayInterpolator : public Interpolator {
+public:
+    explicit DecayInterpolator(float decayRate);
+    virtual float interpolate(float input) override;
+
+private:
+    const double mDecayRate;
+    const double mDenom;
 };
 
 class LUTInterpolator : public Interpolator {

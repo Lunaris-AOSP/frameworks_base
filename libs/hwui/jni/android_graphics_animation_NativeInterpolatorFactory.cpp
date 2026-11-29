@@ -78,6 +78,17 @@ static jlong createSpringInterpolator(JNIEnv* env, jobject clazz, jfloat stiffne
             new SpringInterpolator(stiffness, dampingRatio, velocity, durationSec));
 }
 
+static jlong createNormalizedSpringInterpolator(JNIEnv* env, jobject clazz, jfloat stiffness,
+                                                jfloat dampingRatio, jfloat velocity,
+                                                jfloat durationSec, jfloat scale) {
+    return reinterpret_cast<jlong>(
+            new SpringInterpolator(stiffness, dampingRatio, velocity, durationSec, scale));
+}
+
+static jlong createDecayInterpolator(JNIEnv* env, jobject clazz, jfloat decayRate) {
+    return reinterpret_cast<jlong>(new DecayInterpolator(decayRate));
+}
+
 static jlong createLutInterpolator(JNIEnv* env, jobject clazz, jfloatArray jlut) {
     jsize len = env->GetArrayLength(jlut);
     if (len <= 0) {
@@ -106,6 +117,8 @@ static const JNINativeMethod gMethods[] = {
     { "createOvershootInterpolator", "(F)J", (void*) createOvershootInterpolator },
     { "createPathInterpolator", "([F[F)J", (void*) createPathInterpolator },
     { "createSpringInterpolator", "(FFFF)J", (void*) createSpringInterpolator },
+    { "createNormalizedSpringInterpolator", "(FFFFF)J", (void*) createNormalizedSpringInterpolator },
+    { "createDecayInterpolator", "(F)J", (void*) createDecayInterpolator },
     { "createLutInterpolator", "([F)J", (void*) createLutInterpolator },
 };
 

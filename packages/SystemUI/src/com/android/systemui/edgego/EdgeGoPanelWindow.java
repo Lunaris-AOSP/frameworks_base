@@ -57,6 +57,8 @@ import android.widget.PopupMenu;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import com.android.internal.util.lunaris.Luminous;
+
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -928,6 +930,7 @@ final class EdgeGoPanelWindow {
         card.setOnTouchListener((view, event) -> {
             if (editing) return false;
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                Luminous.cancelAll(view);
                 view.animate().cancel();
                 view.setAlpha(1); view.setTranslationX(0);
                 view.setPressed(true);
@@ -936,6 +939,7 @@ final class EdgeGoPanelWindow {
             }
             if (event.getPointerCount() != 1 || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                 swiping[0] = false;
+                Luminous.cancelAll(view);
                 view.setPressed(false); view.setAlpha(1); view.setTranslationX(0);
                 if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
@@ -959,8 +963,11 @@ final class EdgeGoPanelWindow {
                 view.setPressed(false);
                 swiping[0] = false;
                 if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(false);
-                if (ValueAnimator.areAnimatorsEnabled()) view.animate().translationX(0).alpha(1).setDuration(140).start();
-                else { view.setTranslationX(0); view.setAlpha(1); }
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    Luminous.animate(view).translationX(0f).alpha(1f).spring(Luminous.Spring.SNAPPY);
+                } else {
+                    view.setTranslationX(0); view.setAlpha(1);
+                }
             }
             return true;
         });
