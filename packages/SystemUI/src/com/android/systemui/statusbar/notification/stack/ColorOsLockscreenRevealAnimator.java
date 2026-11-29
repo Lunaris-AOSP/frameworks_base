@@ -21,6 +21,7 @@ import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.MathUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,6 +65,7 @@ final class ColorOsLockscreenRevealAnimator {
     private final NotificationStackScrollLayout mHost;
     private final ArrayMap<View, ItemMotion> mItems = new ArrayMap<>();
     private final ArrayList<View> mOrderedChildren = new ArrayList<>();
+    private final ArraySet<View> mHiddenNotificationChildren = new ArraySet<>();
     private final RectF mPillAnchorScreen = new RectF();
     private final RectF mChildBounds = new RectF();
     private final RectF mRevealBounds = new RectF();
@@ -72,7 +74,9 @@ final class ColorOsLockscreenRevealAnimator {
 
     private boolean mActive;
     private boolean mRevealed;
+    private boolean mHideNotificationsOnly;
     private boolean mEffectiveActive;
+    private boolean mEffectiveHideNotificationsOnly;
     private boolean mRunning;
     private boolean mSettledRevealed;
     private boolean mFinishedForInteraction;
@@ -91,19 +95,35 @@ final class ColorOsLockscreenRevealAnimator {
         mHost = host;
     }
 
-    void updateState(boolean active, boolean revealed) {
-        final boolean changed = mActive != active || mRevealed != revealed;
+    void updateState(boolean active, boolean revealed, boolean hideNotificationsOnly) {
+        final boolean changed = mActive != active
+                || mRevealed != revealed
+                || mHideNotificationsOnly != hideNotificationsOnly;
         mActive = active;
         mRevealed = revealed;
-        if (!active) {
+        mHideNotificationsOnly = hideNotificationsOnly;
+        if (!active && !hideNotificationsOnly) {
             cancel();
             return;
         }
+        if (!active) {
+            if (mEffectiveActive || mRunning || !mItems.isEmpty() || mClippingRelaxed) {
+                mEffectiveActive = false;
+                mFinishedForInteraction = false;
+                mSettledRevealed = false;
+                snapAllAndClear();
+            }
+        } else {
+            mEffectiveHideNotificationsOnly = false;
+            clearHiddenNotificationChildren();
+        }
         if (changed) {
-            mFinishedForInteraction = false;
-            mSettledRevealed = false;
-            if (mEffectiveActive) {
-                setClippingRelaxed(true);
+            if (active) {
+                mFinishedForInteraction = false;
+                mSettledRevealed = false;
+                if (mEffectiveActive) {
+                    setClippingRelaxed(true);
+                }
             }
             mHost.invalidate();
         }
@@ -111,10 +131,23 @@ final class ColorOsLockscreenRevealAnimator {
 
     void prepareFrame(boolean onLockscreen, boolean dozing, boolean pulsing,
             float dozeAmount, float fractionToShade) {
-        final boolean effectiveActive = mActive && onLockscreen && !pulsing
+        final boolean canGate = onLockscreen && !pulsing
                 && fractionToShade == 0f
                 && mHost.getVisibility() == View.VISIBLE;
+        final boolean effectiveActive = mActive && canGate;
+        final boolean effectiveHideNotifsOnly = !effectiveActive
+                && mHideNotificationsOnly && canGate;
         mEffectiveActive = effectiveActive;
+        mEffectiveHideNotificationsOnly = effectiveHideNotifsOnly;
+        if (effectiveHideNotifsOnly) {
+            if (mRunning || !mItems.isEmpty() || mClippingRelaxed) {
+                snapAllAndClear();
+            }
+            AxDynamicBarColorOsController.updateMediaBlurFraction(1f);
+            updateHiddenNotificationChildren();
+            return;
+        }
+        clearHiddenNotificationChildren();
         if (!effectiveActive) {
             if (mRunning || !mItems.isEmpty() || mClippingRelaxed) {
                 snapAllAndClear();
@@ -213,11 +246,36 @@ final class ColorOsLockscreenRevealAnimator {
         return mEffectiveActive && !mRevealed;
     }
 
+    boolean isHidingNotificationsOnly(boolean onLockscreen, boolean pulsing,
+            float fractionToShade) {
+        return !mActive && mHideNotificationsOnly
+                && onLockscreen && !pulsing
+                && fractionToShade == 0f
+                && mHost.getVisibility() == View.VISIBLE;
+    }
+
+    boolean isChildHiddenForInteraction(View child, boolean onLockscreen, boolean pulsing,
+            float fractionToShade) {
+        final boolean canGate = onLockscreen && !pulsing
+                && fractionToShade == 0f
+                && mHost.getVisibility() == View.VISIBLE;
+        if (!canGate) {
+            return false;
+        }
+        if (!mActive && mHideNotificationsOnly) {
+            return isHiddenNotificationChild(child);
+        }
+        return !shouldDraw(child);
+    }
+
     boolean isRevealedAndActive() {
         return mEffectiveActive && mRevealed;
     }
 
     boolean shouldDraw(View child) {
+        if (mEffectiveHideNotificationsOnly) {
+            return !isHiddenNotificationChild(child);
+        }
         if (!mEffectiveActive || !(child instanceof ExpandableView)) {
             return true;
         }
@@ -310,15 +368,49 @@ final class ColorOsLockscreenRevealAnimator {
         if (item != null) {
             item.snap(1f);
         }
+        mHiddenNotificationChildren.remove(child);
         applyTransientBlur(child, 1f);
     }
 
     void cancel() {
         mEffectiveActive = false;
+        mEffectiveHideNotificationsOnly = false;
         mFinishedForInteraction = false;
         mSettledRevealed = false;
         snapAllAndClear();
+        clearHiddenNotificationChildren();
         mHost.invalidate();
+    }
+
+    private void updateHiddenNotificationChildren() {
+        for (int i = mHiddenNotificationChildren.size() - 1; i >= 0; i--) {
+            View v = mHiddenNotificationChildren.valueAt(i);
+            if (v.getParent() != mHost || !isHiddenNotificationChild(v)) {
+                applyTransientBlur(v, 1f);
+                mHiddenNotificationChildren.removeAt(i);
+            }
+        }
+        for (int i = 0; i < mHost.getChildCount(); i++) {
+            View child = mHost.getChildAt(i);
+            if (isHiddenNotificationChild(child)) {
+                mHiddenNotificationChildren.add(child);
+                applyTransientBlur(child, 0f);
+            }
+        }
+    }
+
+    private void clearHiddenNotificationChildren() {
+        if (mHiddenNotificationChildren.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < mHiddenNotificationChildren.size(); i++) {
+            applyTransientBlur(mHiddenNotificationChildren.valueAt(i), 1f);
+        }
+        mHiddenNotificationChildren.clear();
+    }
+
+    private static boolean isHiddenNotificationChild(View child) {
+        return child instanceof ExpandableView && !(child instanceof MediaContainerView);
     }
 
     private void snapAllAndClear() {

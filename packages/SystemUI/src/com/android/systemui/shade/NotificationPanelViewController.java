@@ -1283,7 +1283,7 @@ public final class NotificationPanelViewController implements
         boolean isMediaVisibleToUser =
                 mMediaDataManager.hasActiveMedia() && !isOnAod()
                         && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
-                                .isHidingClockNotificationsStatic();
+                                .isHidingClockMediaStatic();
         if (isMediaVisibleToUser) {
             // When media is visible, it overlaps with the large clock. Use small clock instead.
             return ClockSize.SMALL;
@@ -1333,12 +1333,15 @@ public final class NotificationPanelViewController implements
     }
 
     private boolean hasVisibleNotifications() {
-        if (com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
-                .isHidingClockNotificationsStatic()) {
-            return false;
-        }
-        return mActiveNotificationsInteractor.getAreAnyNotificationsPresentValue()
-                || mMediaDataManager.hasActiveMedia();
+        final boolean hasNotifs =
+                mActiveNotificationsInteractor.getAreAnyNotificationsPresentValue()
+                        && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                                .isHidingClockNotificationsStatic();
+        final boolean hasMedia =
+                mMediaDataManager.hasActiveMedia()
+                        && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                                .isHidingClockMediaStatic();
+        return hasNotifs || hasMedia;
     }
 
     @Override

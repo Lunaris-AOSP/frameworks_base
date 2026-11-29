@@ -126,8 +126,8 @@ constructor(
                 areAnyNotificationsPresent,
                 combine(
                     mediaCarouselInteractor.hasActiveMedia,
-                    AxDynamicBarColorOsController.hidingClockNotificationsFlow,
-                ) { hasMedia, hidingForPill -> hasMedia && !hidingForPill },
+                    AxDynamicBarColorOsController.hidingClockMediaFlow,
+                ) { hasMedia, hidingMedia -> hasMedia && !hidingMedia },
                 keyguardInteractor.isDozing,
             ) { forcedClockSize, isFullWidthShade, hasNotifs, hasMedia, isDozing ->
                 when {

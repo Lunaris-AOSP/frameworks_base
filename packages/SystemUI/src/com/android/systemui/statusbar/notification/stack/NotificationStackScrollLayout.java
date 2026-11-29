@@ -520,11 +520,16 @@ public class NotificationStackScrollLayout
     private final ColorOsLockscreenRevealAnimator mColorOsRevealAnimator =
             new ColorOsLockscreenRevealAnimator(this);
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
-            mColorOsRevealListener = (active, revealed) ->
-            mColorOsRevealAnimator.updateState(active, revealed);
+            mColorOsRevealListener = (active, revealed, hideNotificationsOnly) -> {
+                if (hideNotificationsOnly) {
+                    finishMotoCompactSelection();
+                }
+                mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
+            };
     private boolean mColorOsOutsideTapPending;
     private float mColorOsOutsideDownX;
     private float mColorOsOutsideDownY;
+    private boolean mDynamicBarMediaTouchActive;
     private final float[] mMiuiTouchPosition = new float[2];
     private float mMiuiTouchOffsetX;
     private float mMiuiTouchOffsetY;
@@ -2454,10 +2459,16 @@ public class NotificationStackScrollLayout
     ExpandableView getChildAtPosition(float touchX, float touchY, boolean requireMinHeight,
             boolean ignoreDecors, boolean ignoreWidth) {
         // find the view under the pointer, accounting for GONE views
+        final boolean onLockscreen = SceneContainerFlag.isEnabled()
+                ? mIsOnLockscreen : onKeyguard();
+        final boolean pulsing = mAmbientState.isPulsing() || mAmbientState.isPulseExpanding();
+        final float fractionToShade = mAmbientState.getFractionToShade();
         final int count = getChildCount();
         for (int childIdx = 0; childIdx < count; childIdx++) {
             ExpandableView slidingChild = getChildAtIndex(childIdx);
             if (slidingChild.getVisibility() != VISIBLE
+                    || mColorOsRevealAnimator.isChildHiddenForInteraction(
+                            slidingChild, onLockscreen, pulsing, fractionToShade)
                     || !mMiuiShadeAnimator.shouldDraw(slidingChild)
                     || (ignoreDecors && slidingChild instanceof StackScrollerDecorView)
                     || (slidingChild instanceof ExpandableNotificationRow row
@@ -4312,7 +4323,31 @@ public class NotificationStackScrollLayout
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (mColorOsRevealAnimator.shouldBlockTouch()) {
+            mDynamicBarMediaTouchActive = false;
             return false;
+        }
+        final boolean onLockscreen = SceneContainerFlag.isEnabled()
+                ? mIsOnLockscreen : onKeyguard();
+        final boolean hidingNotificationsOnly = mColorOsRevealAnimator.isHidingNotificationsOnly(
+                onLockscreen,
+                mAmbientState.isPulsing() || mAmbientState.isPulseExpanding(),
+                mAmbientState.getFractionToShade());
+        if (hidingNotificationsOnly) {
+            final int action = ev.getActionMasked();
+            if (action == ACTION_DOWN) {
+                mDynamicBarMediaTouchActive =
+                        isRawPointInsideVisibleMediaContainer(ev.getRawX(), ev.getRawY());
+                if (!mDynamicBarMediaTouchActive) {
+                    return false;
+                }
+            } else if (!mDynamicBarMediaTouchActive) {
+                return false;
+            }
+            if (action == ACTION_UP || action == ACTION_CANCEL) {
+                mDynamicBarMediaTouchActive = false;
+            }
+        } else {
+            mDynamicBarMediaTouchActive = false;
         }
         if (mColorOsOutsideTapPending && mColorOsRevealAnimator.isRevealedAndActive()) {
             return true;
@@ -6584,6 +6619,7 @@ public class NotificationStackScrollLayout
                 mColorOsRevealListener);
         mColorOsRevealAnimator.cancel();
         mColorOsOutsideTapPending = false;
+        mDynamicBarMediaTouchActive = false;
         finishMotoCompactSelection();
         mMiuiShadeAnimator.cancel();
         applyPanelSwipeAlpha(1f);
@@ -6635,29 +6671,26 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private boolean isRawPointInsideVisibleMediaContainer(float rawX, float rawY) {
+        for (int i = 0; i < getChildCount(); i++) {
+            ExpandableView child = getChildAtIndex(i);
+            if (!(child instanceof MediaContainerView media) || media.getChildCount() <= 0) {
+                continue;
+            }
+            if (isRawPointInsideExpandableChild(child, rawX, rawY)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isRawPointInsideRevealedLockscreenContent(float rawX, float rawY) {
         for (int i = 0; i < getChildCount(); i++) {
             ExpandableView child = getChildAtIndex(i);
             if (!isInteractiveRevealedChild(child)) {
                 continue;
             }
-            ExpandableViewState state = child.getViewState();
-            if (child.getVisibility() != VISIBLE
-                    || child.getAlpha() <= 0f
-                    || child.getWidth() <= 0
-                    || child.getActualHeight() <= 0
-                    || (state != null
-                            && (state.hidden || state.gone || state.inShelf
-                                    || state.getAlpha() <= 0f))) {
-                continue;
-            }
-            child.getLocationOnScreen(mTempInt2);
-            final float x = rawX - mTempInt2[0];
-            final float y = rawY - mTempInt2[1];
-            final float top = Math.max(child.getClipTopAmount(), child.getTopOverlap());
-            final float bottom = child.getActualHeight()
-                    - Math.max(child.getClipBottomAmount(), child.getBottomOverlap());
-            if (bottom > top && x >= 0f && x < child.getWidth() && y >= top && y < bottom) {
+            if (isRawPointInsideExpandableChild(child, rawX, rawY)) {
                 return true;
             }
         }
@@ -6671,6 +6704,26 @@ public class NotificationStackScrollLayout
             }
         }
         return false;
+    }
+
+    private boolean isRawPointInsideExpandableChild(ExpandableView child, float rawX, float rawY) {
+        ExpandableViewState state = child.getViewState();
+        if (child.getVisibility() != VISIBLE
+                || child.getAlpha() <= 0f
+                || child.getWidth() <= 0
+                || child.getActualHeight() <= 0
+                || (state != null
+                        && (state.hidden || state.gone || state.inShelf
+                                || state.getAlpha() <= 0f))) {
+            return false;
+        }
+        child.getLocationOnScreen(mTempInt2);
+        final float x = rawX - mTempInt2[0];
+        final float y = rawY - mTempInt2[1];
+        final float top = Math.max(child.getClipTopAmount(), child.getTopOverlap());
+        final float bottom = child.getActualHeight()
+                - Math.max(child.getClipBottomAmount(), child.getBottomOverlap());
+        return bottom > top && x >= 0f && x < child.getWidth() && y >= top && y < bottom;
     }
 
     private boolean isInteractiveRevealedChild(ExpandableView child) {
