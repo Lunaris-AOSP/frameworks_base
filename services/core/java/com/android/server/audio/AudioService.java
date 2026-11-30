@@ -503,6 +503,7 @@ public class AudioService extends IAudioService.Stub
     private static final int MSG_CONFIGURATION_CHANGED = 54;
     private static final int MSG_BROADCAST_MASTER_MUTE = 55;
     private static final int MSG_UPDATE_CONTEXTUAL_VOLUMES = 56;
+    private static final int MSG_MAX_CHANGED = 57;
 
     /**
      * Messages handled by the {@link SoundDoseHelper}, do not exceed
@@ -11330,6 +11331,10 @@ public class AudioService extends IAudioService.Stub
                     onReinitVolumes((String) msg.obj);
                     break;
 
+                case MSG_MAX_CHANGED:
+                    sendBroadcastToAll(new Intent(AudioManager.ACTION_MAX_CHANGED), null);
+                    break;
+
                 case MSG_UPDATE_A11Y_SERVICE_UIDS:
                     onUpdateAccessibilityServiceUids();
                     break;
@@ -11454,6 +11459,7 @@ public class AudioService extends IAudioService.Stub
     }
 
     private void updateStreamMax(int stream, int newMax) {
+        final float oldVolumeFraction;
         synchronized (mSettingsLock) {
             synchronized (mVolumeStateLock) {
                 final VolumeStreamState vss = getVssForStream(stream);
@@ -11462,6 +11468,9 @@ public class AudioService extends IAudioService.Stub
                 }
                 final int oldMin = vss.getMinIndex();
                 final int oldMax = vss.getMaxIndex();
+                final int currentIndex = vss.getIndex(getDeviceForStream(stream));
+                oldVolumeFraction = oldMax == oldMin ? 0f
+                        : (float) (currentIndex - oldMin) / (oldMax - oldMin);
                 final int oldStreamMax = MAX_STREAM_VOLUME[stream];
                 final SparseIntArray oldIndexes = vss.mIndexMap.clone();
                 MAX_STREAM_VOLUME[stream] = newMax;
@@ -11495,7 +11504,18 @@ public class AudioService extends IAudioService.Stub
         if (stream == AudioSystem.STREAM_MUSIC) {
             mSoundDoseHelper.onMusicVolumeRangeChanged();
         }
-        sendBroadcastToAll(new Intent(AudioManager.ACTION_MAX_CHANGED), null);
+        AudioManager.clearVolumeCache(AudioManager.VOLUME_MAX_CACHING_API);
+        AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
+        final AudioManager audioManager = mContext.getSystemService(AudioManager.class);
+        if (audioManager != null) {
+            final int minVolume = MIN_STREAM_VOLUME[stream];
+            final int newVolume = minVolume + Math.round(oldVolumeFraction
+                    * (getStreamMaxVolume(stream) - minVolume));
+            audioManager.setStreamVolume(stream, newVolume, 0);
+        }
+        onAudioServerDied();
+        sendMsg(mAudioHandler, MSG_MAX_CHANGED, SENDMSG_REPLACE, 0, 0,
+                "onMaxChangedFromUpdateStreamMax", 0);
     }
 
     private class SettingsObserver extends ContentObserver {
