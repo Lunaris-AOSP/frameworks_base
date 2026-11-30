@@ -100,6 +100,7 @@ import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.Flags;
 import com.android.systemui.qs.LunarisQsMotion;
 import com.android.systemui.qs.flags.QSComposeFragment;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
@@ -326,6 +327,7 @@ public class NotificationStackScrollLayout
     private boolean mShouldShowShelfOnly;
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
+    @Nullable private LunarisQsTileBackgroundGradient mTileBackgroundGradient;
     private boolean mSeparateNotificationShade;
     private boolean mLastCompactLandscapeShade;
     private boolean mDeferredChildrenUpdate;
@@ -908,6 +910,27 @@ public class NotificationStackScrollLayout
                 activatableView.updateIfNeeded();
             }
         }
+    }
+
+    public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
+        if (mTileBackgroundGradient == gradient) return;
+        boolean opacityMayChange = mTileBackgroundGradient == null || gradient == null
+                || mTileBackgroundGradient.getHasAlpha() != gradient.getHasAlpha();
+        mTileBackgroundGradient = gradient;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ExpandableNotificationRow row) {
+                row.setTileBackgroundGradient(gradient);
+            }
+        }
+        for (int i = 0; i < getTransientViewCount(); i++) {
+            if (getTransientView(i) instanceof ExpandableNotificationRow row) {
+                row.setTileBackgroundGradient(gradient);
+            }
+        }
+        if (mFooterView != null) {
+            mFooterView.setTileBackgroundGradient(gradient);
+        }
+        if (opacityMayChange && physicalNotificationMovement()) requestChildrenUpdate();
     }
 
     private void onJustBeforeDraw() {
@@ -3775,6 +3798,7 @@ public class NotificationStackScrollLayout
         updateAnimationState(child);
         updateChronometerForChild(child);
         if (child instanceof ExpandableNotificationRow row) {
+            row.setTileBackgroundGradient(mTileBackgroundGradient);
             row.setDismissUsingRowTranslationX(mDismissUsingRowTranslationX, /* force= */ true);
         }
     }
@@ -5742,6 +5766,7 @@ public class NotificationStackScrollLayout
             removeView(mFooterView);
         }
         mFooterView = footerView;
+        mFooterView.setTileBackgroundGradient(mTileBackgroundGradient);
         mFooterView.setSideLayout(isCompactLandscapeShade());
         addView(mFooterView, index);
     }

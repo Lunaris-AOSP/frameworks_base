@@ -23,7 +23,6 @@ import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -143,9 +142,14 @@ internal fun AxQsButtonControl(
             active -> STATE_ACTIVE
             else -> STATE_INACTIVE
         }
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val tileBgBrush = if (!inSliderTile && available) tileBgGradient.backgroundBrush() else null
     val backgroundColor =
-        if (inSliderTile) AxTileDefaults.sliderTileInnerBackgroundColor()
-        else AxTileDefaults.backgroundColor()
+        when {
+            inSliderTile && tileBgGradient.enabled -> tileBgGradient.insetTileColor()
+            inSliderTile -> AxTileDefaults.sliderTileInnerBackgroundColor()
+            else -> AxTileDefaults.backgroundColor()
+        }
     val gradient = rememberLunarisQsGradient()
     val brush = gradient.tileBrush()
     val strokeStyle = LocalLunarisQsTileStrokeStyle.current
@@ -155,6 +159,7 @@ internal fun AxQsButtonControl(
                 if (!available) AxTileColorsDefaults.unavailableTileColors().icon
                 else if (active && brush != null) gradient.contentColor
                 else if (active) MaterialTheme.colorScheme.onPrimary
+                else if (tileBgGradient.enabled) tileBgGradient.contentColor
                 else MaterialTheme.colorScheme.onSurface,
             label = "AxQsButtonForeground",
         )
@@ -163,6 +168,8 @@ internal fun AxQsButtonControl(
             active = active && available,
             label = "AxQsButtonFill",
         )
+    val revealProgressProvider = remember(activeReveal) { { activeReveal.value } }
+    val bgColorProvider = remember(backgroundColor) { { backgroundColor } }
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -170,15 +177,17 @@ internal fun AxQsButtonControl(
                 .fillMaxSize()
                 .lunarisTilePressAnimation(interactionSource, interactive && available)
                 .clip(shape)
-                .background(backgroundColor)
                 .lunarisQsActiveColorReveal(
                     brush = brush ?: SolidColor(MaterialTheme.colorScheme.primary),
                     shape = shape,
-                    progress = { activeReveal.value },
+                    progress = revealProgressProvider,
                     insetWidth =
                         if (strokeStyle)
                             LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
                         else 0.dp,
+                    inactiveBrush = tileBgBrush,
+                    inactiveColor = if (tileBgBrush == null) bgColorProvider else null,
+                    activeHasAlpha = brush != null && gradient.hasAlpha,
                 )
                 .lunarisQsCosTileBorder(
                     shape,

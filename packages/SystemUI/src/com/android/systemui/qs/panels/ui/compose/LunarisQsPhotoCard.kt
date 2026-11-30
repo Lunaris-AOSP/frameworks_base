@@ -82,13 +82,17 @@ fun LunarisQsPhotoCard(
         onDispose { lifecycle.removeObserver(observer) }
     }
     val shape = RoundedCornerShape(photo.cornerDp.dp)
+    val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     val description = stringResource(R.string.lunaris_qs_photo_title)
     Box(
         modifier
             .onGloballyPositioned { inViewport = !it.boundsInWindow().isEmpty }
             .semantics { contentDescription = description }
             .clip(shape)
-            .background(AxTileDefaults.backgroundColor())
+            .then(
+                if (tileBgBrush != null) Modifier.background(tileBgBrush)
+                else Modifier.background(AxTileDefaults.backgroundColor())
+            )
             .lunarisQsCosTileBorder(shape)
             .padding(photo.borderDp.dp)
     ) {

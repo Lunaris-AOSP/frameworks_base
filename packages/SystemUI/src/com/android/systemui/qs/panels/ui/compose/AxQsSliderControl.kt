@@ -341,6 +341,7 @@ internal fun AxQsSlider(
     sliderStyle: LunarisQsSliderStyle,
     trackBackgroundColor: Color = Color.Transparent,
     inactiveTrackColor: Color = AxTileDefaults.backgroundColor(),
+    useTileBackgroundGradient: Boolean = true,
     icon: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
@@ -355,13 +356,26 @@ internal fun AxQsSlider(
         } else {
             null
         }
-    val gradient = rememberLunarisQsGradient(rotationOffset = if (vertical) 90 else 0)
+    val rotationOffset = if (vertical) 90 else 0
+    val gradient = rememberLunarisQsGradient(rotationOffset = rotationOffset)
     val activeTrackBrush = gradient.sliderBrush()
+    val baseActiveTrackColor =
+        if (activeTrackBrush != null) {
+            if (gradient.endColor.alpha >= gradient.startColor.alpha) gradient.endColor
+            else gradient.startColor
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
     val activeTrackColor =
-        (if (activeTrackBrush != null) gradient.startColor else MaterialTheme.colorScheme.primary)
-            .copy(alpha = if (active) 1f else 0.7f)
+        baseActiveTrackColor.copy(alpha = baseActiveTrackColor.alpha * if (active) 1f else 0.7f)
     val activeContentColor =
         if (activeTrackBrush != null) gradient.contentColor else MaterialTheme.colorScheme.onPrimary
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient(rotationOffset = rotationOffset)
+    val inactiveTrackBrush =
+        if (useTileBackgroundGradient) tileBgGradient.backgroundBrush() else null
+    val inactiveContentColor =
+        if (tileBgGradient.enabled) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
     val sliderModifier =
         modifier.lunarisSliderLongPress(
             vertical = vertical,
@@ -389,7 +403,9 @@ internal fun AxQsSlider(
             label = "AxQsSliderStrokeColor",
         )
         val platformTrackColor =
-            if (trackBackgroundColor == Color.Transparent) {
+            if (inactiveTrackBrush != null) {
+                Color.Transparent
+            } else if (trackBackgroundColor == Color.Transparent) {
                 inactiveTrackColor
             } else {
                 trackBackgroundColor
@@ -408,12 +424,14 @@ internal fun AxQsSlider(
                         indicatorColor = activeTrackColor,
                         iconColor = activeContentColor,
                         labelColorOnIndicator = activeContentColor,
-                        labelColorOnTrack = MaterialTheme.colorScheme.onSurface,
-                        disabledTrackColor = platformTrackColor.copy(alpha = 0.38f),
+                        labelColorOnTrack = inactiveContentColor,
+                        disabledTrackColor =
+                            if (inactiveTrackBrush != null) Color.Transparent
+                            else platformTrackColor.copy(alpha = 0.38f),
                         disabledIndicatorColor =
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
-                        disabledIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                        disabledLabelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                        disabledIconColor = inactiveContentColor.copy(alpha = 0.38f),
+                        disabledLabelColor = inactiveContentColor.copy(alpha = 0.38f),
                     ),
                 draggingCornersRadius =
                     if (roundedSquare) AxQsControlCornerRadius
@@ -466,6 +484,17 @@ internal fun AxQsSlider(
                     } else null,
                 modifier =
                     Modifier.fillMaxWidth()
+                        .then(
+                            if (inactiveTrackBrush != null) {
+                                Modifier.background(
+                                    brush = inactiveTrackBrush,
+                                    shape = trackShape,
+                                    alpha = if (enabled) 1f else 0.38f,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .lunarisQsCosTileBorder(shape = trackShape, verticalSlider = vertical)
                         .then(if (flatFill) Modifier.clip(trackShape) else Modifier),
             )
@@ -477,6 +506,7 @@ internal fun AxQsSlider(
                 sliderScale = sliderScale,
                 enabled = enabled,
                 activeColor = activeContentColor,
+                inactiveColor = inactiveContentColor,
                 icon = icon,
             )
         }
@@ -542,9 +572,16 @@ internal fun AxQsSlider(
                     thumbTrackGapSize = AxSliderThumbTrackGap,
                     trackSize = sliderHeight,
                     activeTrackBrush = if (fluidAnimation) null else activeTrackBrush,
+                    inactiveTrackBrush = inactiveTrackBrush,
                     activeTrackAlpha = if (active) 1f else 0.7f,
                     modifier =
-                        Modifier.background(trackBackgroundColor, ExpressiveSliderShape)
+                        Modifier.then(
+                                if (inactiveTrackBrush != null) {
+                                    Modifier
+                                } else {
+                                    Modifier.background(trackBackgroundColor, ExpressiveSliderShape)
+                                }
+                            )
                             .lunarisQsCosTileBorder(
                                 shape = trackBorderShape,
                                 verticalSlider = vertical,
@@ -646,6 +683,7 @@ internal fun AxQsSlider(
             sliderScale = sliderScale,
             enabled = enabled,
             activeColor = activeContentColor,
+            inactiveColor = inactiveContentColor,
             icon = icon,
         )
     }
@@ -683,9 +721,9 @@ private fun BoxScope.AxQsSliderReadout(
     enabled: Boolean,
     activeColor: Color,
     icon: @Composable (Modifier) -> Unit,
+    inactiveColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val inactiveColor = MaterialTheme.colorScheme.onSurface
     val alpha = if (enabled) 1f else 0.38f
     BoxWithConstraints(Modifier.matchParentSize().clearAndSetSemantics {}) {
         val slotSize = minOf(maxHeight, maxWidth / 2)
@@ -895,6 +933,7 @@ internal fun AxQsBrightnessControl(
     interactive: Boolean = true,
     longPressEnabled: Boolean = true,
     inactiveTrackColor: Color = AxTileDefaults.backgroundColor(),
+    useTileBackgroundGradient: Boolean = true,
 ) {
     var dragging by remember(vertical) { mutableStateOf(false) }
     val mirrorInOverlay = dragging && viewModel.showMirror
@@ -910,6 +949,7 @@ internal fun AxQsBrightnessControl(
             interactive = interactive,
             longPressEnabled = longPressEnabled,
             inactiveTrackColor = inactiveTrackColor,
+            useTileBackgroundGradient = useTileBackgroundGradient,
             onDraggingChanged = { dragging = it },
             sliderHeight = sliderHeight,
             vertical = verticalSlider,
@@ -929,6 +969,7 @@ private fun AxBrightnessSlider(
     interactive: Boolean = true,
     longPressEnabled: Boolean = true,
     inactiveTrackColor: Color = AxTileDefaults.backgroundColor(),
+    useTileBackgroundGradient: Boolean = true,
     mirrorInOverlay: Boolean = false,
     onDraggingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1092,6 +1133,7 @@ private fun AxBrightnessSlider(
         sliderStyle = sliderStyle,
         trackBackgroundColor = if (mirrorInOverlay) inactiveTrackColor else Color.Transparent,
         inactiveTrackColor = inactiveTrackColor,
+        useTileBackgroundGradient = useTileBackgroundGradient,
         onLongPress = toggleMode.takeIf { canToggleMode },
         icon = { iconModifier ->
             Icon(
@@ -1117,6 +1159,7 @@ internal fun AxQsVolumeControl(
     interactive: Boolean = true,
     longPressEnabled: Boolean = true,
     inactiveTrackColor: Color = AxTileDefaults.backgroundColor(),
+    useTileBackgroundGradient: Boolean = true,
 ) {
     val state by viewModel.slider.collectAsStateWithLifecycle()
     AxQsSliderControl(
@@ -1130,6 +1173,7 @@ internal fun AxQsVolumeControl(
             interactive = interactive,
             longPressEnabled = longPressEnabled,
             inactiveTrackColor = inactiveTrackColor,
+            useTileBackgroundGradient = useTileBackgroundGradient,
             sliderHeight = sliderHeight,
             vertical = rotated,
             sliderStyle = sliderStyle,
@@ -1169,6 +1213,7 @@ private fun AxVolumeSliderContent(
     interactive: Boolean = true,
     longPressEnabled: Boolean = true,
     inactiveTrackColor: Color = AxTileDefaults.backgroundColor(),
+    useTileBackgroundGradient: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1266,6 +1311,7 @@ private fun AxVolumeSliderContent(
         vertical = vertical,
         sliderStyle = sliderStyle,
         inactiveTrackColor = inactiveTrackColor,
+        useTileBackgroundGradient = useTileBackgroundGradient,
         onLongPress = toggleMode.takeIf { canToggleMode },
         icon = { iconModifier ->
             val icon = state.icon

@@ -715,6 +715,12 @@ constructor(
             initialValue = repository.gradientSettings.value,
             source = repository.gradientSettings,
         )
+    val tileBackgroundGradientSettings by
+        hydrator.hydratedStateOf(
+            traceName = "tileBackgroundGradientSettings",
+            initialValue = repository.tileBackgroundGradientSettings.value,
+            source = repository.tileBackgroundGradientSettings,
+        )
     val tileStyle by
         hydrator.hydratedStateOf(
             traceName = "tileStyle",
@@ -1076,6 +1082,27 @@ constructor(
     fun setGradientStartColor(color: Int) = repository.setGradientStartColor(color)
 
     fun setGradientEndColor(color: Int) = repository.setGradientEndColor(color)
+
+    fun setTileBackgroundGradientEnabled(enabled: Boolean) =
+        repository.setTileBackgroundGradientEnabled(enabled)
+
+    fun setTileBackgroundGradientNotifications(enabled: Boolean) =
+        repository.setTileBackgroundGradientNotifications(enabled)
+
+    fun setTileBackgroundGradientColorMode(mode: Int) =
+        repository.setTileBackgroundGradientColorMode(mode)
+
+    fun setTileBackgroundGradientAutoStyle(style: Int) =
+        repository.setTileBackgroundGradientAutoStyle(style)
+
+    fun setTileBackgroundGradientRotation(rotation: Int) =
+        repository.setTileBackgroundGradientRotation(rotation)
+
+    fun setTileBackgroundGradientStartColor(color: Int) =
+        repository.setTileBackgroundGradientStartColor(color)
+
+    fun setTileBackgroundGradientEndColor(color: Int) =
+        repository.setTileBackgroundGradientEndColor(color)
 
     fun setTileStyle(style: AxQsTileStyle) = repository.setTileStyle(style)
 

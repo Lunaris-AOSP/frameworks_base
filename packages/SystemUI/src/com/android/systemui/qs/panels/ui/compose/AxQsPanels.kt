@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.compose.animation.Expandable
+import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.modifiers.padding as dynamicPadding
@@ -589,10 +590,10 @@ private fun AxActiveAppsButton(viewModel: ToolbarViewModel) {
             Modifier.miuiQsHeaderMotion().sysuiResTag("fgs_manager_button").semantics {
                 contentDescription = description
             },
-    ) {
+    ) { contentColor ->
         Text(
             text = count.toString(),
-            color = ShadeHeader.Colors.textColor,
+            color = contentColor,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -676,11 +677,11 @@ internal fun AxEditButton(
         onClick = { editModeButtonViewModel.onButtonClick() },
         onLongClick = { editModeButtonViewModel.onButtonLongClick() },
         modifier = Modifier.miuiQsHeaderMotion().sysuiResTag("qs_edit_mode_button"),
-    ) {
+    ) { contentColor ->
         Icon(
             imageVector = Icons.Default.Edit,
             contentDescription = stringResource(R.string.accessibility_quick_settings_edit),
-            tint = ShadeHeader.Colors.textColor,
+            tint = contentColor,
             modifier = Modifier.size(16.dp),
         )
     }
@@ -691,7 +692,7 @@ internal fun FooterIconButton(
     model: FooterActionsButtonViewModel?,
     containerColor: Color,
     modifier: Modifier = Modifier,
-    iconColor: Color = ShadeHeader.Colors.textColor,
+    iconColor: Color? = null,
     iconModifier: Modifier = Modifier.size(AxHeaderActionDimensions.IconSize),
     buttonSize: Dp = AxHeaderActionDimensions.ButtonSize,
 ) {
@@ -701,42 +702,44 @@ internal fun FooterIconButton(
         buttonSize = buttonSize,
         onClick = model.onClick,
         modifier = modifier,
-    ) {
+    ) { contentColor ->
         SystemUiIcon(
             icon = model.icon,
-            tint = iconColor,
+            tint = iconColor ?: contentColor,
             modifier = iconModifier,
         )
     }
 }
 
 @Composable
-private fun AxHeaderButton(
+internal fun AxHeaderButton(
     onClick: (SystemUiExpandable) -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = AxTileDefaults.backgroundColor(),
     buttonSize: Dp = AxHeaderActionDimensions.ButtonSize,
+    minimumInteractiveSize: Dp = maxOf(AxHeaderActionDimensions.LayoutSize, buttonSize + 4.dp),
     onLongClick: ((SystemUiExpandable) -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable (Color) -> Unit,
 ) {
-    CompositionLocalProvider(
-        LocalMinimumInteractiveComponentSize provides
-            maxOf(AxHeaderActionDimensions.LayoutSize, buttonSize + 4.dp)
-    ) {
+    val gradient = rememberLunarisQsTileBackgroundGradient()
+    val contentColor = if (gradient.enabled) gradient.contentColor else ShadeHeader.Colors.textColor
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides minimumInteractiveSize) {
         Expandable(
-            color = containerColor,
-            shape = CircleShape,
+            controller =
+                rememberExpandableController(
+                    color = { containerColor },
+                    shape = CircleShape,
+                    contentColor = contentColor,
+                    backgroundBrush = gradient.backgroundBrush(),
+                ),
             onClick = onClick,
             onLongClick = onLongClick,
             modifier = modifier.semantics { role = Role.Button },
             useModifierBasedImplementation = true,
             defaultMinSize = false,
         ) {
-            Box(
-                modifier = Modifier.size(buttonSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                content()
+            Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                content(contentColor)
             }
         }
     }

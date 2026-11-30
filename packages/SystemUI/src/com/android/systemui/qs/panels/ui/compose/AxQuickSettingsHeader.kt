@@ -433,13 +433,14 @@ private fun AxSeparatePrivacyPill(
         if (rawLabel.isNotEmpty() && extraApps > 0) "$rawLabel +$extraApps" else rawLabel
     val locationOnly = types.size == 1 && types[0] == PrivacyType.TYPE_LOCATION
     val badgeColor = if (locationOnly) Color(0xFF2B7FFF) else Color(0xFF34C759)
+    val gradient = rememberLunarisQsTileBackgroundGradient()
     Row(
         modifier =
             modifier
                 .miuiQsHeaderMotion()
                 .height(32.dp)
                 .clip(CircleShape)
-                .background(background)
+                .axHeaderBackground(gradient, background)
                 .clickable(onClick = onClick)
                 .padding(start = 6.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +473,7 @@ private fun AxSeparatePrivacyPill(
         }
         Text(
             text = appLabel,
-            color = textColor,
+            color = if (gradient.enabled) gradient.contentColor else textColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -481,20 +482,32 @@ private fun AxSeparatePrivacyPill(
     }
 }
 
+private fun Modifier.axHeaderBackground(
+    gradient: LunarisQsTileBackgroundGradient,
+    fallback: Color,
+): Modifier =
+    if (gradient.enabled) background(gradient.brush, CircleShape)
+    else background(fallback, CircleShape)
+
 @Composable
 private fun NotificationSettingsButton(tint: Color, background: Color, onClick: () -> Unit) {
+    val gradient = rememberLunarisQsTileBackgroundGradient()
+    val iconColor = if (gradient.enabled) gradient.contentColor else tint
     IconButton(onClick = onClick, modifier = Modifier.miuiQsHeaderMotion()) {
-        Box(Modifier.size(40.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(40.dp).axHeaderBackground(gradient, background),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(Modifier.size(20.dp)) {
                 Icon(
                     painterResource(R.drawable.ic_notification_bell),
                     stringResource(R.string.notification_settings_button_description),
                     Modifier.size(18.dp).align(Alignment.BottomStart),
-                    tint = tint,
+                    tint = iconColor,
                 )
                 Icon(
                     painterResource(R.drawable.ic_settings), null,
-                    Modifier.size(10.dp).align(Alignment.TopEnd), tint = tint,
+                    Modifier.size(10.dp).align(Alignment.TopEnd), tint = iconColor,
                 )
             }
         }

@@ -70,8 +70,10 @@ internal fun LunarisAlbumCoverMediaPlayer(
     motionArtPlaying: Boolean = false,
     glassColors: AxMediaColors? = null,
     lockscreen: Boolean = false,
+    tileForeground: Color = MaterialTheme.colorScheme.onSurface,
+    tileSecondaryForeground: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    val foreground = glassColors?.foreground ?: MaterialTheme.colorScheme.onSurface
+    val foreground = glassColors?.foreground ?: tileForeground
     val title =
         session?.title?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.lunaris_qs_media_not_playing)
@@ -123,7 +125,7 @@ internal fun LunarisAlbumCoverMediaPlayer(
                             text = subtitle,
                             color =
                                 if (lockscreen) foreground.copy(alpha = 0.65f)
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                else tileSecondaryForeground,
                             style =
                                 MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.sp,

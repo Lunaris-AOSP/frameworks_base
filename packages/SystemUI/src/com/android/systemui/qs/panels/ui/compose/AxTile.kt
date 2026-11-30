@@ -30,6 +30,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -192,6 +193,22 @@ fun ContentScope.AxTile(
             } else {
                 null
             }
+        val activeGradient = rememberLunarisQsGradient()
+        val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+        val tileBgBrush =
+            if (inactiveBackgroundColor == null && uiState.state != STATE_UNAVAILABLE) {
+                tileBgGradient.backgroundBrush()
+            } else {
+                null
+            }
+        val activeTileBrush = activeGradient.tileBrush()
+        val activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha
+        val modifierDrawsBase =
+            if (useTileActiveReveal && activeReveal != null) {
+                tileBgBrush != null || activeHasAlpha
+            } else {
+                tileBgBrush != null
+            }
         val baseBackgroundColor = animateColorAsState(
             if (useTileActiveReveal && uiState.state != STATE_UNAVAILABLE) {
                 inactiveBackgroundColor ?: AxTileDefaults.backgroundColor()
@@ -203,9 +220,12 @@ fun ContentScope.AxTile(
         val activeBackgroundColor = rememberUpdatedState(colors.background)
         val useActiveExpandableColor =
             rememberUpdatedState(useTileActiveReveal && !useStrokeStyle && isActive)
+        val modifierDrawsBaseState = rememberUpdatedState(modifierDrawsBase)
         val expandableColor = remember(activeReveal) {
             {
-                if (
+                if (modifierDrawsBaseState.value) {
+                    Color.Transparent
+                } else if (
                     activeReveal != null &&
                         useActiveExpandableColor.value &&
                         activeReveal.value >= ACTIVE_REVEAL_FULL_THRESHOLD
@@ -219,25 +239,34 @@ fun ContentScope.AxTile(
         val backgroundModifier =
             if (useTileActiveReveal && activeReveal != null) {
                 val activeBrush =
-                    rememberLunarisQsGradient().tileBrush()
-                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                    activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
                 val strokeInsetWidth =
                     if (strokeStyle) {
                         LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
                     } else {
                         0.dp
                     }
+                val revealProgressProvider = remember(activeReveal) { { activeReveal.value } }
+                val baseColorProvider =
+                    remember(baseBackgroundColor) { { baseBackgroundColor.value } }
                 Modifier.lunarisQsActiveColorReveal(
                     brush = activeBrush,
                     shape = tileShape,
-                    progress = { activeReveal.value },
+                    progress = revealProgressProvider,
                     insetWidth = strokeInsetWidth,
                     skipWhenFull =
-                        !useStrokeStyle &&
+                        !modifierDrawsBase &&
+                            !useStrokeStyle &&
                             isActive &&
                             activeBrush is SolidColor &&
                             activeBrush.value == colors.background,
+                    inactiveBrush = if (modifierDrawsBase) tileBgBrush else null,
+                    inactiveColor =
+                        if (modifierDrawsBase && tileBgBrush == null) baseColorProvider else null,
+                    activeHasAlpha = activeHasAlpha,
                 )
+            } else if (tileBgBrush != null) {
+                Modifier.background(tileBgBrush)
             } else {
                 Modifier
             }
@@ -599,49 +628,65 @@ object AxTileColorsDefaults {
     }
 
     @Composable
-    @ReadOnlyComposable
-    fun inactiveTileColors(): TileColors =
-        TileColors(
+    fun inactiveTileColors(): TileColors {
+        val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+        val foreground =
+            if (tileBgGradient.enabled) tileBgGradient.contentColor
+            else MaterialTheme.colorScheme.onSurface
+        return TileColors(
             background = backgroundTileColors(),
             iconBackground = Color.Transparent,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onSurface,
-            outline = MaterialTheme.colorScheme.onSurface,
+            label = foreground,
+            secondaryLabel = foreground,
+            icon = foreground,
+            outline = foreground,
+            backgroundGradient = tileBgGradient.backgroundBrush(),
         )
+    }
 
     @Composable
     fun activeDualTargetTileColors(): TileColors {
         val gradient = rememberLunarisQsGradient()
         val brush = gradient.tileBrush()
+        val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+        val labelColor =
+            if (tileBgGradient.enabled) tileBgGradient.contentColor
+            else MaterialTheme.colorScheme.onSurface
         return TileColors(
             background = backgroundTileColors(),
             iconBackground = MaterialTheme.colorScheme.primary,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
+            label = labelColor,
+            secondaryLabel = labelColor,
             icon =
                 if (brush != null) gradient.contentColor else MaterialTheme.colorScheme.onPrimary,
             outline = MaterialTheme.colorScheme.primary,
             iconBackgroundGradient = brush,
+            backgroundGradient = tileBgGradient.backgroundBrush(),
         )
     }
 
     @Composable
-    @ReadOnlyComposable
-    fun inactiveDualTargetTileColors(): TileColors =
-        TileColors(
+    fun inactiveDualTargetTileColors(): TileColors {
+        val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+        val foreground =
+            if (tileBgGradient.enabled) tileBgGradient.contentColor
+            else MaterialTheme.colorScheme.onSurface
+        return TileColors(
             background = backgroundTileColors(),
             iconBackground =
-                if (LocalBlurEnabled.current && LocalLunarisQsCosTileBackground.current) {
-                    LocalAndroidColorScheme.current.surfaceEffect1
-                } else {
-                    LocalAndroidColorScheme.current.surfaceEffect2
+                when {
+                    tileBgGradient.enabled -> tileBgGradient.insetTileColor()
+                    LocalBlurEnabled.current && LocalLunarisQsCosTileBackground.current ->
+                        LocalAndroidColorScheme.current.surfaceEffect1
+                    else -> LocalAndroidColorScheme.current.surfaceEffect2
                 },
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onSurface,
+            label = foreground,
+            secondaryLabel = foreground,
+            icon = foreground,
             outline = MaterialTheme.colorScheme.primary,
+            backgroundGradient = tileBgGradient.backgroundBrush(),
         )
+    }
 
     @Composable
     @ReadOnlyComposable
@@ -682,12 +727,15 @@ object AxTileColorsDefaults {
         iconOnlyActiveColor: Boolean = false,
     ): TileColors {
         if (iconOnlyActiveColor && !iconOnly) {
+            val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
             val colors =
                 when (uiState.state) {
                     STATE_ACTIVE -> activeDualTargetTileColors()
                     STATE_INACTIVE ->
                         inactiveTileColors().copy(
-                            iconBackground = LocalAndroidColorScheme.current.surfaceEffect2
+                            iconBackground =
+                                if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+                                else LocalAndroidColorScheme.current.surfaceEffect2
                         )
                     else -> unavailableTileColors()
                 }

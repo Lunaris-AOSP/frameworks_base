@@ -89,6 +89,7 @@ fun SliderTrack(
     inactiveTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     ignoreGradient: Boolean = true,
     activeTrackBrush: Brush? = null,
+    inactiveTrackBrush: Brush? = null,
     activeTrackAlpha: Float = 1f,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -115,22 +116,39 @@ fun SliderTrack(
     Layout(
         measurePolicy = measurePolicy,
         content = {
-            if (activeTrackBrush != null) {
+            if (activeTrackBrush != null || inactiveTrackBrush != null) {
                 Box(Modifier.layoutId(Contents.Track)) {
                     for (activeLayer in listOf(false, true)) {
+                        val layerBrush = if (activeLayer) activeTrackBrush else inactiveTrackBrush
                         val trackColors =
                             if (activeLayer) {
-                                colors.copy(
-                                    activeTrackColor = Color.White,
-                                    disabledActiveTrackColor = Color.White.copy(alpha = 0.38f),
-                                    inactiveTrackColor = Color.Transparent,
-                                    disabledInactiveTrackColor = Color.Transparent,
-                                )
+                                if (layerBrush != null) {
+                                    colors.copy(
+                                        activeTrackColor = Color.White,
+                                        disabledActiveTrackColor = Color.White.copy(alpha = 0.38f),
+                                        inactiveTrackColor = Color.Transparent,
+                                        disabledInactiveTrackColor = Color.Transparent,
+                                    )
+                                } else {
+                                    colors.copy(
+                                        inactiveTrackColor = Color.Transparent,
+                                        disabledInactiveTrackColor = Color.Transparent,
+                                    )
+                                }
                             } else {
-                                colors.copy(
-                                    activeTrackColor = Color.Transparent,
-                                    disabledActiveTrackColor = Color.Transparent,
-                                )
+                                if (layerBrush != null) {
+                                    colors.copy(
+                                        activeTrackColor = Color.Transparent,
+                                        disabledActiveTrackColor = Color.Transparent,
+                                        inactiveTrackColor = Color.White,
+                                        disabledInactiveTrackColor = Color.White.copy(alpha = 0.38f),
+                                    )
+                                } else {
+                                    colors.copy(
+                                        activeTrackColor = Color.Transparent,
+                                        disabledActiveTrackColor = Color.Transparent,
+                                    )
+                                }
                             }
                         SliderDefaults.Track(
                             sliderState = sliderState,
@@ -144,15 +162,17 @@ fun SliderTrack(
                             modifier =
                                 (if (isVertical) Modifier.width(trackSize)
                                     else Modifier.height(trackSize))
-                                    .thenIf(activeLayer) {
+                                    .thenIf(layerBrush != null) {
                                         Modifier.graphicsLayer {
                                                 compositingStrategy = CompositingStrategy.Offscreen
-                                                alpha = if (isEnabled) activeTrackAlpha else 1f
+                                                alpha =
+                                                    if (activeLayer && isEnabled) activeTrackAlpha
+                                                    else 1f
                                             }
                                             .drawWithContent {
                                                 drawContent()
                                                 drawRect(
-                                                    brush = activeTrackBrush,
+                                                    brush = layerBrush!!,
                                                     blendMode = BlendMode.SrcIn,
                                                 )
                                             }

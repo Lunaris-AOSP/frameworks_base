@@ -194,10 +194,18 @@ internal fun AxTileStack(
 @Composable
 internal fun AxTileStackPlaceholder(modifier: Modifier = Modifier) {
     val shape = axQsTileShape(AxQsTileStacks.Span, LocalAxQsTileStyle.current)
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val tileBgBrush = tileBgGradient.backgroundBrush()
+    val contentColor =
+        if (tileBgGradient.enabled) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
     Column(
         modifier
             .fillMaxSize()
-            .background(AxTileDefaults.backgroundColor(), shape)
+            .then(
+                if (tileBgBrush != null) Modifier.background(tileBgBrush, shape)
+                else Modifier.background(AxTileDefaults.backgroundColor(), shape)
+            )
             .lunarisQsCosTileBorder(shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -205,12 +213,12 @@ internal fun AxTileStackPlaceholder(modifier: Modifier = Modifier) {
         Icon(
             imageVector = Icons.Filled.Layers,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = contentColor,
             modifier = Modifier.size(AxTileDefaults.LargeIconSize),
         )
         Text(
             text = stringResource(R.string.lunaris_qs_tile_stack),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = contentColor,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

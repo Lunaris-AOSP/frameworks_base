@@ -79,11 +79,15 @@ internal fun LunarisModesTile(
     val view = LocalView.current
     val hapticEnabled = LocalAxTileHaptic.current
     val iconOnlyActiveColor = usesIconOnlyActiveColor(span)
+    val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     Column(
         modifier =
             modifier.lunarisTilePressAnimation(interactionSource, enabled)
                 .clip(shape)
-                .background(AxTileDefaults.backgroundColor())
+                .then(
+                    if (tileBgBrush != null) Modifier.background(tileBgBrush)
+                    else Modifier.background(AxTileDefaults.backgroundColor())
+                )
                 .lunarisQsCosTileBorder(shape)
                 .borderOnFocus(MaterialTheme.colorScheme.secondary, shape.topEnd)
                 .combinedClickable(
@@ -148,6 +152,7 @@ private fun LunarisModeButton(
 ) {
     val gradient = rememberLunarisQsGradient()
     val activeBrush = gradient.tileBrush()
+    val activeHasAlpha = activeBrush != null && gradient.hasAlpha
     val revealBrush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
     val strokeStyle = LocalLunarisQsTileStrokeStyle.current && !iconOnlyActiveColor
     val background = MaterialTheme.colorScheme.primaryContainer
@@ -169,13 +174,17 @@ private fun LunarisModeButton(
                     active = mode.enabled,
                     label = "LunarisModeActiveReveal",
                 )
-            Modifier.background(background).lunarisQsActiveColorReveal(
+            val revealProgressProvider = remember(activeReveal) { { activeReveal.value } }
+            val bgColorProvider = remember(background) { { background } }
+            Modifier.lunarisQsActiveColorReveal(
                 brush = revealBrush,
                 shape = shape,
-                progress = { activeReveal.value },
+                progress = revealProgressProvider,
                 insetWidth =
                     if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * LocalTileScale.current
                     else 0.dp,
+                inactiveColor = bgColorProvider,
+                activeHasAlpha = activeHasAlpha,
             )
         }
     val interactionSource = remember(mode.id) { MutableInteractionSource() }
@@ -233,6 +242,7 @@ private fun LunarisModeButton(
                             inactiveColor = LocalAndroidColorScheme.current.surfaceEffect2,
                             active = mode.enabled,
                             activeBrush = revealBrush,
+                            activeHasAlpha = activeHasAlpha,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

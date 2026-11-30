@@ -63,6 +63,7 @@ import com.android.systemui.qs.panels.ui.compose.LunarisFolderPreview
 import com.android.systemui.qs.panels.ui.compose.LunarisFolderShapePicker
 import com.android.systemui.qs.panels.ui.compose.LunarisFolderUnavailableTile
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
 import com.android.systemui.res.R
 
@@ -84,24 +85,27 @@ internal fun LunarisEditTileFolder(
             onClick = onClick?.let { callback -> { _: SystemUiExpandable -> callback() } },
             tileContent = { spec, _ ->
                 val tile = bySpec[spec]
+                val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+                val previewTileBg =
+                    if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+                    else AxTileDefaults.folderPreviewTileBackgroundColor()
                 if (tile == null) {
-                    LunarisFolderUnavailableTile(AxTileDefaults.folderPreviewTileBackgroundColor())
+                    LunarisFolderUnavailableTile(previewTileBg)
                 } else {
                     val shape =
                         RoundedCornerShape(if (style.usesPillShape(isActive = false)) 50 else 25)
                     Box(
                         Modifier.fillMaxSize()
-                            .background(
-                                AxTileDefaults.folderPreviewTileBackgroundColor(),
-                                shape,
-                            )
+                            .background(previewTileBg, shape)
                             .lunarisQsCosTileBorder(shape),
                         contentAlignment = Alignment.Center,
                     ) {
                         TileIconView(
                             tile.icon,
                             modifier = Modifier.fillMaxSize(0.5f),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint =
+                                if (tileBgGradient.enabled) tileBgGradient.contentColor
+                                else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }

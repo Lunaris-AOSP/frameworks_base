@@ -101,6 +101,7 @@ import com.android.systemui.plugins.PluginListener;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
@@ -380,6 +381,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private GroupExpansionManager mGroupExpansionManager;
     private boolean mChildrenExpanded;
     private boolean mIsSummaryWithChildren;
+    @Nullable private LunarisQsTileBackgroundGradient mTileBackgroundGradient;
+    @Nullable private LunarisQsTileBackgroundGradient mAppliedTileGradient;
+    private boolean mTileGradientInShade;
     private NotificationChildrenContainer mChildrenContainer;
     private NotificationMenuRowPlugin mMenuRow;
     private ViewStub mGutsStub;
@@ -1342,6 +1346,10 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mNotificationParent.setExtraWidthForClipping(0.0f);
             mNotificationParent.setMinimumHeightForClipping(0);
         }
+        if (!isChildInGroup && mNotificationParent != null
+                && !mNotificationParent.mTileGradientInShade) {
+            setTileBackgroundGradient(null);
+        }
         mNotificationParent = isChildInGroup ? parent : null;
         mPrivateLayout.setIsChildInGroup(isChildInGroup);
         mPublicLayout.setIsChildInGroup(isChildInGroup);
@@ -1352,12 +1360,13 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             setOverrideTintColor(NO_COLOR, 0.0f);
             setDozing(mNotificationParent.isNotificationDozing());
             setShadeExpanded(mNotificationParent.mShadeExpanded);
+            setTileBackgroundGradient(mNotificationParent.mTileBackgroundGradient);
             mNotificationParent.updateBackgroundForGroupState();
         }
         updateBackgroundClipping();
         updateBaseRoundness();
         updateCosTileBackground();
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     @Override
@@ -1901,6 +1910,67 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
     }
 
+    public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
+        if (gradient == null && mTileBackgroundGradient == null) return;
+        boolean inShade = gradient != null && mShadeExpanded && isShadeTileBackgroundAllowed()
+                && !isHeadsUpState() && !isPinned()
+                && (!isChildInGroup() || mNotificationParent.mTileGradientInShade);
+        boolean updateChildren =
+                mTileBackgroundGradient != gradient || mTileGradientInShade != inShade;
+        boolean useGradient = inShade && !hasBackgroundTint() && !usesCosTileBackground()
+                && getCurrentBackgroundTint() == getBackgroundColorWithoutTint()
+                && !isColorizedNotification();
+        LunarisQsTileBackgroundGradient applied = useGradient ? gradient : null;
+        boolean fillChanged = mAppliedTileGradient != applied;
+        if (!updateChildren && !fillChanged) return;
+        boolean wasTranslucent = hasTranslucentTileGradient();
+        mTileBackgroundGradient = gradient;
+        mTileGradientInShade = inShade;
+        mAppliedTileGradient = applied;
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setTileBackgroundGradient(gradient, useGradient);
+        }
+        if (isChildInGroup() && wasTranslucent != hasTranslucentTileGradient()
+                && !notificationsRedesignTemplates() && !usesTransparentBackground()) {
+            updateBackgroundForGroupState();
+        }
+        if (mChildrenContainer == null) return;
+        if (fillChanged && mShowNoBackground) mChildrenContainer.updateHeaderForExpansion(true);
+        if (!updateChildren) return;
+        List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
+        for (int i = 0; i < children.size(); i++) {
+            children.get(i).setTileBackgroundGradient(gradient);
+        }
+        for (int i = 0; i < mChildrenContainer.getTransientViewCount(); i++) {
+            if (mChildrenContainer.getTransientView(i) instanceof ExpandableNotificationRow child) {
+                child.setTileBackgroundGradient(inShade ? gradient : null);
+            }
+        }
+    }
+
+    @Nullable
+    public LunarisQsTileBackgroundGradient getGroupHeaderTileGradient() {
+        return mShowNoBackground ? mAppliedTileGradient : null;
+    }
+
+    private boolean hasTranslucentTileGradient() {
+        return mAppliedTileGradient != null && mAppliedTileGradient.getHasAlpha();
+    }
+
+    @Override
+    public boolean isBackgroundOpaque() {
+        return mAppliedTileGradient == null
+                ? super.isBackgroundOpaque() : !mAppliedTileGradient.getHasAlpha();
+    }
+
+    @Override
+    protected void updateBackgroundEffects() {
+        super.updateBackgroundEffects();
+        if (mTileBackgroundGradient != null) {
+            setTileBackgroundGradient(mTileBackgroundGradient);
+        }
+    }
+
     @Override
     protected boolean shouldUseAxBlurBackground() {
         return super.shouldUseAxBlurBackground() && !isColorizedNotification();
@@ -2075,7 +2145,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (NotificationBundleUi.isUnexpectedlyInLegacyMode()) return;
         NotificationChildrenContainer childrenContainer = getChildrenContainerNonNull();
         childrenContainer.setBundleHeaderViewModel(viewModel);
-        if (TransparentHeaderFix.isEnabled()) {
+        if (TransparentHeaderFix.isEnabled() || mAppliedTileGradient != null) {
             updateBackgroundForGroupState();
         }
     }
@@ -2585,14 +2655,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     protected void setEntryLegacy(NotificationEntry entry) {
         NotificationBundleUi.assertInLegacyMode();
         mEntry = entry;
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
         updateBundleHeaderBlurEnabled();
     }
 
     @VisibleForTesting
     protected void setEntryAdapter(EntryAdapter entry) {
         mEntryAdapter = entry;
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
         updateBundleHeaderBlurEnabled();
     }
 
@@ -3463,7 +3533,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 mChildrenContainer.setOnKeyguard(onKeyguard);
             }
         } else {
-            updateChildrenAxBlurEnabled();
+            updateChildrenBackgroundEffects();
         }
         updateIfNeeded();
     }
@@ -3474,11 +3544,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
     }
 
-    private void updateChildrenAxBlurEnabled() {
+    private void updateChildrenBackgroundEffects() {
         if (mIsSummaryWithChildren && mChildrenContainer != null) {
             List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
             for (int i = 0; i < children.size(); i++) {
-                children.get(i).updateAxBlurEnabled();
+                children.get(i).updateBackgroundEffects();
             }
         }
     }
@@ -4440,7 +4510,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             updateChildrenBackgroundForGroupState();
         } else if (isChildInGroup()) {
             final int childColor = getShowingLayout().getBackgroundColorForExpansionState();
-            if ((usesTransparentBackground() || notificationsRedesignTemplates())
+            if ((usesTransparentBackground() || hasTranslucentTileGradient()
+                    || notificationsRedesignTemplates())
                     && childColor == Color.TRANSPARENT) {
                 // If child is not customizing its background color, switch from the parent to
                 // the child background when the expansion finishes.

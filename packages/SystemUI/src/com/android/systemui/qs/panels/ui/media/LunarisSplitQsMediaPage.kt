@@ -111,6 +111,7 @@ import com.android.systemui.qs.panels.shared.model.AxMediaSurface
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
@@ -228,19 +229,25 @@ private fun SplitQsMediaCard(
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
 
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     val baseTileBg = AxTileDefaults.backgroundColor()
     val scheme = session?.colorScheme
+    val cardTileBgBrush = if (scheme == null) tileBgGradient.backgroundBrush() else null
     val cardBackground by
         animateColorAsState(
             targetValue =
                 if (scheme != null) {
                     lerp(baseTileBg, scheme.background.copy(alpha = 0.68f), 0.32f)
+                } else if (cardTileBgBrush != null) {
+                    Color.Transparent
                 } else {
                     baseTileBg
                 },
             label = "SplitMediaCardBg",
         )
-    val foreground = MaterialTheme.colorScheme.onSurface
+    val foreground =
+        if (cardTileBgBrush != null) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
     val accent by
         animateColorAsState(
             targetValue = scheme?.primary ?: MaterialTheme.colorScheme.primary,
@@ -286,6 +293,10 @@ private fun SplitQsMediaCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
+                    .then(
+                        if (cardTileBgBrush != null) Modifier.background(cardTileBgBrush)
+                        else Modifier
+                    )
                     .lunarisQsCosTileBorder(
                         shape = SplitMediaCardShape,
                         enabled = LocalLunarisQsCosTileBackground.current,

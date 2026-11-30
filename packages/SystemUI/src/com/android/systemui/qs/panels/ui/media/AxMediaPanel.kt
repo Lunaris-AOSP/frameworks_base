@@ -95,6 +95,7 @@ import com.android.systemui.qs.panels.ui.compose.MaterialMediaExpandedPopup
 import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
 import com.android.systemui.qs.panels.ui.compose.axQsControlShape
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.rememberMediaState
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
@@ -410,11 +411,23 @@ private fun AxMediaCard(
     val artworkState =
         if (usesBackgroundArtwork) rememberAxMediaArtwork(artwork, songKey)
         else AxMediaArtwork(songKey, artwork)
+    val tileBgGradient =
+        if (surface != AxMediaSurface.LOCKSCREEN) rememberLunarisQsTileBackgroundGradient()
+        else null
     val tileBackground = AxTileDefaults.backgroundColor()
-    val tileForeground = MaterialTheme.colorScheme.onSurface
+    val tileForeground =
+        if (tileBgGradient?.enabled == true) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
     val colorScheme = session?.colorScheme
     val hasDarkArtwork =
         layout == AxMediaLayout.Notification || layout == AxMediaLayout.OneUiCompact
+    val usesTileBackgroundSurface =
+        !gutsVisible &&
+            ((layout == AxMediaLayout.Box ||
+                layout == AxMediaLayout.AlbumCover ||
+                layout == AxMediaLayout.Wide) || (!hasDarkArtwork && session == null))
+    val activeTileBgBrush =
+        if (usesTileBackgroundSurface) tileBgGradient?.backgroundBrush() else null
     val mediaBackground =
         when {
             session == null -> tileBackground
@@ -426,6 +439,7 @@ private fun AxMediaCard(
         animateColorAsState(
             targetValue =
                 when {
+                    activeTileBgBrush != null -> Color.Transparent
                     (layout == AxMediaLayout.Box ||
                         layout == AxMediaLayout.AlbumCover ||
                         layout == AxMediaLayout.Wide) && !gutsVisible -> tileBackground
@@ -502,6 +516,10 @@ private fun AxMediaCard(
     ) { expandable ->
         Box(
             Modifier.fillMaxSize()
+                .then(
+                    if (activeTileBgBrush != null) Modifier.background(activeTileBgBrush)
+                    else Modifier
+                )
                 .lunarisQsCosTileBorder(
                     shape = shape,
                     enabled =
@@ -601,6 +619,13 @@ private fun AxMediaCard(
                                     hasMultipleSessions = hasMultipleSessions,
                                     motionArt = motionArt,
                                     motionArtPlaying = motionArtPlaying,
+                                    foreground = tileForeground,
+                                    secondaryForeground =
+                                        if (tileBgGradient?.enabled == true) {
+                                            tileForeground.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                 )
                             AxMediaLayout.Box ->
                                 LunarisBoxMediaPlayer(
@@ -610,6 +635,13 @@ private fun AxMediaCard(
                                     hasMultipleSessions = hasMultipleSessions,
                                     motionArt = motionArt,
                                     motionArtPlaying = motionArtPlaying,
+                                    tileForeground = tileForeground,
+                                    tileSecondaryForeground =
+                                        if (tileBgGradient?.enabled == true) {
+                                            tileForeground.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                 )
                             AxMediaLayout.AlbumCover ->
                                 LunarisAlbumCoverMediaPlayer(
@@ -619,6 +651,13 @@ private fun AxMediaCard(
                                     hasMultipleSessions = hasMultipleSessions,
                                     motionArt = motionArt,
                                     motionArtPlaying = motionArtPlaying,
+                                    tileForeground = tileForeground,
+                                    tileSecondaryForeground =
+                                        if (tileBgGradient?.enabled == true) {
+                                            tileForeground.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                 )
                             AxMediaLayout.OneRow ->
                                 OneRowMediaContent(
