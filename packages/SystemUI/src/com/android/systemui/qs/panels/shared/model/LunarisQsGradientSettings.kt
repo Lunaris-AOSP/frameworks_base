@@ -16,12 +16,26 @@
 
 package com.android.systemui.qs.panels.shared.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LunarisQsGradientSettings(
     val enabled: Boolean = false,
     val sliderOnly: Boolean = false,
     val colorMode: Int = 0,
     val autoStyle: Int = 0,
     val rotation: Int = 0,
-    val startColor: Int = 0,
-    val endColor: Int = 0,
+    val startColor: Int? = null,
+    val endColor: Int? = null,
+)
+
+@Immutable
+data class LunarisQsTileBackgroundGradientSettings(
+    val enabled: Boolean = false,
+    val colorMode: Int = 0,
+    val autoStyle: Int = 0,
+    val rotation: Int = 0,
+    val startColor: Int? = null,
+    val endColor: Int? = null,
+    val applyToNotifications: Boolean = false,
 )

@@ -114,10 +114,16 @@ fun LunarisQsWidgetCard(
     }
     val shown = visible && started && screenOn && inViewport
     val active = shown && playing
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val tileBgBrush = if (widget.showBackground) tileBgGradient.backgroundBrush() else null
     val backgroundColor =
         if (widget.showBackground) AxTileDefaults.backgroundColor() else Color.Transparent
     val onLightBackground =
-        backgroundColor.compositeOver(MaterialTheme.colorScheme.surface).luminance() > .5f
+        if (tileBgBrush != null) {
+            tileBgGradient.contentColor.luminance() < 0.5f
+        } else {
+            backgroundColor.compositeOver(MaterialTheme.colorScheme.surface).luminance() > .5f
+        }
     val shape = axQsControlShape(control, AxQsSpan(2, 2))
     BoxWithConstraints(
         modifier
@@ -125,7 +131,10 @@ fun LunarisQsWidgetCard(
             .then(
                 if (widget.showBackground)
                     Modifier.clip(shape)
-                        .background(backgroundColor)
+                        .then(
+                            if (tileBgBrush != null) Modifier.background(tileBgBrush)
+                            else Modifier.background(backgroundColor)
+                        )
                         .lunarisQsCosTileBorder(shape)
                 else Modifier
             ),

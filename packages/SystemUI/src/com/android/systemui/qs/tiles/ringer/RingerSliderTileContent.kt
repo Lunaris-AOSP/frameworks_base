@@ -90,6 +90,7 @@ import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
 import com.android.systemui.qs.panels.ui.compose.lunarisQsInsetBackground
 import com.android.systemui.qs.panels.ui.compose.lunarisTilePressAnimation
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
@@ -240,10 +241,12 @@ fun RingerSliderTileContent(
 
     val tileShape = animateRingerTileShape(currentRingerMode, isDndEnabled)
     val gradient = rememberLunarisQsGradient()
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     if (compact) {
         val active =
             interactable && (isDndEnabled || currentRingerMode == AudioManager.RINGER_MODE_NORMAL)
         val activeBrush = gradient.tileBrush()
+        val tileBgBrush = tileBgGradient.backgroundBrush()
         val strokeStyle = LocalLunarisQsTileStrokeStyle.current
         val scale = LocalTileScale.current
         val background = AxTileDefaults.backgroundColor()
@@ -255,18 +258,25 @@ fun RingerSliderTileContent(
         val foreground by
             animateColorAsState(
                 targetValue =
-                    if (!active) MaterialTheme.colorScheme.onSurface
-                    else if (activeBrush != null) gradient.contentColor
+                    if (!active) {
+                        if (tileBgGradient.enabled) tileBgGradient.contentColor
+                        else MaterialTheme.colorScheme.onSurface
+                    } else if (activeBrush != null) gradient.contentColor
                     else MaterialTheme.colorScheme.onPrimary,
                 label = "RingerTileForeground",
             )
+        val revealProgressProvider = remember(activeReveal) { { activeReveal.value } }
+        val backgroundColorProvider = remember(background) { { background } }
         val fillModifier =
             Modifier.lunarisQsActiveColorReveal(
                 brush = activeBrush ?: SolidColor(MaterialTheme.colorScheme.primary),
                 shape = tileShape,
-                progress = { activeReveal.value },
+                progress = revealProgressProvider,
                 insetWidth =
                     if (strokeStyle) LocalLunarisQsTileStrokeWidth.current * scale else 0.dp,
+                inactiveBrush = tileBgBrush,
+                inactiveColor = if (tileBgBrush == null) backgroundColorProvider else null,
+                activeHasAlpha = activeBrush != null && gradient.hasAlpha,
             )
         BoxWithConstraints(
             modifier =
@@ -276,7 +286,6 @@ fun RingerSliderTileContent(
                         interactable && (!isDndEnabled || isDndAvailable),
                     )
                     .clip(tileShape)
-                    .background(background)
                     .then(fillModifier)
                     .lunarisQsCosTileBorder(tileShape)
                     .borderOnFocus(MaterialTheme.colorScheme.secondary, tileShape.topEnd)
@@ -312,20 +321,28 @@ fun RingerSliderTileContent(
     val activeIcon =
         if (activeBrush != null) gradient.contentColor else MaterialTheme.colorScheme.onPrimary
     val neutralBg = AxTileDefaults.backgroundColor()
-    val neutralDot = MaterialTheme.colorScheme.onSurface
-    val background by
-        animateColorAsState(
-            targetValue = if (isDndEnabled) activeBg else neutralBg,
-            animationSpec = tween(durationMillis = 200),
-            label = "RingerBackground",
-        )
+    val tileBgBrush = tileBgGradient.backgroundBrush()
+    val neutralDot =
+        if (tileBgGradient.enabled) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
+    val dndReveal =
+        animateLunarisQsActiveReveal(active = isDndEnabled, label = "RingerDndBackgroundReveal")
+    val dndProgressProvider = remember(dndReveal) { { dndReveal.value } }
+    val neutralBgProvider = remember(neutralBg) { { neutralBg } }
     val trackAlignment = if (vertical) Alignment.TopCenter else Alignment.CenterStart
 
     BoxWithConstraints(
         modifier =
             modifier
-                .background(background, tileShape)
                 .clip(tileShape)
+                .lunarisQsActiveColorReveal(
+                    brush = activeBrush ?: SolidColor(activeBg),
+                    shape = tileShape,
+                    progress = dndProgressProvider,
+                    inactiveBrush = tileBgBrush,
+                    inactiveColor = if (tileBgBrush == null) neutralBgProvider else null,
+                    activeHasAlpha = activeBrush != null && gradient.hasAlpha,
+                )
                 .lunarisQsCosTileBorder(tileShape)
                 .then(interactionModifier),
         contentAlignment = trackAlignment,

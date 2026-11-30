@@ -44,6 +44,7 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.common.ui.drawable.CosTileBorderDrawable;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
 import com.android.systemui.util.DrawableDumpKt;
@@ -64,6 +65,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mCosTileBackgroundEnabled;
     private final boolean mDontModifyCorners;
     private Drawable mBackground;
+    private GradientDrawable mSolidFill;
+    @Nullable private LunarisQsTileBackgroundGradient mTileGradient;
+    @Nullable private NotificationTileGradientDrawable mGradientFill;
     private int mClipTopAmount;
     private int mTopOverlap;
     private int mBottomOverlap;
@@ -324,6 +328,36 @@ public class NotificationBackgroundView extends View implements Dumpable,
     public void setCosTileBackgroundEnabled(boolean enabled) {
         if (mCosTileBackgroundEnabled != enabled) {
             mCosTileBackgroundEnabled = enabled;
+            if (mTileGradient != null) updateBaseFill();
+            invalidate();
+        }
+    }
+
+    void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient,
+            boolean useGradient) {
+        if (mGradientFill != null && mGradientFill.getGradient() != gradient) {
+            mGradientFill = null;
+        }
+        LunarisQsTileBackgroundGradient applied = useGradient ? gradient : null;
+        if (mTileGradient == applied) return;
+        mTileGradient = applied;
+        updateBaseFill();
+    }
+
+    private void updateBaseFill() {
+        if (!(mBackground instanceof LayerDrawable layers)) return;
+        Drawable next = mSolidFill;
+        if (mTileGradient != null && !mCosTileBackgroundEnabled) {
+            if (mGradientFill == null) {
+                mGradientFill = new NotificationTileGradientDrawable(mTileGradient, mSolidFill);
+                mGradientFill.getPaint().setAntiAlias(!mExpandAnimationRunning);
+            }
+            next = mGradientFill;
+        }
+        Drawable previous = layers.getDrawable(0);
+        if (previous != next) {
+            next.setAlpha(previous.getAlpha());
+            layers.setDrawable(0, next);
             invalidate();
         }
     }
@@ -406,6 +440,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
      * the notion of a background independently of the regular View background..
      */
     public void setCustomBackground(Drawable background) {
+        int alpha = mTileGradient != null && mBackground != null ? mBackground.getAlpha() : 255;
         if (mBackground != null) {
             mBackground.setCallback(null);
             unscheduleDrawable(mBackground);
@@ -415,6 +450,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mBackground.mutate();
         if (mBackground != null) {
             mBackground.setCallback(this);
+            mSolidFill = (GradientDrawable) getBaseBackgroundLayer();
+            mGradientFill = null;
+            if (mTileGradient != null) updateBaseFill();
+            if (alpha != 255) mBackground.setAlpha(alpha);
             setTint(mTintColor);
         }
         if (mBackground instanceof RippleDrawable) {
@@ -482,12 +521,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     public void setTint(int tintColor) {
-        Drawable baseLayer = getBaseBackgroundLayer();
         if (mIsBlurSupported || mCosTileBackgroundEnabled) {
-            ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
+            mSolidFill.setColor(tintColor);
         } else {
-            baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
-            baseLayer.setTint(tintColor);
+            mSolidFill.setTintMode(PorterDuff.Mode.SRC_ATOP);
+            mSolidFill.setTint(tintColor);
         }
         mTintColor = tintColor;
         setStatefulColors();
@@ -621,8 +659,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mCosTileBorder.setCornerRadii(mCornerRadii);
         if (mBackground instanceof LayerDrawable layerDrawable) {
+            mSolidFill.setCornerRadii(mCornerRadii);
+            if (mGradientFill != null) mGradientFill.setCornerRadii(mCornerRadii);
             int numberOfLayers = layerDrawable.getNumberOfLayers();
-            for (int i = 0; i < numberOfLayers; i++) {
+            for (int i = 1; i < numberOfLayers; i++) {
                 GradientDrawable gradientDrawable = (GradientDrawable) layerDrawable.getDrawable(i);
                 gradientDrawable.setCornerRadii(mCornerRadii);
             }
@@ -657,12 +697,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     public void setExpandAnimationRunning(boolean running) {
         mExpandAnimationRunning = running;
-        if (mBackground instanceof LayerDrawable) {
-            GradientDrawable gradientDrawable =
-                    (GradientDrawable) ((LayerDrawable) mBackground).getDrawable(0);
+        if (mSolidFill != null) {
             // Speed optimization: disable AA if transfer mode is not SRC_OVER. AA is not easy to
             // spot during animation anyways.
-            gradientDrawable.setAntiAlias(!running);
+            mSolidFill.setAntiAlias(!running);
+            if (mGradientFill != null) mGradientFill.getPaint().setAntiAlias(!running);
         }
         if (!mExpandAnimationRunning) {
             setDrawableAlpha(mDrawableAlpha);

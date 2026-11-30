@@ -101,13 +101,15 @@ internal fun LunarisBoxMediaPlayer(
     hasMultipleSessions: Boolean,
     motionArt: File? = null,
     motionArtPlaying: Boolean = false,
+    tileForeground: Color = MaterialTheme.colorScheme.onSurface,
+    tileSecondaryForeground: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val artwork = session?.background
     val hasArtwork = artwork != null || motionArt != null
-    val foreground = if (hasArtwork) Color.White else MaterialTheme.colorScheme.onSurface
+    val foreground = if (hasArtwork) Color.White else tileForeground
     val secondary =
         if (hasArtwork) Color.White.copy(alpha = 0.7f)
-        else MaterialTheme.colorScheme.onSurfaceVariant
+        else tileSecondaryForeground
     val title =
         session?.title?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.lunaris_qs_media_not_playing)

@@ -33,6 +33,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsGradientSettings
+import com.android.systemui.qs.panels.shared.model.LunarisQsTileBackgroundGradientSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsPhotoFrame
@@ -353,15 +354,68 @@ constructor(
                                 secureSettings
                                     .getIntForUser(GRADIENT_ROTATION, 0, user.id)
                                     .coerceIn(0, 360),
-                            startColor =
-                                secureSettings.getIntForUser(GRADIENT_START_COLOR, 0, user.id),
-                            endColor = secureSettings.getIntForUser(GRADIENT_END_COLOR, 0, user.id),
+                            startColor = optionalColorSetting(GRADIENT_START_COLOR, user.id),
+                            endColor = optionalColorSetting(GRADIENT_END_COLOR, user.id),
                         )
                     }
             }
             .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsGradientSettings())
+
+    val tileBackgroundGradientSettings: StateFlow<LunarisQsTileBackgroundGradientSettings> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                secureSettings
+                    .observerFlow(
+                        user.id,
+                        TILE_BG_GRADIENT_ENABLED,
+                        TILE_BG_GRADIENT_NOTIFICATIONS,
+                        TILE_BG_GRADIENT_COLOR_MODE,
+                        TILE_BG_GRADIENT_AUTO_STYLE,
+                        TILE_BG_GRADIENT_ROTATION,
+                        TILE_BG_GRADIENT_START_COLOR,
+                        TILE_BG_GRADIENT_END_COLOR,
+                    )
+                    .onStart { emit(Unit) }
+                    .map {
+                        LunarisQsTileBackgroundGradientSettings(
+                            enabled =
+                                secureSettings.getIntForUser(
+                                    TILE_BG_GRADIENT_ENABLED,
+                                    0,
+                                    user.id,
+                                ) != 0,
+                            colorMode =
+                                secureSettings
+                                    .getIntForUser(TILE_BG_GRADIENT_COLOR_MODE, 0, user.id)
+                                    .coerceIn(0, 1),
+                            autoStyle =
+                                secureSettings
+                                    .getIntForUser(TILE_BG_GRADIENT_AUTO_STYLE, 0, user.id)
+                                    .coerceIn(0, 1),
+                            rotation =
+                                secureSettings
+                                    .getIntForUser(TILE_BG_GRADIENT_ROTATION, 0, user.id)
+                                    .coerceIn(0, 360),
+                            startColor = optionalColorSetting(TILE_BG_GRADIENT_START_COLOR, user.id),
+                            endColor = optionalColorSetting(TILE_BG_GRADIENT_END_COLOR, user.id),
+                            applyToNotifications =
+                                secureSettings.getIntForUser(
+                                    TILE_BG_GRADIENT_NOTIFICATIONS,
+                                    0,
+                                    user.id,
+                                ) != 0,
+                        )
+                    }
+            }
+            .flowOn(backgroundDispatcher)
+            .distinctUntilChanged()
+            .stateIn(
+                applicationScope,
+                SharingStarted.Eagerly,
+                LunarisQsTileBackgroundGradientSettings(),
+            )
 
     val tileStyle: StateFlow<AxQsTileStyle> =
         intSetting(TILE_STYLE, AxQsTileStyle.PILL.settingValue)
@@ -756,6 +810,27 @@ constructor(
 
     fun setGradientEndColor(color: Int) = putInt(GRADIENT_END_COLOR, color)
 
+    fun setTileBackgroundGradientEnabled(enabled: Boolean) =
+        putInt(TILE_BG_GRADIENT_ENABLED, enabled.toSetting())
+
+    fun setTileBackgroundGradientNotifications(enabled: Boolean) =
+        putInt(TILE_BG_GRADIENT_NOTIFICATIONS, enabled.toSetting())
+
+    fun setTileBackgroundGradientColorMode(mode: Int) =
+        putInt(TILE_BG_GRADIENT_COLOR_MODE, mode.coerceIn(0, 1))
+
+    fun setTileBackgroundGradientAutoStyle(style: Int) =
+        putInt(TILE_BG_GRADIENT_AUTO_STYLE, style.coerceIn(0, 1))
+
+    fun setTileBackgroundGradientRotation(rotation: Int) =
+        putInt(TILE_BG_GRADIENT_ROTATION, rotation.coerceIn(0, 360))
+
+    fun setTileBackgroundGradientStartColor(color: Int) =
+        putInt(TILE_BG_GRADIENT_START_COLOR, color)
+
+    fun setTileBackgroundGradientEndColor(color: Int) =
+        putInt(TILE_BG_GRADIENT_END_COLOR, color)
+
     fun setTileStyle(style: AxQsTileStyle) = putInt(TILE_STYLE, style.settingValue)
 
     fun setBluetoothTileStyle(style: LunarisQsBluetoothTileStyle) =
@@ -1145,6 +1220,9 @@ constructor(
         }
     }
 
+    private fun optionalColorSetting(key: String, userId: Int): Int? =
+        secureSettings.getStringForUser(key, userId)?.toIntOrNull()
+
     private fun Boolean.toSetting(): Int = if (this) 1 else 0
 
     private fun spansKey(layout: AxQsLayout): String = SPANS_KEYS.getValue(layout)
@@ -1254,6 +1332,13 @@ constructor(
         private const val GRADIENT_ROTATION = "ax_qs_gradient_rotation"
         private const val GRADIENT_START_COLOR = "ax_qs_gradient_start_color"
         private const val GRADIENT_END_COLOR = "ax_qs_gradient_end_color"
+        private const val TILE_BG_GRADIENT_ENABLED = "ax_qs_tile_bg_gradient_enabled"
+        private const val TILE_BG_GRADIENT_NOTIFICATIONS = "ax_qs_tile_bg_gradient_notifications"
+        private const val TILE_BG_GRADIENT_COLOR_MODE = "ax_qs_tile_bg_gradient_color_mode"
+        private const val TILE_BG_GRADIENT_AUTO_STYLE = "ax_qs_tile_bg_gradient_auto_style"
+        private const val TILE_BG_GRADIENT_ROTATION = "ax_qs_tile_bg_gradient_rotation"
+        private const val TILE_BG_GRADIENT_START_COLOR = "ax_qs_tile_bg_gradient_start_color"
+        private const val TILE_BG_GRADIENT_END_COLOR = "ax_qs_tile_bg_gradient_end_color"
         const val TILE_STYLE = "ax_qs_tile_style"
         private const val BLUETOOTH_TILE_STYLE = "lunaris_qs_bluetooth_tile_style"
         private const val MEDIA_STYLE = "ax_qs_media_style"

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.compose.animation.Expandable
+import com.android.compose.animation.rememberExpandableController
 import com.android.compose.gesture.gesturesDisabled
 import com.android.systemui.animation.Expandable as SystemUiExpandable
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
@@ -104,10 +106,10 @@ internal fun AxQsCompactFooter(
             CompactFooterButton(
                 onClick = viewModel::onForegroundServicesButtonClicked,
                 modifier = Modifier.sysuiResTag("fgs_manager_button"),
-            ) {
+            ) { contentColor ->
                 Text(
                     text = count.toString(),
-                    color = ShadeHeader.Colors.textColor,
+                    color = contentColor,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.clearAndSetSemantics { contentDescription = description },
                 )
@@ -122,11 +124,11 @@ internal fun AxQsCompactFooter(
                 onClick = { editViewModel.onButtonClick() },
                 onLongClick = { editViewModel.onButtonLongClick() },
                 modifier = Modifier.sysuiResTag("qs_edit_mode_button"),
-            ) {
+            ) { contentColor ->
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = stringResource(R.string.accessibility_quick_settings_edit),
-                    tint = ShadeHeader.Colors.textColor,
+                    tint = contentColor,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -154,14 +156,20 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
             ?: remember(context.resources, count) {
                 icuMessageFormat(context.resources, R.string.fgs_manager_footer_label, count)
             }
-    val textColor = ShadeHeader.Colors.textColor
+    val gradient = rememberLunarisQsTileBackgroundGradient()
+    val textColor = if (gradient.enabled) gradient.contentColor else ShadeHeader.Colors.textColor
     val onClick: ((SystemUiExpandable) -> Unit)? =
         if (security != null) security.onClick?.let { click -> { click(context, it) } }
         else viewModel::onForegroundServicesButtonClicked
     Expandable(
-        color = Color.Transparent,
-        borderStroke = BorderStroke(1.dp, textColor.copy(alpha = 0.2f)),
-        shape = CircleShape,
+        controller =
+            rememberExpandableController(
+                color = { Color.Transparent },
+                shape = CircleShape,
+                contentColor = textColor,
+                borderStroke = BorderStroke(1.dp, textColor.copy(alpha = 0.2f)),
+                backgroundBrush = gradient.backgroundBrush(),
+            ),
         onClick = onClick,
         modifier =
             Modifier.fillMaxWidth()
@@ -204,15 +212,19 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
 private fun CompactFooterIcon(
     model: FooterActionsButtonViewModel?,
     modifier: Modifier = Modifier,
-    iconColor: Color = ShadeHeader.Colors.textColor,
+    iconColor: Color? = null,
 ) {
     if (model == null) return
     CompactFooterButton(
         onClick = model.onClick,
         onLongClick = model.onLongClick,
         modifier = modifier,
-    ) {
-        SystemUiIcon(icon = model.icon, tint = iconColor, modifier = Modifier.size(20.dp))
+    ) { contentColor ->
+        SystemUiIcon(
+            icon = model.icon,
+            tint = iconColor ?: contentColor,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -221,16 +233,14 @@ private fun CompactFooterButton(
     onClick: (SystemUiExpandable) -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: ((SystemUiExpandable) -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable (Color) -> Unit,
 ) {
-    Expandable(
-        color = AxTileDefaults.backgroundColor(),
-        shape = CircleShape,
+    AxHeaderButton(
+        buttonSize = 40.dp,
+        minimumInteractiveSize = LocalMinimumInteractiveComponentSize.current,
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.semantics { role = Role.Button },
-        useModifierBasedImplementation = true,
-    ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { content() }
-    }
+        modifier = modifier,
+        content = content,
+    )
 }

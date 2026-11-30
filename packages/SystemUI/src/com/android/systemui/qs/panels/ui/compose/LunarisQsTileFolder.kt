@@ -104,6 +104,9 @@ internal fun ContentScope.LunarisQsTileFolder(
     val panelStyle by rememberUpdatedState(LocalAxQsTileStyle.current)
     val blurEnabled by rememberUpdatedState(LocalBlurEnabled.current)
     val gradientSettings by rememberUpdatedState(LocalLunarisQsGradientSettings.current)
+    val resolvedGradient by rememberUpdatedState(LocalLunarisQsGradient.current)
+    val tileBgGradientSettings by rememberUpdatedState(LocalLunarisQsTileBgGradientSettings.current)
+    val resolvedTileBgGradient by rememberUpdatedState(LocalLunarisQsTileBackgroundGradient.current)
     val tileStrokeStyle by rememberUpdatedState(LocalLunarisQsTileStrokeStyle.current)
     val tileStrokeWidth by rememberUpdatedState(LocalLunarisQsTileStrokeWidth.current)
     val cosTileBackground by rememberUpdatedState(LocalLunarisQsCosTileBackground.current)
@@ -137,6 +140,11 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalBlurEnabled provides blurEnabled,
                                 LocalAxBlurEnabled provides blurEnabled,
                                 LocalLunarisQsGradientSettings provides gradientSettings,
+                                LocalLunarisQsGradient provides resolvedGradient,
+                                LocalLunarisQsTileBgGradientSettings provides
+                                    tileBgGradientSettings,
+                                LocalLunarisQsTileBackgroundGradient provides
+                                    resolvedTileBgGradient,
                                 LocalLunarisQsTileStrokeStyle provides tileStrokeStyle,
                                 LocalLunarisQsTileStrokeWidth provides tileStrokeWidth,
                                 LocalLunarisQsCosTileBackground provides cosTileBackground,
@@ -191,7 +199,11 @@ internal fun ContentScope.LunarisQsTileFolder(
             tileContent = { spec, index ->
                 val tile = bySpec[spec]
                 if (tile == null) {
-                    LunarisFolderUnavailableTile(AxTileDefaults.folderPreviewTileBackgroundColor())
+                    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+                    LunarisFolderUnavailableTile(
+                        if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+                        else AxTileDefaults.folderPreviewTileBackgroundColor()
+                    )
                 } else if (index < directCount) {
                     this@LunarisQsTileFolder.LunarisFolderLiveTile(tile, preview = true)
                 } else {
@@ -212,9 +224,13 @@ internal fun LunarisFolderPreview(
     tileContent: @Composable (String, Int) -> Unit,
 ) {
     val shape = axQsTileShape(span, LocalAxQsTileStyle.current)
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val tileBgBrush = tileBgGradient.backgroundBrush()
     val previewContent: @Composable (Modifier) -> Unit = { contentModifier ->
         val surfaceModifier =
-            if (onClick == null) {
+            if (tileBgBrush != null) {
+                Modifier.background(tileBgBrush)
+            } else if (onClick == null) {
                 Modifier.background(AxTileDefaults.backgroundColor())
             } else {
                 // Expandable draws the folder surface itself. Avoid painting the translucent
@@ -245,7 +261,9 @@ internal fun LunarisFolderPreview(
                     Icons.Filled.Folder,
                     stringResource(R.string.lunaris_qs_tile_folder),
                     modifier = Modifier.size(40.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint =
+                        if (tileBgGradient.enabled) tileBgGradient.contentColor
+                        else MaterialTheme.colorScheme.onSurface,
                 )
             } else {
                 val members = LunarisQsTileFolderController.previewSpecs(specs, span)
@@ -367,7 +385,7 @@ internal fun LunarisFolderPreview(
     }
     if (onClick != null) {
         Expandable(
-            color = AxTileDefaults.backgroundColor(),
+            color = if (tileBgBrush != null) Color.Transparent else AxTileDefaults.backgroundColor(),
             shape = shape,
             modifier = modifier.fillMaxSize(),
             onClick = onClick,
@@ -392,6 +410,14 @@ private fun ContentScope.LunarisFolderLiveTile(tile: TileViewModel, preview: Boo
         } else {
             null
         }
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val previewInactiveBackground =
+        if (preview) {
+            if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+            else AxTileDefaults.folderPreviewTileBackgroundColor()
+        } else {
+            null
+        }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         this@LunarisFolderLiveTile.AxTile(
             tile = tile,
@@ -400,8 +426,7 @@ private fun ContentScope.LunarisFolderLiveTile(tile: TileViewModel, preview: Boo
             fillHeight = true,
             tileShapeOverride = shape,
             strokeStyle = false,
-            inactiveBackgroundColor =
-                if (preview) AxTileDefaults.folderPreviewTileBackgroundColor() else null,
+            inactiveBackgroundColor = previewInactiveBackground,
             compactIconSize = minOf(maxWidth, maxHeight) * 0.46f,
             squishiness = { 1f },
             coroutineScope = scope,
@@ -416,11 +441,15 @@ private fun ContentScope.LunarisFolderLiveTile(tile: TileViewModel, preview: Boo
 @Composable
 private fun LunarisFolderSmallTile(tile: TileViewModel) {
     val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val previewTileBg =
+        if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+        else AxTileDefaults.folderPreviewTileBackgroundColor()
     val colors =
         AxTileColorsDefaults.getColorForState(
             state.toUiState(LocalResources.current),
             iconOnly = true,
-            inactiveBackgroundColor = AxTileDefaults.folderPreviewTileBackgroundColor(),
+            inactiveBackgroundColor = previewTileBg,
         )
     val context = LocalContext.current
     val provider = state.toIconProvider()
@@ -432,23 +461,28 @@ private fun LunarisFolderSmallTile(tile: TileViewModel) {
     val isActive = state.state == STATE_ACTIVE
     val activeReveal =
         animateLunarisQsActiveReveal(active = isActive, label = "LunarisFolderSmallTileReveal")
-    val baseColor by
+    val baseColor =
         animateColorAsState(
             if (state.state == STATE_UNAVAILABLE) colors.background
-            else AxTileDefaults.folderPreviewTileBackgroundColor(),
+            else previewTileBg,
             label = "LunarisFolderSmallTileBackground",
         )
-    val activeBrush =
-        rememberLunarisQsGradient().tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
+    val activeGradient = rememberLunarisQsGradient()
+    val activeTileBrush = activeGradient.tileBrush()
+    val activeBrush = activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
     val shape = animateAxQsInsetTileShape(isActive)
+    val revealProgressProvider = remember(activeReveal) { { activeReveal.value } }
+    val baseColorProvider = remember(baseColor) { { baseColor.value } }
     Box(
         Modifier.fillMaxSize()
             .clearAndSetSemantics {}
-            .background(baseColor, shape)
+            .clip(shape)
             .lunarisQsActiveColorReveal(
                 brush = activeBrush,
                 shape = shape,
-                progress = { activeReveal.value },
+                progress = revealProgressProvider,
+                inactiveColor = baseColorProvider,
+                activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha,
             )
             .lunarisQsCosTileBorder(
                 shape = shape,

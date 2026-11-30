@@ -120,9 +120,21 @@ object AxTileDefaults {
 
     @Composable
     fun dividerColor(state: Int): Color {
+        val activeGradient = rememberLunarisQsGradient()
+        val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
         return when (state) {
-            STATE_ACTIVE -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
-            STATE_INACTIVE -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+            STATE_ACTIVE -> {
+                val fg =
+                    if (activeGradient.tileBrush() != null) activeGradient.contentColor
+                    else MaterialTheme.colorScheme.onPrimary
+                fg.copy(alpha = 0.2f)
+            }
+            STATE_INACTIVE -> {
+                val fg =
+                    if (tileBgGradient.enabled) tileBgGradient.contentColor
+                    else MaterialTheme.colorScheme.onSurface
+                fg.copy(alpha = 0.15f)
+            }
             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f)
         }
     }
@@ -281,15 +293,21 @@ fun AxLargeTileContent(
                         active = tileState == STATE_ACTIVE,
                         label = "AxQsDualTargetIconActiveReveal",
                     )
+                val activeGradient = rememberLunarisQsGradient()
+                val activeTileBrush = activeGradient.tileBrush()
                 val activeIconBrush =
-                    rememberLunarisQsGradient().tileBrush()
-                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                    activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
+                val revealProgressProvider =
+                    remember(iconActiveReveal) { { iconActiveReveal.value } }
+                val iconBgColorProvider =
+                    remember(animatedIconBackgroundColor) { { animatedIconBackgroundColor.value } }
                 Modifier.clip(iconShape)
-                    .drawBehind { drawRect(animatedIconBackgroundColor.value) }
                     .lunarisQsActiveColorReveal(
                         brush = activeIconBrush,
                         shape = iconShape,
-                        progress = { iconActiveReveal.value },
+                        progress = revealProgressProvider,
+                        inactiveColor = iconBgColorProvider,
+                        activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha,
                     )
             } else {
                 Modifier
@@ -474,12 +492,16 @@ private fun AxCenteredDeviceTileContent(
             contentAlignment = Alignment.Center,
         ) {
             if (iconOnlyActiveColor) {
+                val activeGradient = rememberLunarisQsGradient()
+                val activeTileBrush = activeGradient.tileBrush()
                 val activeIconBrush =
-                    rememberLunarisQsGradient().tileBrush()
-                        ?: SolidColor(MaterialTheme.colorScheme.primary)
+                    activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
+                val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
                 val iconBaseColor =
                     if (tileState == STATE_UNAVAILABLE) {
                         colors.iconBackground
+                    } else if (tileBgGradient.enabled) {
+                        tileBgGradient.insetTileColor()
                     } else {
                         LocalAndroidColorScheme.current.surfaceEffect2
                     }
@@ -489,6 +511,7 @@ private fun AxCenteredDeviceTileContent(
                             inactiveColor = iconBaseColor,
                             active = tileState == STATE_ACTIVE,
                             activeBrush = activeIconBrush,
+                            activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha,
                         )
                 )
             }
@@ -554,10 +577,13 @@ private fun AxLargeTileIcon(
 ) {
     val longPressLabel = if (onLongClick != null) longPressLabelSettings() else null
     val focusBorderColor = MaterialTheme.colorScheme.secondary
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     val chipColor =
         if (iconOnlyActiveColor) {
             if (tileState == STATE_UNAVAILABLE) {
                 colors.iconBackground
+            } else if (tileBgGradient.enabled) {
+                tileBgGradient.insetTileColor()
             } else {
                 LocalAndroidColorScheme.current.surfaceEffect2
             }
@@ -570,13 +596,15 @@ private fun AxLargeTileIcon(
         }
     val iconBackgroundModifier =
         if (iconOnlyActiveColor) {
+            val activeGradient = rememberLunarisQsGradient()
+            val activeTileBrush = activeGradient.tileBrush()
             val activeIconBrush =
-                rememberLunarisQsGradient().tileBrush()
-                    ?: SolidColor(MaterialTheme.colorScheme.primary)
+                activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
             Modifier.lunarisQsAnimatedIconBackground(
                 inactiveColor = chipColor,
                 active = tileState == STATE_ACTIVE,
                 activeBrush = activeIconBrush,
+                activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha,
             )
         } else {
             val animatedChipColor =

@@ -17,11 +17,10 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -43,14 +42,18 @@ internal fun Modifier.lunarisQsAnimatedIconBackground(
     inactiveColor: Color,
     active: Boolean,
     activeBrush: Brush,
+    activeHasAlpha: Boolean = false,
 ): Modifier {
-    val animatedColor by animateColorAsState(inactiveColor, label = "LunarisQsIconBackground")
+    val animatedColor = animateColorAsState(inactiveColor, label = "LunarisQsIconBackground")
     val activeReveal =
         animateLunarisQsActiveReveal(active = active, label = "LunarisQsIconActiveReveal")
-    return background(animatedColor, CircleShape)
-        .lunarisQsActiveColorReveal(
-            brush = activeBrush,
-            shape = CircleShape,
-            progress = { activeReveal.value },
-        )
+    val progressProvider = remember(activeReveal) { { activeReveal.value } }
+    val colorProvider = remember(animatedColor) { { animatedColor.value } }
+    return lunarisQsActiveColorReveal(
+        brush = activeBrush,
+        shape = CircleShape,
+        progress = progressProvider,
+        inactiveColor = colorProvider,
+        activeHasAlpha = activeHasAlpha,
+    )
 }

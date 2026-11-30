@@ -84,6 +84,7 @@ constructor(
     dumpManager: DumpManager,
 ) : FlowDumperImpl(dumpManager) {
     val isShadeAnyExpanded = shadeInteractor.isShadeAnyExpanded
+    val isShowingOnLockscreen = notificationStackInteractor.isShowingOnLockscreen
 
     private val hideFooterForQsFullscreen: Flow<Boolean> =
         shadeInteractor.isQsFullscreen.combine(

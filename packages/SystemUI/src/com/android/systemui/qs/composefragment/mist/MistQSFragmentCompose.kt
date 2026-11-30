@@ -215,12 +215,17 @@ import com.android.systemui.qs.panels.ui.compose.LocalAxTileHaptic
 import com.android.systemui.qs.panels.ui.compose.LocalAxVolumeSliderHaptic
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
+import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBgGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalQsScrollGestureStart
 import com.android.systemui.qs.panels.ui.compose.LunarisSplitQsPage
 import com.android.systemui.qs.panels.ui.compose.LunarisSplitQsPager
@@ -475,6 +480,13 @@ constructor(
                                 }
                             }
                 ) {
+                    val activeGradient = rememberLunarisQsGradient(axQsViewModel.gradientSettings)
+                    val tileBackgroundGradient =
+                        rememberLunarisQsTileBackgroundGradient(
+                            settings = axQsViewModel.tileBackgroundGradientSettings,
+                            cosTileBackground = axQsViewModel.cosTileBackground,
+                            blurEnabled = blurEnabled,
+                        )
                     CompositionLocalProvider(
                         LocalBlurEnabled provides blurEnabled,
                         LocalAxBlurEnabled provides blurEnabled,
@@ -489,6 +501,10 @@ constructor(
                             axQsViewModel.fullColorDualTargetTiles,
                         LocalLunarisQsBluetoothTileStyle provides axQsViewModel.bluetoothTileStyle,
                         LocalLunarisQsGradientSettings provides axQsViewModel.gradientSettings,
+                        LocalLunarisQsGradient provides activeGradient,
+                        LocalLunarisQsTileBgGradientSettings provides
+                            axQsViewModel.tileBackgroundGradientSettings,
+                        LocalLunarisQsTileBackgroundGradient provides tileBackgroundGradient,
                         LocalLunarisQsTileStrokeStyle provides axQsViewModel.tileStrokeStyle,
                         LocalLunarisQsTileStrokeWidth provides axQsViewModel.tileStrokeWidth.dp,
                         LocalLunarisQsSliderStrokeStyle provides axQsViewModel.sliderStrokeStyle,

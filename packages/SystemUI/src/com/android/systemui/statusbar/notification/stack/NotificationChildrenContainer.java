@@ -27,6 +27,7 @@ import android.graphics.Path;
 import android.graphics.Path.Direction;
 import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Trace;
 import android.service.notification.StatusBarNotification;
 import android.util.ArrayMap;
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.ComposeView;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.widget.NotificationExpandButton;
 import com.android.systemui.Flags;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.CrossFadeHelper;
@@ -61,6 +63,7 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 import com.android.systemui.statusbar.notification.row.HybridGroupManager;
 import com.android.systemui.statusbar.notification.row.HybridNotificationView;
+import com.android.systemui.statusbar.notification.row.NotificationTileGradientDrawable;
 import com.android.systemui.statusbar.notification.row.shared.AsyncGroupHeaderViewInflation;
 import com.android.systemui.statusbar.notification.row.ui.viewmodel.BundleHeaderViewModel;
 import com.android.systemui.statusbar.notification.row.wrapper.BundleHeaderViewWrapper;
@@ -140,6 +143,7 @@ public class NotificationChildrenContainer extends ViewGroup
 
     private NotificationHeaderView mGroupHeader;
     private NotificationHeaderViewWrapper mGroupHeaderWrapper;
+    @Nullable private Drawable mGroupHeaderBackground;
     private NotificationHeaderView mMinimizedGroupHeader;
     private NotificationHeaderViewWrapper mMinimizedGroupHeaderWrapper;
     private NotificationGroupingUtil mGroupingUtil;
@@ -471,17 +475,7 @@ public class NotificationChildrenContainer extends ViewGroup
             Trace.beginSection("recreateHeader#apply");
             mGroupHeader = (NotificationHeaderView) header.apply(getContext(), this);
             Trace.endSection();
-            mGroupHeader.findViewById(com.android.internal.R.id.expand_button)
-                    .setVisibility(VISIBLE);
-            mGroupHeader.setOnClickListener(mHeaderClickListener);
-            mGroupHeaderWrapper =
-                    (NotificationHeaderViewWrapper) NotificationViewWrapper.wrap(
-                            getContext(),
-                            mGroupHeader,
-                            mContainingNotification);
-            mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
-            addView(mGroupHeader, 0);
-            invalidate();
+            attachGroupHeader();
         } else {
             Trace.beginSection("recreateHeader#reapply");
             header.reapply(getContext(), mGroupHeader);
@@ -504,12 +498,26 @@ public class NotificationChildrenContainer extends ViewGroup
         }
     }
 
+    private void attachGroupHeader() {
+        mGroupHeader.findViewById(com.android.internal.R.id.expand_button).setVisibility(VISIBLE);
+        mGroupHeader.setOnClickListener(mHeaderClickListener);
+        mGroupHeaderWrapper = (NotificationHeaderViewWrapper) NotificationViewWrapper.wrap(
+                getContext(), mGroupHeader, mContainingNotification);
+        mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
+        addView(mGroupHeader, 0);
+        if (mContainingNotification.getGroupHeaderTileGradient() != null) {
+            updateHeaderForExpansion(true);
+        }
+        invalidate();
+    }
+
     private void removeGroupHeader() {
         if (mGroupHeader == null) {
             return;
         }
         removeView(mGroupHeader);
         mGroupHeader = null;
+        mGroupHeaderBackground = null;
         mGroupHeaderWrapper = null;
     }
 
@@ -609,17 +617,7 @@ public class NotificationChildrenContainer extends ViewGroup
         }
 
         mGroupHeader = headerView;
-        mGroupHeader.findViewById(com.android.internal.R.id.expand_button)
-                .setVisibility(VISIBLE);
-        mGroupHeader.setOnClickListener(mHeaderClickListener);
-        mGroupHeaderWrapper =
-                (NotificationHeaderViewWrapper) NotificationViewWrapper.wrap(
-                        getContext(),
-                        mGroupHeader,
-                        mContainingNotification);
-        mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
-        addView(mGroupHeader, 0);
-        invalidate();
+        attachGroupHeader();
 
         mGroupHeaderWrapper.setExpanded(mChildrenExpanded);
         mGroupHeaderWrapper.onContentUpdated(mContainingNotification);
@@ -1532,6 +1530,23 @@ public class NotificationChildrenContainer extends ViewGroup
         return mMinimizedGroupHeaderWrapper;
     }
 
+    @Nullable
+    private Drawable headerBackground(boolean expanded, @Nullable Drawable current) {
+        if (!expanded) return null;
+        LunarisQsTileBackgroundGradient gradient =
+                mContainingNotification.getGroupHeaderTileGradient();
+        if (gradient == null) {
+            int color = mContainingNotification.calculateBgColor();
+            if (current instanceof ColorDrawable fill && fill.getColor() == color) return fill;
+            return new ColorDrawable(color);
+        }
+        if (current instanceof NotificationTileGradientDrawable fill
+                && fill.getGradient() == gradient) {
+            return fill;
+        }
+        return new NotificationTileGradientDrawable(gradient, null);
+    }
+
     /**
      * Called when a groups expansion changes to adjust the background of the header view.
      *
@@ -1539,22 +1554,16 @@ public class NotificationChildrenContainer extends ViewGroup
      */
     public void updateHeaderForExpansion(boolean expanded) {
         if (mGroupHeader != null) {
-            if (expanded) {
-                ColorDrawable cd = new ColorDrawable();
-                cd.setColor(mContainingNotification.calculateBgColor());
-                mGroupHeader.setHeaderBackgroundDrawable(cd);
-            } else {
-                mGroupHeader.setHeaderBackgroundDrawable(null);
+            Drawable background = headerBackground(expanded, mGroupHeaderBackground);
+            if (background != mGroupHeaderBackground
+                    || (background == null && mGroupHeader.getOutlineProvider() != null)) {
+                mGroupHeaderBackground = background;
+                mGroupHeader.setHeaderBackgroundDrawable(background);
             }
         }
         if (mBundleHeaderViewModel != null) {
-            if (expanded) {
-                ColorDrawable cd = new ColorDrawable();
-                cd.setColor(mContainingNotification.calculateBgColor());
-                mBundleHeaderViewModel.setBackgroundDrawable(cd);
-            } else {
-                mBundleHeaderViewModel.setBackgroundDrawable(null);
-            }
+            mBundleHeaderViewModel.setBackgroundDrawable(
+                    headerBackground(expanded, mBundleHeaderViewModel.getBackgroundDrawable()));
             updateBundleHeaderBlur();
         }
     }
@@ -1745,10 +1754,7 @@ public class NotificationChildrenContainer extends ViewGroup
         if (!AsyncGroupHeaderViewInflation.isEnabled()) {
             // When Async header inflation is enabled, we do not reinflate headers because they are
             // inflated from the background thread
-            if (mGroupHeader != null) {
-                removeView(mGroupHeader);
-                mGroupHeader = null;
-            }
+            removeGroupHeader();
             if (mMinimizedGroupHeader != null) {
                 removeView(mMinimizedGroupHeader);
                 mMinimizedGroupHeader = null;

@@ -73,6 +73,10 @@ internal fun LunarisBrightnessTile(
     val hasAutoBrightness =
         booleanResource(com.android.internal.R.bool.config_automatic_brightness_available)
     val scope = rememberCoroutineScope()
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val innerTrackColor =
+        if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+        else AxTileDefaults.sliderTileInnerBackgroundColor()
     LunarisSliderTile(
         modifier = modifier,
         interactive = interactive,
@@ -84,7 +88,8 @@ internal fun LunarisBrightnessTile(
                 entranceProgress = entranceProgress,
                 interactive = interactive,
                 longPressEnabled = false,
-                inactiveTrackColor = AxTileDefaults.sliderTileInnerBackgroundColor(),
+                inactiveTrackColor = innerTrackColor,
+                useTileBackgroundGradient = false,
                 modifier = Modifier.fillMaxSize(),
             )
         },
@@ -126,6 +131,10 @@ internal fun LunarisVolumeTile(
     val mode by
         ringer.ringerModeChanges.collectAsStateWithLifecycle(initialValue = ringer.currentMode)
     val zenMuted by ringer.isZenMuted.collectAsStateWithLifecycle()
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val innerTrackColor =
+        if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+        else AxTileDefaults.sliderTileInnerBackgroundColor()
     LunarisSliderTile(
         modifier = modifier,
         interactive = interactive,
@@ -137,7 +146,8 @@ internal fun LunarisVolumeTile(
                     sliderStyle = sliderStyle,
                     interactive = interactive,
                     longPressEnabled = false,
-                    inactiveTrackColor = AxTileDefaults.sliderTileInnerBackgroundColor(),
+                    inactiveTrackColor = innerTrackColor,
+                    useTileBackgroundGradient = false,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -178,10 +188,14 @@ private fun LunarisSliderTile(
     buttons: @Composable (Dp) -> Unit,
 ) {
     val shape = axQsTileShape(AxQsSpan.SliderTile, LocalAxQsTileStyle.current)
+    val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     BoxWithConstraints(
         modifier.fillMaxSize()
             .clip(shape)
-            .background(AxTileDefaults.backgroundColor())
+            .then(
+                if (tileBgBrush != null) Modifier.background(tileBgBrush)
+                else Modifier.background(AxTileDefaults.backgroundColor())
+            )
             .lunarisQsCosTileBorder(shape)
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
         contentAlignment = Alignment.Center,

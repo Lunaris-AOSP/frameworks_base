@@ -99,6 +99,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileColors
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
+import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.usesIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.useAxQsCircleCells
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
@@ -804,21 +805,36 @@ fun AxQsEditTile(
         return
     }
     val tileBg = AxTileDefaults.backgroundColor()
+    val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
+    val tileBgBrush = tileBgGradient.backgroundBrush()
+    val foreground =
+        if (tileBgGradient.enabled) tileBgGradient.contentColor
+        else MaterialTheme.colorScheme.onSurface
     val colors =
         TileColors(
             background = tileBg,
             iconBackground =
-                if (usesIconOnlyActiveColor(span))
-                    LocalAndroidColorScheme.current.surfaceEffect2
-                else Color.Transparent,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurfaceVariant,
-            icon = MaterialTheme.colorScheme.onSurface,
-            outline = MaterialTheme.colorScheme.onSurface,
+                if (usesIconOnlyActiveColor(span)) {
+                    if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
+                    else LocalAndroidColorScheme.current.surfaceEffect2
+                } else Color.Transparent,
+            label = foreground,
+            secondaryLabel =
+                if (tileBgGradient.enabled) foreground.copy(alpha = 0.8f)
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            icon = foreground,
+            outline = foreground,
         )
     val shape = axQsTileShape(span, LocalAxQsTileStyle.current)
     BoxWithConstraints(
-        modifier = modifier.clip(shape).background(colors.background).lunarisQsCosTileBorder(shape),
+        modifier =
+            modifier
+                .clip(shape)
+                .then(
+                    if (tileBgBrush != null) Modifier.background(tileBgBrush)
+                    else Modifier.background(colors.background)
+                )
+                .lunarisQsCosTileBorder(shape),
         contentAlignment = Alignment.Center,
     ) {
         val compactIconSize = AxTileDefaults.IconSize * LocalTileScale.current
