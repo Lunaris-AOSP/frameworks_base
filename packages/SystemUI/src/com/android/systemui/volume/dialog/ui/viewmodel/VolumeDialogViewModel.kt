@@ -61,15 +61,22 @@ constructor(
     configurationController: ConfigurationController,
 ) {
 
-    val isHalfOpened: Flow<Boolean> =
+    val isHalfOpened: StateFlow<Boolean> =
         combine(
-            devicePostureController.devicePosture(),
-            configurationController.onConfigChanged.onStart {
-                emit(context.resources.configuration)
-            },
-        ) { devicePosture, configuration ->
-            shouldOffsetVolumeDialog(devicePosture, configuration)
-        }
+                devicePostureController.devicePosture(),
+                configurationController.onConfigChanged.onStart {
+                    emit(context.resources.configuration)
+                },
+                ::shouldOffsetVolumeDialog,
+            )
+            .stateIn(
+                coroutineScope,
+                SharingStarted.Eagerly,
+                shouldOffsetVolumeDialog(
+                    devicePostureController.devicePosture,
+                    context.resources.configuration,
+                ),
+            )
     val dialogVisibilityModel: Flow<VolumeDialogVisibilityModel> =
         dialogVisibilityInteractor.dialogVisibility
     val dialogTitle: StateFlow<String> =

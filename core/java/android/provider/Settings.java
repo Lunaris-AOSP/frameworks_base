@@ -14468,6 +14468,13 @@ public final class Settings {
         public static final String VOLUME_DIALOG_DISMISS_TIMEOUT = "volume_dialog_dismiss_timeout";
 
         /**
+         * Vertical position of the side volume panel, from top (0) to bottom (100).
+         * The default is 50.
+         * @hide
+         */
+        public static final String VOLUME_PANEL_VERTICAL_POSITION = "volume_panel_vertical_position";
+
+        /**
          * Volume dialog haptic feedback
          * @hide
          */

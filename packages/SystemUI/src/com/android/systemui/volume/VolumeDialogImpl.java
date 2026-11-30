@@ -225,6 +225,7 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
     private final Region mTouchableRegion = new Region();
 
     private Window mWindow;
+    private VolumePanelWindowPosition mWindowPosition;
     private CustomDialog mDialog;
     private ViewGroup mDialogView;
     private ViewGroup mDialogRowsViewContainer;
@@ -468,11 +469,16 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
         final boolean isHalfOpen =
                 mDevicePosture == DevicePostureController.DEVICE_POSTURE_HALF_OPENED;
         final boolean isTabletop = isPortrait && isHalfOpen;
-        WindowManager.LayoutParams lp =  mWindow.getAttributes();
-        int gravity = isTabletop ? (mOriginalGravity | Gravity.TOP) : mOriginalGravity;
+        int gravity = isTabletop
+                ? (mOriginalGravity & ~Gravity.VERTICAL_GRAVITY_MASK) | Gravity.TOP
+                : mOriginalGravity;
         mWindowGravity = Gravity.getAbsoluteGravity(gravity,
                 mContext.getResources().getConfiguration().getLayoutDirection());
-        lp.gravity = mWindowGravity;
+        if (mIsTv) {
+            mWindow.setGravity(mWindowGravity);
+        } else {
+            mWindowPosition.setGravity(mWindowGravity, !isTabletop);
+        }
     }
 
     @VisibleForTesting int getWindowGravity() {
@@ -649,6 +655,9 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
         mWindow.setAttributes(lp);
         mWindow.setLayout(WRAP_CONTENT, WRAP_CONTENT);
         mDialog.setContentView(R.layout.volume_dialog_legacy);
+        if (!mIsTv) {
+            mWindowPosition = new VolumePanelWindowPosition(mWindow);
+        }
         mDialogView = mDialog.findViewById(R.id.volume_dialog);
         mDialogView.setAlpha(0);
         mDialogView.setLayoutDirection(

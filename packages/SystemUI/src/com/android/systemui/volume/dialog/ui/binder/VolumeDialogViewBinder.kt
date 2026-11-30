@@ -18,6 +18,7 @@ package com.android.systemui.volume.dialog.ui.binder
 
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -47,11 +48,15 @@ import com.android.systemui.volume.dialog.ui.utils.JankListenerFactory
 import com.android.systemui.volume.dialog.ui.utils.suspendAnimate
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import com.android.systemui.volume.dialog.utils.VolumeTracer
+import com.android.systemui.volume.followVolumePanelPosition
+import com.android.systemui.volume.readVolumePanelVerticalBias
+import com.android.systemui.volume.volumePanelVerticalBias
 import javax.inject.Inject
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
@@ -102,12 +107,29 @@ constructor(
             )
             true
         }
-        animateVisibility(root, dialog, viewModel.dialogVisibilityModel)
-
         viewModel.dialogTitle
             .filter { it.isNotEmpty() }
             .onEach { dialog.window?.setTitle(it) }
             .launchInTraced("VDVB#dialogTitle", this)
+        var verticalBias =
+            if (isVolumeDialogVertical && !viewModel.isHalfOpened.value) {
+                root.context.readVolumePanelVerticalBias()
+            } else {
+                0.5f
+            }
+        if (isVolumeDialogVertical) {
+            launchTraced("VDVB#verticalPosition") {
+                val targets =
+                    combine(root.context.volumePanelVerticalBias(), viewModel.isHalfOpened) {
+                        bias, folded ->
+                        if (folded) 0.5f else bias
+                    }
+                root.followVolumePanelPosition(verticalBias, targets) { bias ->
+                    verticalBias = bias
+                    root.invalidate()
+                }
+            }
+        }
         viewModel.isHalfOpened
             .scan<Boolean, Boolean?>(null) { acc, isHalfOpened ->
                 // don't animate the initial state
@@ -120,10 +142,38 @@ constructor(
             .launchInTraced("VDVB#isHalfOpened", this)
 
         launchTraced("VDVB#viewTreeObserver") {
+            val content = dialog.requireViewById<View>(android.R.id.content)
+            val background = root.requireViewById<View>(R.id.volume_dialog_background)
+            val ringer = root.requireViewById<View>(R.id.ringer_buttons_background)
+            val buttons = root.requireViewById<ViewGroup>(R.id.volume_dialog_bottom_section_container)
+            val ringerBounds = Rect()
             root.viewTreeObserver.listenToComputeInternalInsets {
+                if (isVolumeDialogVertical) {
+                    val travel =
+                        if (verticalBias < 0.5f) {
+                            var top = background.top
+                            if (ringer.isShown) {
+                                ringer.getDrawingRect(ringerBounds)
+                                root.offsetDescendantRectToMyCoords(ringer, ringerBounds)
+                                top = minOf(top, ringerBounds.top)
+                            }
+                            top - root.paddingTop
+                        } else if (verticalBias > 0.5f) {
+                            var bottom = background.bottom
+                            for (i in 0 until buttons.childCount) {
+                                val button = buttons.getChildAt(i)
+                                if (button.isShown) bottom = maxOf(bottom, buttons.top + button.bottom)
+                            }
+                            root.height - root.paddingBottom - bottom
+                        } else {
+                            0
+                        }
+                    content.translationY = (2f * verticalBias - 1f) * travel.coerceAtLeast(0)
+                }
                 viewModel.fillTouchableBounds(this)
             }
         }
+        animateVisibility(root, dialog, viewModel.dialogVisibilityModel)
 
         launchTraced("VDVB#insets") {
             root
@@ -166,17 +216,13 @@ constructor(
         dialog: Dialog,
         visibilityModel: Flow<VolumeDialogVisibilityModel>,
     ) {
-        val isLeft =
-            dialog.window?.let { window ->
-                val absGravity = Gravity.getAbsoluteGravity(
-                    window.attributes.gravity,
-                    view.layoutDirection
-                )
-                (absGravity and Gravity.LEFT) == Gravity.LEFT ||
-                    (absGravity and Gravity.START) == Gravity.START
-            } ?: false
-
-        view.applyAnimationProgress(FRACTION_HIDE, isLeft)
+        fun applyProgress(fraction: Float) {
+            val gravity = dialog.window?.attributes?.gravity ?: Gravity.RIGHT
+            val absoluteGravity = Gravity.getAbsoluteGravity(gravity, view.layoutDirection)
+            val isLeft = (absoluteGravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT
+            view.applyAnimationProgress(fraction, isLeft)
+        }
+        applyProgress(FRACTION_HIDE)
         val animationValueHolder = FloatValueHolder(FRACTION_HIDE)
         val animation: SpringAnimation =
             SpringAnimation(animationValueHolder)
@@ -186,7 +232,7 @@ constructor(
                         .setDampingRatio(SPRING_DAMPING_RATIO)
                 )
                 .setMinimumVisibleChange(ANIMATION_MINIMUM_VISIBLE_CHANGE)
-                .addUpdateListener { _, value, _ -> view.applyAnimationProgress(value, isLeft) }
+                .addUpdateListener { _, value, _ -> applyProgress(value) }
         var junkListener: DynamicAnimation.OnAnimationUpdateListener? = null
 
         visibilityModel

@@ -38,6 +38,7 @@ import com.android.systemui.axion.volume.ui.composable.moto.MotoPanelWidth
 import com.android.systemui.axion.volume.ui.viewmodel.*
 import com.android.systemui.dagger.qualifiers.*
 import com.android.systemui.res.R
+import com.android.systemui.volume.VolumePanelWindowPosition
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import javax.inject.Inject
@@ -47,6 +48,7 @@ class AxionVolumeDialog @Inject constructor(
     private val viewModel: AxionVolumeDialogViewModel,
 ) : ComponentDialog(context, R.style.Theme_SystemUI_Dialog_Volume) {
 
+    private val windowPosition by lazy { VolumePanelWindowPosition(window!!) }
     private var wakeLock: PowerManager.WakeLock? = null
     var isExpanded: Boolean = false
     var isLeftSide: Boolean = false
@@ -86,12 +88,13 @@ class AxionVolumeDialog @Inject constructor(
     }
 
     fun updateWindowGravity(isLeftSide: Boolean) {
-        val gravity = if (volumeStyle == VolumeStyle.MOTO && motoExpanded) {
+        val centered = volumeStyle == VolumeStyle.MOTO && motoExpanded
+        val gravity = if (centered) {
             Gravity.CENTER
         } else {
             (if (isLeftSide) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
         }
-        window?.setGravity(gravity)
+        windowPosition.setGravity(gravity, adjustable = !centered)
     }
 
     private fun onMotoExpandedLayoutChanged(expanded: Boolean) {
