@@ -280,11 +280,16 @@ class PulseAudioDataProcessor(private val context: Context) {
     }
 
     private fun attachVisualizer(sessionId: Int): Boolean {
+        var pendingVisualizer: Visualizer? = null
         return try {
             val wantWaveform = captureMode == CaptureMode.WAVEFORM
             val wantFft = captureMode == CaptureMode.FFT
 
-            val v = Visualizer(sessionId).apply {
+            val v = Visualizer(sessionId)
+            pendingVisualizer = v
+            v.apply {
+                // Starts enabled if another client already captures this session.
+                if (enabled) enabled = false
                 captureSize = Visualizer.getCaptureSizeRange()[1]
                 setDataCaptureListener(
                     object : Visualizer.OnDataCaptureListener {
@@ -321,6 +326,11 @@ class PulseAudioDataProcessor(private val context: Context) {
             true
         } catch (e: Exception) {
             Log.w(TAG, "Visualizer attach failed session=$sessionId", e)
+            try {
+                pendingVisualizer?.release()
+            } catch (releaseError: Exception) {
+                Log.w(TAG, "Visualizer release failed session=$sessionId", releaseError)
+            }
             false
         }
     }
