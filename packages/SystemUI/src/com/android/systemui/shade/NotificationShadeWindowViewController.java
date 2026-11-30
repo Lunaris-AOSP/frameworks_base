@@ -55,6 +55,7 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInterac
 import com.android.systemui.keyguard.shared.model.Edge;
 import com.android.systemui.keyguard.shared.model.TransitionState;
 import com.android.systemui.keyguard.shared.model.TransitionStep;
+import com.android.systemui.media.controls.ui.controller.KeyguardMediaController;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -191,6 +192,8 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
     private GestureDetector mQQSGestureHandler;
     private final QQSGestureListener mQQSGestureListener;
+    private final KeyguardMediaController mKeyguardMediaController;
+    private boolean mTouchStartedOnLockscreenMedia;
 
     @Inject
     public NotificationShadeWindowViewController(
@@ -237,7 +240,8 @@ public class NotificationShadeWindowViewController implements Dumpable {
             ShadeStatusBarComponentsInteractor shadeStatusBarComponentsInteractor,
             DozeTouchInteractor dozeTouchInteractor,
             JavaAdapter javaAdapter,
-            QQSGestureListener qqsGestureListener) {
+            QQSGestureListener qqsGestureListener,
+            KeyguardMediaController keyguardMediaController) {
         mLockscreenShadeTransitionController = transitionController;
         mFalsingCollector = falsingCollector;
         mStatusBarStateController = statusBarStateController;
@@ -267,6 +271,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
         mMainDispatcher = mainDispatcher;
         mShadeStatusBarComponentsInteractor = shadeStatusBarComponentsInteractor;
         mQQSGestureListener = qqsGestureListener;
+        mKeyguardMediaController = keyguardMediaController;
 
         // This view is not part of the newly inflated expanded status bar.
         mBrightnessMirror = mView.findViewById(R.id.brightness_mirror_container);
@@ -484,7 +489,22 @@ public class NotificationShadeWindowViewController implements Dumpable {
                     cancel.recycle();
                     return logDownOrFalseResultDispatch(ev, "coloros outside tap collapse", true);
                 }
-                mQQSGestureHandler.onTouchEvent(ev);
+                if (isDown) {
+                    mTouchStartedOnLockscreenMedia =
+                            mStatusBarStateController.getState() == KEYGUARD
+                                    && mKeyguardMediaController.isWithinMediaViewBounds(
+                                            (int) ev.getRawX(), (int) ev.getRawY());
+                    if (mTouchStartedOnLockscreenMedia) {
+                        // Discard the pending tap before dispatching the new tap to media.
+                        MotionEvent cancel = MotionEvent.obtain(ev);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        mQQSGestureHandler.onTouchEvent(cancel);
+                        cancel.recycle();
+                    }
+                }
+                if (!mTouchStartedOnLockscreenMedia) {
+                    mQQSGestureHandler.onTouchEvent(ev);
+                }
                 // Pass touch events to the pulsing gesture listener only if it's dozing,
                 // otherwise lockscreen DT2S and AOD DT2W will conflict.
                 if (!SceneContainerFlag.isEnabled() && mStatusBarStateController.isDozing()) {

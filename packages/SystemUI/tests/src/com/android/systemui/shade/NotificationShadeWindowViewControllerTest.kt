@@ -57,6 +57,7 @@ import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.log.assertLogsWtf
+import com.android.systemui.media.controls.ui.controller.KeyguardMediaController
 import com.android.systemui.qs.flags.QSComposeFragment
 import com.android.systemui.res.R
 import com.android.systemui.scene.ui.view.WindowRootViewKeyEventHandler
@@ -75,6 +76,7 @@ import com.android.systemui.statusbar.LockscreenShadeTransitionController
 import com.android.systemui.statusbar.NotificationInsetsController
 import com.android.systemui.statusbar.NotificationShadeDepthController
 import com.android.systemui.statusbar.NotificationShadeWindowController
+import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.core.StatusBarConnectedDisplays
 import com.android.systemui.statusbar.data.repository.homeStatusBarComponentsRepository
@@ -182,6 +184,7 @@ class NotificationShadeWindowViewControllerTest(flags: FlagsParameterization) : 
     private val notificationLaunchAnimationInteractor =
         NotificationLaunchAnimationInteractor(notificationLaunchAnimationRepository)
     @Mock private lateinit var qqsGestureListener: QQSGestureListener
+    @Mock private lateinit var keyguardMediaController: KeyguardMediaController
 
     private val brightnessMirrorShowingRepository = BrightnessMirrorShowingRepository()
     private val brightnessMirrorShowingInteractor =
@@ -279,6 +282,7 @@ class NotificationShadeWindowViewControllerTest(flags: FlagsParameterization) : 
                 kosmos.dozeTouchInteractor,
                 kosmos.javaAdapter,
                 qqsGestureListener,
+                keyguardMediaController,
             )
         underTest.setupExpandedStatusBar()
         underTest.setDragDownHelper(dragDownHelper)
@@ -288,8 +292,36 @@ class NotificationShadeWindowViewControllerTest(flags: FlagsParameterization) : 
         interactionEventHandler = interactionEventHandlerCaptor.value
     }
 
-    // Note: So far, these tests only cover interactions with the status bar view controller. More
-    // tests need to be added to test the rest of handleDispatchTouchEvent.
+    @Test
+    fun handleDispatchTouchEvent_lockscreenMediaTap_clearsPendingSleepGesture() =
+        testScope.runTest {
+            setStatusBarViewController()
+            whenever(sysuiStatusBarStateController.state).thenReturn(StatusBarState.KEYGUARD)
+            whenever(keyguardMediaController.isWithinMediaViewBounds(21, 50)).thenReturn(true)
+
+            fun tap(downTime: Long, x: Float) {
+                val down =
+                    MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, 50f, 0)
+                val up =
+                    MotionEvent.obtain(downTime, downTime + 10, MotionEvent.ACTION_UP, x, 50f, 0)
+                try {
+                    interactionEventHandler.handleDispatchTouchEvent(down)
+                    interactionEventHandler.handleDispatchTouchEvent(up)
+                } finally {
+                    down.recycle()
+                    up.recycle()
+                }
+            }
+
+            tap(100L, 20f)
+            tap(180L, 21f)
+            tap(260L, 21f)
+            tap(340L, 20f)
+            verify(qqsGestureListener, never()).onDoubleTapEvent(any())
+
+            tap(420L, 20f)
+            verify(qqsGestureListener).onDoubleTap(any())
+        }
 
     @Test
     fun handleDispatchTouchEvent_nullStatusBarViewController_returnsFalse() =
