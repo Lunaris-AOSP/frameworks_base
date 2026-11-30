@@ -391,6 +391,8 @@ public class AudioService extends IAudioService.Stub
     private final int mDefaultMaxCallVolume;
     private final int mDefaultMaxMusicVolume;
     private final int mDefaultMaxAlarmVolume;
+    private final int mDefaultMaxRingVolume;
+    private final int mDefaultMaxNotificationVolume;
     private static final int MAX_CUSTOM_VOLUME_STEPS = 1000;
     private final AppOpsManager mAppOps;
 
@@ -1682,6 +1684,21 @@ public class AudioService extends IAudioService.Stub
                 Log.e(TAG, "Error querying default vol for stream type " + streams[s], e);
             }
         }
+
+        mDefaultMaxNotificationVolume = MAX_STREAM_VOLUME[AudioSystem.STREAM_NOTIFICATION];
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_NOTIFICATION_VOLUME, mDefaultMaxNotificationVolume,
+                UserHandle.USER_CURRENT);
+        MAX_STREAM_VOLUME[AudioSystem.STREAM_NOTIFICATION] = getCustomStreamMaxVolume(
+                AudioSystem.STREAM_NOTIFICATION, Settings.System.MAX_NOTIFICATION_VOLUME,
+                mDefaultMaxNotificationVolume);
+
+        mDefaultMaxRingVolume = MAX_STREAM_VOLUME[AudioSystem.STREAM_RING];
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_RING_VOLUME, mDefaultMaxRingVolume,
+                UserHandle.USER_CURRENT);
+        MAX_STREAM_VOLUME[AudioSystem.STREAM_RING] = getCustomStreamMaxVolume(
+                AudioSystem.STREAM_RING, Settings.System.MAX_RING_VOLUME, mDefaultMaxRingVolume);
 
         if (looper == null) {
             createAudioSystemThread();
@@ -11413,6 +11430,12 @@ public class AudioService extends IAudioService.Stub
                 mDefaultMaxMusicVolume, UserHandle.USER_CURRENT);
         mSettings.putSystemIntForUser(mContentResolver, Settings.System.DEFAULT_MAX_ALARM_VOLUME,
                 mDefaultMaxAlarmVolume, UserHandle.USER_CURRENT);
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_RING_VOLUME, mDefaultMaxRingVolume,
+                UserHandle.USER_CURRENT);
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_NOTIFICATION_VOLUME, mDefaultMaxNotificationVolume,
+                UserHandle.USER_CURRENT);
         updateStreamMax(AudioSystem.STREAM_VOICE_CALL, getCustomStreamMaxVolume(
                 AudioSystem.STREAM_VOICE_CALL, Settings.System.MAX_CALL_VOLUME,
                 mDefaultMaxCallVolume));
@@ -11422,6 +11445,12 @@ public class AudioService extends IAudioService.Stub
         updateStreamMax(AudioSystem.STREAM_ALARM, getCustomStreamMaxVolume(
                 AudioSystem.STREAM_ALARM, Settings.System.MAX_ALARM_VOLUME,
                 mDefaultMaxAlarmVolume));
+        updateStreamMax(AudioSystem.STREAM_RING, getCustomStreamMaxVolume(
+                AudioSystem.STREAM_RING, Settings.System.MAX_RING_VOLUME,
+                mDefaultMaxRingVolume));
+        updateStreamMax(AudioSystem.STREAM_NOTIFICATION, getCustomStreamMaxVolume(
+                AudioSystem.STREAM_NOTIFICATION, Settings.System.MAX_NOTIFICATION_VOLUME,
+                mDefaultMaxNotificationVolume));
     }
 
     private void updateStreamMax(int stream, int newMax) {
@@ -11495,6 +11524,10 @@ public class AudioService extends IAudioService.Stub
                     Settings.System.MAX_MUSIC_VOLUME), false, this, UserHandle.USER_ALL);
             mContentResolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.MAX_ALARM_VOLUME), false, this, UserHandle.USER_ALL);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MAX_RING_VOLUME), false, this, UserHandle.USER_ALL);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MAX_NOTIFICATION_VOLUME), false, this, UserHandle.USER_ALL);
 
             mEncodedSurroundMode = mSettings.getGlobalInt(
                     mContentResolver, Settings.Global.ENCODED_SURROUND_OUTPUT,
@@ -11514,7 +11547,10 @@ public class AudioService extends IAudioService.Stub
         public void onChange(boolean selfChange, Uri uri) {
             if (Settings.System.getUriFor(Settings.System.MAX_CALL_VOLUME).equals(uri)
                     || Settings.System.getUriFor(Settings.System.MAX_MUSIC_VOLUME).equals(uri)
-                    || Settings.System.getUriFor(Settings.System.MAX_ALARM_VOLUME).equals(uri)) {
+                    || Settings.System.getUriFor(Settings.System.MAX_ALARM_VOLUME).equals(uri)
+                    || Settings.System.getUriFor(Settings.System.MAX_RING_VOLUME).equals(uri)
+                    || Settings.System.getUriFor(Settings.System.MAX_NOTIFICATION_VOLUME)
+                            .equals(uri)) {
                 updateCustomVolumeSteps();
                 return;
             }
