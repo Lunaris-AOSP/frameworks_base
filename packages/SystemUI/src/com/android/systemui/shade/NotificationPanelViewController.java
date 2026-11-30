@@ -508,6 +508,7 @@ public final class NotificationPanelViewController implements
     private final int mDisplayId;
     private boolean mDoubleTapToSleepEnabled;
     private GestureDetector mDoubleTapGesture;
+    private boolean mTouchStartedOnLockscreenMedia;
 
     private boolean mIsLockscreenDoubleTapEnabled;
 
@@ -4405,10 +4406,24 @@ public final class NotificationPanelViewController implements
                 return true;
             }
 
-            if ((mIsLockscreenDoubleTapEnabled && !mPulsing && !mDozing
-                    && mBarState == StatusBarState.KEYGUARD) ||
-                    (!mQsController.getExpanded() && mDoubleTapToSleepEnabled
-                    && event.getY() < mStatusBarHeaderHeightKeyguard)) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                mTouchStartedOnLockscreenMedia = mBarState == StatusBarState.KEYGUARD
+                        && mKeyguardMediaController.isWithinMediaViewBounds(
+                                (int) event.getRawX(), (int) event.getRawY());
+                if (mTouchStartedOnLockscreenMedia) {
+                    // Clear any pending tap so it cannot pair with a tap on the media player.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    mDoubleTapGesture.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+            }
+
+            if (!mTouchStartedOnLockscreenMedia
+                    && ((mIsLockscreenDoubleTapEnabled && !mPulsing && !mDozing
+                            && mBarState == StatusBarState.KEYGUARD)
+                    || (!mQsController.getExpanded() && mDoubleTapToSleepEnabled
+                            && event.getY() < mStatusBarHeaderHeightKeyguard))) {
                 mDoubleTapGesture.onTouchEvent(event);
             }
 
