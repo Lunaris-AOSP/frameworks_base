@@ -102,11 +102,7 @@ constructor(
             listening = false,
         )
         set(value) {
-            val enabledChanged = value.enabled != field.enabled
             field = value
-            if (enabledChanged) {
-                enabledChangeListener?.onEnabledChanged(value.enabled)
-            }
             _progress.postValue(value)
 
             bgExecutor.execute {
@@ -138,11 +134,23 @@ constructor(
         object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
                 playbackState = state
-                if (playbackState == null || PlaybackState.STATE_NONE.equals(playbackState)) {
-                    clearController()
-                } else {
-                    checkIfPollingNeeded()
+                val stateCode = state?.state ?: PlaybackState.STATE_NONE
+                val enabled = stateCode != PlaybackState.STATE_NONE && _data.duration > 0
+                val progress =
+                    _data.copy(
+                        enabled = enabled,
+                        seekAvailable =
+                            enabled && ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L,
+                        playing = NotificationMediaManager.isPlayingState(stateCode),
+                        elapsedTime =
+                            if (scrubbing && enabled) _data.elapsedTime
+                            else state?.computePosition(_data.duration.toLong())?.toInt(),
+                    )
+                if (progress != _data) {
+                    _data = progress
                 }
+                // A track change can briefly clear the state of a still-active session.
+                checkIfPollingNeeded()
             }
 
             override fun onSessionDestroyed() {
@@ -152,7 +160,14 @@ constructor(
             override fun onMetadataChanged(metadata: MediaMetadata?) {
                 val (enabled, duration) = getEnabledStateAndDuration(metadata)
                 if (_data.duration != duration) {
-                    _data = _data.copy(enabled = enabled, duration = duration)
+                    val actions = playbackState?.actions ?: 0L
+                    _data =
+                        _data.copy(
+                            enabled = enabled,
+                            seekAvailable =
+                                enabled && (actions and PlaybackState.ACTION_SEEK_TO) != 0L,
+                            duration = duration,
+                        )
                 }
             }
         }
@@ -173,7 +188,6 @@ constructor(
             }
 
     private var scrubbingChangeListener: ScrubbingChangeListener? = null
-    private var enabledChangeListener: EnabledChangeListener? = null
     private var contentDescriptionListener: ContentDescriptionListener? = null
 
     /** Set to true when the user is touching the seek bar to change the position. */
@@ -316,7 +330,6 @@ constructor(
             cancel?.run()
             cancel = null
             scrubbingChangeListener = null
-            enabledChangeListener = null
         }
 
     @WorkerThread
@@ -352,7 +365,9 @@ constructor(
                 }
             }
         } else if (requireUpdate) {
-            checkPlaybackPosition()
+            if (!scrubbing) {
+                checkPlaybackPosition()
+            }
             cancel?.run()
             cancel = null
         }
@@ -381,16 +396,6 @@ constructor(
     fun removeScrubbingChangeListener(listener: ScrubbingChangeListener) {
         if (listener == scrubbingChangeListener) {
             scrubbingChangeListener = null
-        }
-    }
-
-    fun setEnabledChangeListener(listener: EnabledChangeListener) {
-        enabledChangeListener = listener
-    }
-
-    fun removeEnabledChangeListener(listener: EnabledChangeListener) {
-        if (listener == enabledChangeListener) {
-            enabledChangeListener = null
         }
     }
 
@@ -471,11 +476,6 @@ constructor(
     /** Listener interface to be notified when the user starts or stops scrubbing. */
     interface ScrubbingChangeListener {
         fun onScrubbingChanged(scrubbing: Boolean)
-    }
-
-    /** Listener interface to be notified when the seekbar's enabled status changes. */
-    interface EnabledChangeListener {
-        fun onEnabledChanged(enabled: Boolean)
     }
 
     interface ContentDescriptionListener {

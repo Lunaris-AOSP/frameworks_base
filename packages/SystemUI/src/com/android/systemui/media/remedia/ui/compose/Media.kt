@@ -27,6 +27,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
@@ -975,157 +976,174 @@ private fun ContentScope.Navigation(
     areActionsVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    when (viewModel) {
-        is MediaNavigationViewModel.Showing -> {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = modifier,
-            ) {
-                if (areActionsVisible) {
-                    SecondaryAction(
-                        viewModel = viewModel.left,
-                        modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
-                        element = Media.Elements.PrevButton,
-                    )
-                }
+    val showing = viewModel as? MediaNavigationViewModel.Showing
+    val actions = viewModel as? MediaNavigationViewModel.ActionsOnly
+    val left = showing?.left ?: actions?.left
+    val right = showing?.right ?: actions?.right
+    if (!isSeekBarVisible && (!areActionsVisible || left == null)) return
 
-                val interactionSource = remember { MutableInteractionSource() }
-                val colors =
-                    colors(
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        thumbColor = Color.White,
-                    )
-                if (isSeekBarVisible) {
-                    // To allow the seek bar slider to fade in and out, it's tagged as an element.
-                    Element(key = Media.Elements.SeekBarSlider, modifier = Modifier.weight(1f)) {
-                        val currentNavigation by rememberUpdatedState(viewModel)
-                        DisposableEffect(viewModel.seekBarStyle) {
-                            onDispose {
-                                if (currentNavigation.isScrubbing) {
-                                    currentNavigation.onScrubFinished(Offset(0f, Float.MAX_VALUE))
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (areActionsVisible && left != null) {
+            SecondaryAction(
+                viewModel = left,
+                modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
+                element = Media.Elements.PrevButton,
+            )
+        }
+        if (isSeekBarVisible) {
+            Element(
+                key = Media.Elements.SeekBarSlider,
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                val controlsAlpha by animateFloatAsState(
+                    targetValue = if (showing != null) 1f else 0f,
+                    animationSpec =
+                        if (showing != null && LocalMediaAnimationsEnabled.current) {
+                            tween(durationMillis = 180)
+                        } else {
+                            snap()
+                        },
+                    label = "MediaSeekBar.controlsAlpha",
+                )
+                val trackColor = Color.White.copy(alpha = 0.3f)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (showing == null || controlsAlpha < 1f) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(2.dp)
+                                .graphicsLayer {
+                                    alpha = if (showing == null) 1f else 1f - controlsAlpha
+                                }
+                                .background(trackColor, CircleShape)
+                        )
+                    }
+                    if (showing != null) {
+                        Box(Modifier.fillMaxWidth().graphicsLayer { alpha = controlsAlpha }) {
+                            NavigationSeekBar(showing, artwork, trackColor)
+                        }
+                    }
+                }
+            }
+        }
+        if (areActionsVisible && right != null) {
+            SecondaryAction(
+                viewModel = right,
+                modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
+                element = Media.Elements.NextButton,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavigationSeekBar(
+    viewModel: MediaNavigationViewModel.Showing,
+    artwork: Icon?,
+    trackColor: Color,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = colors(
+        activeTrackColor = Color.White,
+        inactiveTrackColor = trackColor,
+        thumbColor = Color.White,
+    )
+    val currentNavigation by rememberUpdatedState(viewModel)
+    DisposableEffect(viewModel.seekBarStyle) {
+        onDispose {
+            if (currentNavigation.isScrubbing) {
+                currentNavigation.onScrubFinished(Offset(0f, Float.MAX_VALUE))
+            }
+        }
+    }
+    if (viewModel.seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+        AndroidMediaSeekBar(
+            progress = viewModel.progress,
+            durationMs = viewModel.durationMs,
+            onScrubChange = viewModel.onScrubChange,
+            onScrubFinished = viewModel.onScrubFinished,
+            style = viewModel.seekBarStyle,
+            artwork = (artwork as? Icon.Loaded)?.drawable,
+            isPlaying = viewModel.isPlaying,
+            isScrubbing = viewModel.isScrubbing,
+            animationsAllowed = LocalMediaAnimationsEnabled.current,
+            enabled = LocalMediaAnimationsEnabled.current,
+            contentDescription = viewModel.contentDescription,
+            color = colors.activeTrackColor,
+            backgroundColor = colors.inactiveTrackColor,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        )
+        return
+    }
+    val sliderDragDelta = remember {
+        // Not a mutableStateOf - this is never accessed in composition and
+        // using an anonymous object avoids generics boxing of inline Offset.
+        object {
+            var value = Offset.Zero
+        }
+    }
+    Slider(
+        enabled = LocalMediaAnimationsEnabled.current,
+        interactionSource = interactionSource,
+        value = viewModel.progress,
+        onValueChange = { progress -> viewModel.onScrubChange(progress) },
+        onValueChangeFinished = {
+            viewModel.onScrubFinished(sliderDragDelta.value)
+        },
+        colors = colors,
+        thumb = {
+            SeekBarThumb(interactionSource = interactionSource, colors = colors)
+        },
+        track = { sliderState ->
+            SeekBarTrack(
+                sliderState = sliderState,
+                isSquiggly = viewModel.isSquiggly && LocalMediaAnimationsEnabled.current,
+                colors = colors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        modifier =
+            Modifier.fillMaxWidth()
+                .clearAndSetSemantics {
+                    contentDescription = viewModel.contentDescription
+                }
+                .pointerInput(Unit) {
+                    // Track and report the drag delta to the view-model so it
+                    // can
+                    // decide whether to accept the next onValueChangeFinished
+                    // or
+                    // reject it if the drag was overly vertical.
+                    awaitPointerEventScope {
+                        var down: PointerInputChange? = null
+                        while (true) {
+                            val event =
+                                awaitPointerEvent(PointerEventPass.Initial)
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    // A new gesture has begun. Record the
+                                    // initial
+                                    // down input change.
+                                    down = event.changes.last()
+                                }
+
+                                PointerEventType.Move -> {
+                                    // The pointer has moved. If it's the same
+                                    // pointer as the latest down, calculate and
+                                    // report the drag delta.
+                                    val change = event.changes.last()
+                                    if (change.id == down?.id) {
+                                        sliderDragDelta.value =
+                                            change.position - down.position
+                                    }
                                 }
                             }
                         }
-                        if (viewModel.seekBarStyle != MediaSeekBarStyle.DEFAULT) {
-                            AndroidMediaSeekBar(
-                                progress = viewModel.progress,
-                                durationMs = viewModel.durationMs,
-                                onScrubChange = viewModel.onScrubChange,
-                                onScrubFinished = viewModel.onScrubFinished,
-                                style = viewModel.seekBarStyle,
-                                artwork = (artwork as? Icon.Loaded)?.drawable,
-                                isPlaying = viewModel.isPlaying,
-                                isScrubbing = viewModel.isScrubbing,
-                                animationsAllowed = LocalMediaAnimationsEnabled.current,
-                                enabled = LocalMediaAnimationsEnabled.current,
-                                contentDescription = viewModel.contentDescription,
-                                color = colors.activeTrackColor,
-                                backgroundColor = colors.inactiveTrackColor,
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                            )
-                            return@Element
-                        }
-                        val sliderDragDelta = remember {
-                            // Not a mutableStateOf - this is never accessed in composition and
-                            // using an anonymous object avoids generics boxing of inline Offset.
-                            object {
-                                var value = Offset.Zero
-                            }
-                        }
-                        Slider(
-                            enabled = LocalMediaAnimationsEnabled.current,
-                            interactionSource = interactionSource,
-                            value = viewModel.progress,
-                            onValueChange = { progress -> viewModel.onScrubChange(progress) },
-                            onValueChangeFinished = {
-                                viewModel.onScrubFinished(sliderDragDelta.value)
-                            },
-                            colors = colors,
-                            thumb = {
-                                SeekBarThumb(interactionSource = interactionSource, colors = colors)
-                            },
-                            track = { sliderState ->
-                                SeekBarTrack(
-                                    sliderState = sliderState,
-                                    isSquiggly = viewModel.isSquiggly && LocalMediaAnimationsEnabled.current,
-                                    colors = colors,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            },
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .clearAndSetSemantics {
-                                        contentDescription = viewModel.contentDescription
-                                    }
-                                    .pointerInput(Unit) {
-                                        // Track and report the drag delta to the view-model so it
-                                        // can
-                                        // decide whether to accept the next onValueChangeFinished
-                                        // or
-                                        // reject it if the drag was overly vertical.
-                                        awaitPointerEventScope {
-                                            var down: PointerInputChange? = null
-                                            while (true) {
-                                                val event =
-                                                    awaitPointerEvent(PointerEventPass.Initial)
-                                                when (event.type) {
-                                                    PointerEventType.Press -> {
-                                                        // A new gesture has begun. Record the
-                                                        // initial
-                                                        // down input change.
-                                                        down = event.changes.last()
-                                                    }
-
-                                                    PointerEventType.Move -> {
-                                                        // The pointer has moved. If it's the same
-                                                        // pointer as the latest down, calculate and
-                                                        // report the drag delta.
-                                                        val change = event.changes.last()
-                                                        if (change.id == down?.id) {
-                                                            sliderDragDelta.value =
-                                                                change.position - down.position
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                        )
                     }
-                }
-
-                if (areActionsVisible) {
-                    SecondaryAction(
-                        viewModel = viewModel.right,
-                        modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
-                        element = Media.Elements.NextButton,
-                    )
-                }
-            }
-        }
-
-        is MediaNavigationViewModel.ActionsOnly -> {
-            if (areActionsVisible) {
-                Row(modifier, verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryAction(
-                        viewModel = viewModel.left,
-                        modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
-                        element = Media.Elements.PrevButton,
-                    )
-                    if (isSeekBarVisible) Spacer(Modifier.weight(1f))
-                    SecondaryAction(
-                        viewModel = viewModel.right,
-                        modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
-                        element = Media.Elements.NextButton,
-                    )
-                }
-            }
-        }
-        is MediaNavigationViewModel.Hidden -> Unit
-    }
+                },
+    )
 }
 
 /** Renders the thumb of the seek bar. */

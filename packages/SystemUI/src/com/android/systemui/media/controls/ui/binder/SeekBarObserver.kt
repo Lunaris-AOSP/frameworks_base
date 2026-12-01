@@ -57,20 +57,13 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
         holder.seekBar.context.resources.getDimensionPixelSize(
             R.dimen.qs_media_enabled_seekbar_height
         )
-    val seekBarDisabledHeight =
-        holder.seekBar.context.resources.getDimensionPixelSize(
-            R.dimen.qs_media_disabled_seekbar_height
-        )
     val seekBarEnabledVerticalPadding =
         holder.seekBar.context.resources.getDimensionPixelSize(
             R.dimen.qs_media_session_enabled_seekbar_vertical_padding
         )
-    val seekBarDisabledVerticalPadding =
-        holder.seekBar.context.resources.getDimensionPixelSize(
-            R.dimen.qs_media_session_disabled_seekbar_vertical_padding
-        )
     var seekBarResetAnimator: Animator? = null
     var animationEnabled: Boolean = true
+    private var hasProgress = false
 
     init {
         val seekBarProgressWavelength =
@@ -101,14 +94,18 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
     /** Updates seek bar views when the data model changes. */
     @UiThread
     override fun onChanged(data: SeekBarViewModel.Progress) {
+        hasProgress = data.enabled
+        if (holder.seekBar.maxHeight != seekBarEnabledMaxHeight) {
+            holder.seekBar.maxHeight = seekBarEnabledMaxHeight
+            setVerticalPadding(seekBarEnabledVerticalPadding)
+        }
+
         val progressDrawable = holder.seekBar.progressDrawable as? SquigglyProgress
         if (!data.enabled) {
-            if (holder.seekBar.maxHeight != seekBarDisabledHeight) {
-                holder.seekBar.maxHeight = seekBarDisabledHeight
-                setVerticalPadding(seekBarDisabledVerticalPadding)
-            }
             holder.seekBar.isEnabled = false
+            seekBarResetAnimator?.cancel()
             progressDrawable?.animate = false
+            progressDrawable?.transitionEnabled = false
             holder.seekBar.thumb.alpha = 0
             holder.seekBar.progress = 0
             holder.seekBar.contentDescription = ""
@@ -157,12 +154,6 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
             waveformSeekBar?.stopWaveAnimation()
         }
 
-
-        if (holder.seekBar.maxHeight != seekBarEnabledMaxHeight) {
-            holder.seekBar.maxHeight = seekBarEnabledMaxHeight
-            setVerticalPadding(seekBarEnabledVerticalPadding)
-        }
-
         holder.seekBar.setMax(data.duration)
         if (data.scrubbing) {
             holder.scrubbingTotalTimeView.text = formatTimeLabel(data.duration)
@@ -199,6 +190,7 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
         elapsedTimeDescription: CharSequence,
         durationDescription: CharSequence,
     ) {
+        if (!hasProgress) return
         holder.seekBar.contentDescription =
             holder.seekBar.context.getString(
                 R.string.controls_media_seekbar_description,

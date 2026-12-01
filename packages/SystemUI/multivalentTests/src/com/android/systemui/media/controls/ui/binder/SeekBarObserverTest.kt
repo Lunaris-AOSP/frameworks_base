@@ -44,7 +44,6 @@ import org.mockito.junit.MockitoJUnit
 @TestableLooper.RunWithLooper
 class SeekBarObserverTest : SysuiTestCase() {
 
-    private val disabledHeight = 1
     private val enabledHeight = 2
 
     private lateinit var observer: SeekBarObserver
@@ -62,10 +61,6 @@ class SeekBarObserverTest : SysuiTestCase() {
         context.orCreateTestableResources.addOverride(
             R.dimen.qs_media_enabled_seekbar_height,
             enabledHeight,
-        )
-        context.orCreateTestableResources.addOverride(
-            R.dimen.qs_media_disabled_seekbar_height,
-            disabledHeight,
         )
 
         seekBarView = SeekBar(context)
@@ -85,16 +80,22 @@ class SeekBarObserverTest : SysuiTestCase() {
     }
 
     @Test
-    fun seekBarGone() {
+    fun seekBarDisabled_staysVisibleAndFlat() {
         // WHEN seek bar is disabled
         val isEnabled = false
         val data = SeekBarViewModel.Progress(isEnabled, false, false, false, null, 0, false)
+        observer.seekBarResetAnimator = mockSeekbarAnimator
         observer.onChanged(data)
+        observer.updateContentDescription("1 second", "1 minute")
         // THEN seek bar shows just a thin line with no text
         assertThat(seekBarView.isEnabled()).isFalse()
         assertThat(seekBarView.getThumb().getAlpha()).isEqualTo(0)
         assertThat(seekBarView.contentDescription).isEqualTo("")
-        assertThat(seekBarView.maxHeight).isEqualTo(disabledHeight)
+        assertThat(seekBarView.visibility).isEqualTo(View.VISIBLE)
+        assertThat(seekBarView.maxHeight).isEqualTo(enabledHeight)
+        verify(mockSquigglyProgress).animate = false
+        verify(mockSquigglyProgress).transitionEnabled = false
+        verify(mockSeekbarAnimator).cancel()
     }
 
     @Test
