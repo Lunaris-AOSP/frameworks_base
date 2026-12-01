@@ -201,6 +201,7 @@ public class SecureSettingsValidators {
         VALIDATORS.put(Secure.DOZE_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.DOZE_ALWAYS_ON, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.DOZE_FP_ONLY, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Secure.DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.DOZE_PEEK, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.DOZE_PEEK_DURATION,
                 new DiscreteValueValidator(new String[] {"5", "7", "10"}));

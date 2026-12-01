@@ -133,6 +133,7 @@ public class SecureSettings {
         Settings.Secure.DOZE_ENABLED,
         Settings.Secure.DOZE_ALWAYS_ON,
         Settings.Secure.DOZE_FP_ONLY,
+        Settings.Secure.DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY,
         Settings.Secure.DOZE_PEEK,
         Settings.Secure.DOZE_PEEK_DURATION,
         Settings.Secure.DOZE_ALWAYS_ON_WALLPAPER_ENABLED,

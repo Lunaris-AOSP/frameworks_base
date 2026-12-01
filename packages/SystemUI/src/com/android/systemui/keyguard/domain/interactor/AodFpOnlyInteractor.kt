@@ -18,6 +18,7 @@ package com.android.systemui.keyguard.domain.interactor
 
 import android.os.UserHandle
 import android.provider.Settings.Secure.DOZE_FP_ONLY
+import android.provider.Settings.Secure.DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -45,18 +46,36 @@ constructor(
     @Background backgroundDispatcher: CoroutineDispatcher,
     @Application applicationScope: CoroutineScope,
 ) {
-    private val isEnabled =
+    private val settings =
         combine(
                 userRepository.selectedUserInfo,
-                udfpsInteractor.isUdfpsSupported,
-                secureSettings.observerFlow(UserHandle.USER_ALL, DOZE_FP_ONLY).onStart { emit(Unit) },
-            ) { user, supportsUdfps, _ ->
-                supportsUdfps && secureSettings.getIntForUser(DOZE_FP_ONLY, 0, user.id) == 1
+                secureSettings
+                    .observerFlow(
+                        UserHandle.USER_ALL, DOZE_FP_ONLY, DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY
+                    )
+                    .onStart { emit(Unit) },
+            ) { user, _ ->
+                FingerprintOnlySettings(
+                    aod = secureSettings.getIntForUser(DOZE_FP_ONLY, 0, user.id) == 1,
+                    pickup =
+                        secureSettings.getIntForUser(
+                            DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY, 0, user.id
+                        ) == 1,
+                )
             }
             .flowOn(backgroundDispatcher)
-            .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     val isActive =
-        combine(isEnabled, keyguardInteractor.isDozing) { enabled, dozing -> enabled && dozing }
+        combine(
+                settings,
+                udfpsInteractor.isUdfpsSupported,
+                udfpsInteractor.isUdfpsEnrolledAndEnabled,
+                keyguardInteractor.isDozing,
+                keyguardInteractor.isPickupPulse,
+            ) { settings, supported, enrolled, dozing, pickupPulse ->
+                dozing && supported && (settings.aod || (settings.pickup && pickupPulse && enrolled))
+            }
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
+    private data class FingerprintOnlySettings(val aod: Boolean, val pickup: Boolean)
 }

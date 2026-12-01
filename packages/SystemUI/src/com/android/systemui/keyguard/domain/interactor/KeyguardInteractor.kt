@@ -170,6 +170,8 @@ constructor(
     /** Doze transition information. */
     val dozeTransitionModel: Flow<DozeTransitionModel> = repository.dozeTransitionModel
 
+    val isPickupPulse: Flow<Boolean> = repository.isPickupPulse
+
     val isPulsing: Flow<Boolean> = dozeTransitionModel.map { it.to == DozeStateModel.DOZE_PULSING }
 
     /** Whether the system is dreaming with an overlay active */
