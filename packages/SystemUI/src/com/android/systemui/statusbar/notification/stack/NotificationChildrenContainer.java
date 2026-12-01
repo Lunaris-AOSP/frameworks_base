@@ -1544,7 +1544,9 @@ public class NotificationChildrenContainer extends ViewGroup
                 && fill.getGradient() == gradient) {
             return fill;
         }
-        return new NotificationTileGradientDrawable(gradient, null);
+        return new NotificationTileGradientDrawable(gradient, null,
+                mContainingNotification.calculateBgColor(),
+                getResources().getDisplayMetrics().density);
     }
 
     /**

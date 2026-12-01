@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -122,6 +123,8 @@ import com.android.systemui.qs.panels.shared.model.AxQsGridLayout
 import com.android.systemui.qs.panels.shared.model.AxQsLayout
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption as RimOption
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
@@ -133,6 +136,9 @@ import com.android.systemui.qs.panels.ui.compose.formatGradientHexColor
 import com.android.systemui.qs.panels.ui.compose.parseGradientHexColor
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.panels.ui.compose.sanitizeGradientHexInput
 import com.android.systemui.qs.panels.ui.viewmodel.AxQsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.LocalLunarisFlashlightSliderViewModel
@@ -744,6 +750,12 @@ fun LunariQsPanelSettings(
                         valueInDegrees = true,
                     )
                 }
+                tileRimSettings(
+                    viewModel.tileRimSettings,
+                    viewModel::setTileRimOption,
+                    tileBgGradient,
+                    available = !cosOverridesTileBgGradient,
+                )
                 item("behavior") {
                     SettingsHeading(stringResource(R.string.ax_qs_settings_behavior))
                 }
@@ -1063,6 +1075,173 @@ fun LunariQsPanelSettings(
     }
 }
 
+private fun LazyListScope.tileRimSettings(
+    settings: LunarisQsRimSettings,
+    onChange: (RimOption, Int) -> Unit,
+    gradient: LunarisQsTileBackgroundGradient,
+    available: Boolean,
+) {
+    item("tile_rim") {
+        SettingsHeading(stringResource(R.string.ax_qs_settings_rim))
+    }
+    item(RimOption.ENABLED.key) {
+        SettingsSwitch(
+            title = stringResource(R.string.ax_qs_settings_rim_enabled),
+            summary = if (available) null else
+                stringResource(R.string.ax_qs_settings_tile_bg_gradient_cos_override_summary),
+            checked = settings.enabled,
+            onCheckedChange = { onChange(RimOption.ENABLED, if (it) 1 else 0) },
+            enabled = available,
+            position = if (settings.enabled && available) SettingPosition.First else SettingPosition.Single,
+        )
+    }
+    if (!settings.enabled || !available) return
+
+    item("tile_rim_preview") {
+        val shape = settings.surfaceShape(RoundedCornerShape(20.dp))
+        val label = stringResource(R.string.ax_qs_settings_rim_preview)
+        Box(
+            Modifier.fillMaxWidth()
+                .height(64.dp)
+                .clip(shape)
+                .alphaCheckerboard()
+                .then(
+                    if (gradient.enabled) Modifier.background(gradient.brush)
+                    else Modifier.background(AxTileDefaults.backgroundColor())
+                )
+                .lunarisQsRim(settings, shape)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = if (gradient.enabled) gradient.contentColor
+                else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    item(RimOption.NOTIFICATIONS.key) {
+        SettingsSwitch(
+            title = stringResource(R.string.ax_qs_settings_rim_notifications),
+            summary = stringResource(R.string.ax_qs_settings_rim_notifications_summary),
+            checked = settings[RimOption.NOTIFICATIONS] != 0,
+            onCheckedChange = { onChange(RimOption.NOTIFICATIONS, if (it) 1 else 0) },
+        )
+    }
+    rimSlider(settings, RimOption.THICKNESS, R.string.ax_qs_settings_rim_thickness, onChange) {
+        stringResource(R.string.ax_qs_settings_rim_fractional_dp, it / 10f)
+    }
+    rimSlider(settings, RimOption.GLOW_DEPTH, R.string.ax_qs_settings_rim_glow_depth, onChange) {
+        stringResource(R.string.ax_qs_settings_rim_fractional_dp, it / 10f)
+    }
+    for ((option, title) in listOf(
+        RimOption.GLOW_OPACITY to R.string.ax_qs_settings_rim_glow_opacity,
+        RimOption.TOP_OPACITY to R.string.ax_qs_settings_rim_top_opacity,
+        RimOption.BOTTOM_OPACITY to R.string.ax_qs_settings_rim_bottom_opacity,
+        RimOption.SIDE_OPACITY to R.string.ax_qs_settings_rim_side_opacity,
+        RimOption.CORNER_WIDTH to R.string.ax_qs_settings_rim_corner_width,
+        RimOption.CORNER_OPACITY to R.string.ax_qs_settings_rim_corner_opacity,
+    )) {
+        rimSlider(settings, option, title, onChange) {
+            stringResource(R.string.ax_qs_settings_rim_percent, it)
+        }
+    }
+    rimSlider(settings, RimOption.CORNER_TAPER, R.string.ax_qs_settings_rim_corner_taper, onChange) {
+        stringResource(R.string.ax_qs_settings_rim_decimal, it / 10f)
+    }
+    rimSlider(settings, RimOption.INSET, R.string.ax_qs_settings_rim_inset, onChange) {
+        stringResource(R.string.ax_qs_settings_rim_fractional_dp, it / 10f)
+    }
+    rimSlider(settings, RimOption.RADIUS, R.string.ax_qs_settings_rim_radius, onChange) {
+        if (it < 0) stringResource(R.string.ax_qs_settings_rim_match_surface)
+        else stringResource(R.string.ax_qs_settings_dp, it)
+    }
+    rimSlider(settings, RimOption.INTENSITY, R.string.ax_qs_settings_rim_intensity, onChange) {
+        stringResource(R.string.ax_qs_settings_rim_percent, it)
+    }
+    rimSlider(settings, RimOption.SPREAD, R.string.ax_qs_settings_rim_spread, onChange) {
+        stringResource(R.string.ax_qs_settings_degrees, it)
+    }
+    if (settings[RimOption.SPREAD] < 360) {
+        rimSlider(settings, RimOption.DIRECTION, R.string.ax_qs_settings_rim_direction, onChange) {
+            stringResource(R.string.ax_qs_settings_degrees, it)
+        }
+    }
+    val mode = settings[RimOption.COLOR_MODE]
+    item(RimOption.COLOR_MODE.key) {
+        SettingsChoice(
+            title = stringResource(R.string.ax_qs_settings_rim_color_mode),
+            selected = mode,
+            options = listOf(
+                RimOption.SOLID to stringResource(R.string.ax_qs_settings_rim_solid),
+                RimOption.LINEAR to stringResource(R.string.ax_qs_settings_rim_linear),
+                RimOption.SWEEP to stringResource(R.string.ax_qs_settings_rim_sweep),
+            ),
+            onSelect = { onChange(RimOption.COLOR_MODE, it) },
+        )
+    }
+    rimColor(
+        settings, RimOption.START_COLOR,
+        if (mode == RimOption.SOLID) R.string.ax_qs_settings_rim_color
+        else R.string.ax_qs_settings_gradient_start_color,
+        onChange,
+        position = if (mode == RimOption.SOLID) SettingPosition.Last else SettingPosition.Middle,
+    )
+    if (mode != RimOption.SOLID) {
+        rimColor(settings, RimOption.END_COLOR, R.string.ax_qs_settings_gradient_end_color, onChange)
+        rimSlider(
+            settings, RimOption.GRADIENT_DIRECTION, R.string.ax_qs_settings_gradient_rotation, onChange,
+        ) { stringResource(R.string.ax_qs_settings_degrees, it) }
+        rimSlider(
+            settings, RimOption.GRADIENT_MIDPOINT,
+            if (mode == RimOption.SWEEP) R.string.ax_qs_settings_rim_end_position
+            else R.string.ax_qs_settings_rim_midpoint,
+            onChange,
+            position = SettingPosition.Last,
+        ) { stringResource(R.string.ax_qs_settings_rim_percent, it) }
+    }
+}
+
+private fun LazyListScope.rimSlider(
+    settings: LunarisQsRimSettings,
+    option: RimOption,
+    title: Int,
+    onChange: (RimOption, Int) -> Unit,
+    position: SettingPosition = SettingPosition.Middle,
+    formatValue: (@Composable (Int) -> String)? = null,
+) {
+    item(option.key) {
+        SettingsSlider(
+            title = stringResource(title),
+            summary = null,
+            value = settings[option],
+            defaultValue = option.default,
+            range = option.range,
+            onValueChange = { onChange(option, it) },
+            position = position,
+            formatValue = formatValue,
+        )
+    }
+}
+
+private fun LazyListScope.rimColor(
+    settings: LunarisQsRimSettings,
+    option: RimOption,
+    title: Int,
+    onChange: (RimOption, Int) -> Unit,
+    position: SettingPosition = SettingPosition.Middle,
+) {
+    item(option.key) {
+        var showPicker by rememberSaveable { mutableStateOf(false) }
+        val label = stringResource(title)
+        val color = Color(settings[option])
+        SettingsColorChoice(label, color, { showPicker = true }, position = position)
+        if (showPicker) {
+            GradientColorPickerDialog(label, color, { showPicker = false }) {
+                onChange(option, it)
+                showPicker = false
+            }
+        }
+    }
+}
+
 private const val GRADIENT_SCOPE_ALL_ACTIVE = 0
 private const val GRADIENT_SCOPE_SLIDERS_ONLY = 1
 private const val GRADIENT_MODE_AUTO = 0
@@ -1122,15 +1301,20 @@ private enum class SettingPosition {
     First,
     Middle,
     Last,
+    Single,
 }
 
 private fun settingShape(position: SettingPosition) =
-    RoundedCornerShape(
-        topStart = if (position == SettingPosition.First) 28.dp else 4.dp,
-        topEnd = if (position == SettingPosition.First) 28.dp else 4.dp,
-        bottomStart = if (position == SettingPosition.Last) 28.dp else 4.dp,
-        bottomEnd = if (position == SettingPosition.Last) 28.dp else 4.dp,
-    )
+    if (position == SettingPosition.Single) {
+        RoundedCornerShape(28.dp)
+    } else {
+        RoundedCornerShape(
+            topStart = if (position == SettingPosition.First) 28.dp else 4.dp,
+            topEnd = if (position == SettingPosition.First) 28.dp else 4.dp,
+            bottomStart = if (position == SettingPosition.Last) 28.dp else 4.dp,
+            bottomEnd = if (position == SettingPosition.Last) 28.dp else 4.dp,
+        )
+    }
 
 @Composable
 private fun SettingsHeading(title: String) {
@@ -1586,7 +1770,7 @@ private fun ColorPickerSlider(
 @Composable
 private fun SettingsSlider(
     title: String,
-    summary: String,
+    summary: String?,
     value: Int,
     defaultValue: Int,
     range: IntRange,
@@ -1594,11 +1778,12 @@ private fun SettingsSlider(
     enabled: Boolean = true,
     position: SettingPosition = SettingPosition.Middle,
     valueInDegrees: Boolean = false,
+    formatValue: (@Composable (Int) -> String)? = null,
 ) {
     var sliderValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
     val currentValue = sliderValue.roundToInt().coerceIn(range)
     val valueLabel =
-        stringResource(
+        formatValue?.invoke(currentValue) ?: stringResource(
             if (valueInDegrees) R.string.ax_qs_settings_degrees else R.string.ax_qs_settings_dp,
             currentValue,
         )

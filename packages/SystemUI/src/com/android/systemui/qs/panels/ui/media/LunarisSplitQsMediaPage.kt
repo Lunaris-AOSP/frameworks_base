@@ -78,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,6 +113,9 @@ import com.android.systemui.qs.panels.ui.compose.AxTileDefaults
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.hasCustomRadius
+import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
@@ -165,13 +169,15 @@ internal fun LunarisSplitQsMediaPage(
                     rememberViewModel(traceName = "SplitQsMediaCarousel") {
                         mediaViewModelFactory.create(context, behavior.carouselVisibility)
                     }
+                val carouselRim = lunarisQsRim()
                 AxMediaCarousel(
                     viewModel = carouselViewModel,
                     behavior = behavior,
                     onDismissed = {},
                     modifier = Modifier.fillMaxSize(),
                     cardFilter = { viewModel.isSessionVisible(it.key, AxMediaSurface.CONTROL) },
-                    carouselShape = SplitMediaCardShape,
+                    carouselShape =
+                        if (carouselRim.hasCustomRadius) RectangleShape else SplitMediaCardShape,
                     cardContent = { card, cardModifier, isCurrentCard ->
                         val session = viewModel.sessionForKey(card.key)
                         SplitQsMediaCard(
@@ -232,6 +238,8 @@ private fun SplitQsMediaCard(
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     val baseTileBg = AxTileDefaults.backgroundColor()
     val scheme = session?.colorScheme
+    val rim = lunarisQsRim(scheme == null)
+    val shape = rim.surfaceShape(SplitMediaCardShape)
     val cardTileBgBrush = if (scheme == null) tileBgGradient.backgroundBrush() else null
     val cardBackground by
         animateColorAsState(
@@ -283,8 +291,8 @@ private fun SplitQsMediaCard(
 
     ExpandableContainer(
         controller =
-            rememberExpandableController(color = { cardBackground }, shape = SplitMediaCardShape),
-        modifier = modifier.clip(SplitMediaCardShape),
+            rememberExpandableController(color = { cardBackground }, shape = shape),
+        modifier = modifier.clip(shape),
         onClick = null,
         onClickLabel = null,
         defaultMinSize = false,
@@ -297,14 +305,15 @@ private fun SplitQsMediaCard(
                         if (cardTileBgBrush != null) Modifier.background(cardTileBgBrush)
                         else Modifier
                     )
+                    .lunarisQsRim(rim, shape)
                     .lunarisQsCosTileBorder(
-                        shape = SplitMediaCardShape,
+                        shape = shape,
                         enabled = LocalLunarisQsCosTileBackground.current,
                     )
                     .border(
                         width = 0.75.dp,
                         color = foreground.copy(alpha = 0.14f),
-                        shape = SplitMediaCardShape,
+                        shape = shape,
                     )
                     .padding(
                         start = 22.dp,

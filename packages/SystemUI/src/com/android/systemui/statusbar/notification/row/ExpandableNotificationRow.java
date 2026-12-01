@@ -1917,19 +1917,24 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 && (!isChildInGroup() || mNotificationParent.mTileGradientInShade);
         boolean updateChildren =
                 mTileBackgroundGradient != gradient || mTileGradientInShade != inShade;
-        boolean useGradient = inShade && !hasBackgroundTint() && !usesCosTileBackground()
+        boolean useTileAppearance = inShade && !hasBackgroundTint() && !usesCosTileBackground()
                 && getCurrentBackgroundTint() == getBackgroundColorWithoutTint()
                 && !isColorizedNotification();
-        LunarisQsTileBackgroundGradient applied = useGradient ? gradient : null;
+        LunarisQsTileBackgroundGradient applied = useTileAppearance ? gradient : null;
         boolean fillChanged = mAppliedTileGradient != applied;
         if (!updateChildren && !fillChanged) return;
         boolean wasTranslucent = hasTranslucentTileGradient();
+        int previousRadius = getTileRimCornerRadius();
         mTileBackgroundGradient = gradient;
         mTileGradientInShade = inShade;
         mAppliedTileGradient = applied;
         if (mBackgroundNormal != null) {
-            mBackgroundNormal.setTileBackgroundGradient(gradient, useGradient);
+            mBackgroundNormal.setTileBackgroundGradient(gradient, useTileAppearance);
         }
+        if (previousRadius != getTileRimCornerRadius()) {
+            updateMaxRadius();
+        }
+        updateTileRimOutlineRadius();
         if (isChildInGroup() && wasTranslucent != hasTranslucentTileGradient()
                 && !notificationsRedesignTemplates() && !usesTransparentBackground()) {
             updateBackgroundForGroupState();
@@ -1959,7 +1964,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Override
     public boolean isBackgroundOpaque() {
-        return mAppliedTileGradient == null
+        return mAppliedTileGradient == null || !mAppliedTileGradient.getEnabled()
                 ? super.isBackgroundOpaque() : !mAppliedTileGradient.getHasAlpha();
     }
 
@@ -4840,6 +4845,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void applyRoundnessAndInvalidate() {
         applyChildrenRoundness();
         super.applyRoundnessAndInvalidate();
+        updateTileRimOutlineRadius();
+    }
+
+    private void updateTileRimOutlineRadius() {
+        if (mAppliedTileGradient != null && mAppliedTileGradient.getRim() != null
+                && mBackgroundNormal != null) {
+            mBackgroundNormal.setTileRimOutlineRadius(getMaxRadius());
+        }
     }
 
     private void applyChildrenRoundness() {
@@ -4860,9 +4873,16 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         return super.getCustomClipPath(child);
     }
 
+    private int getTileRimCornerRadius() {
+        return mAppliedTileGradient == null || mAppliedTileGradient.getRim() == null
+                ? -1 : mAppliedTileGradient.getRim().getCornerRadiusDp();
+    }
+
     @Override
     float calculateMaxRadius() {
-        float radius = super.calculateMaxRadius();
+        int rimRadius = getTileRimCornerRadius();
+        float radius = rimRadius < 0 ? super.calculateMaxRadius()
+                : rimRadius * getResources().getDisplayMetrics().density;
         if (isBundle()) {
             // Bundle headers may be small enough that the max radius used for the ENR would
             // clip more off the corner of the bundle header than the header height would allow.

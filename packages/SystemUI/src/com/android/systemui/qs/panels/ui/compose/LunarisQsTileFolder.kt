@@ -106,6 +106,7 @@ internal fun ContentScope.LunarisQsTileFolder(
     val gradientSettings by rememberUpdatedState(LocalLunarisQsGradientSettings.current)
     val resolvedGradient by rememberUpdatedState(LocalLunarisQsGradient.current)
     val tileBgGradientSettings by rememberUpdatedState(LocalLunarisQsTileBgGradientSettings.current)
+    val tileRim by rememberUpdatedState(LocalLunarisQsRim.current)
     val resolvedTileBgGradient by rememberUpdatedState(LocalLunarisQsTileBackgroundGradient.current)
     val tileStrokeStyle by rememberUpdatedState(LocalLunarisQsTileStrokeStyle.current)
     val tileStrokeWidth by rememberUpdatedState(LocalLunarisQsTileStrokeWidth.current)
@@ -143,6 +144,7 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalLunarisQsGradient provides resolvedGradient,
                                 LocalLunarisQsTileBgGradientSettings provides
                                     tileBgGradientSettings,
+                                LocalLunarisQsRim provides tileRim,
                                 LocalLunarisQsTileBackgroundGradient provides
                                     resolvedTileBgGradient,
                                 LocalLunarisQsTileStrokeStyle provides tileStrokeStyle,
@@ -223,7 +225,8 @@ internal fun LunarisFolderPreview(
     onClickLabel: String? = null,
     tileContent: @Composable (String, Int) -> Unit,
 ) {
-    val shape = axQsTileShape(span, LocalAxQsTileStyle.current)
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(axQsTileShape(span, LocalAxQsTileStyle.current))
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     val tileBgBrush = tileBgGradient.backgroundBrush()
     val previewContent: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -242,6 +245,7 @@ internal fun LunarisFolderPreview(
             contentModifier
                 .fillMaxSize()
                 .clip(shape)
+                .lunarisQsRim(rim, shape)
                 .then(surfaceModifier)
                 .then(
                     if (LocalLunarisQsCosTileBackground.current) {

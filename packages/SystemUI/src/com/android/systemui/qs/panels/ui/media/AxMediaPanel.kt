@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -96,6 +97,9 @@ import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
 import com.android.systemui.qs.panels.ui.compose.axQsControlShape
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.hasCustomRadius
+import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.panels.ui.compose.rememberMediaState
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
@@ -206,6 +210,7 @@ fun AxMediaPanel(
             mediaWideStyle,
             isPlaying = currentSession?.state == MediaSessionState.Playing,
         )
+    val carouselRim = lunarisQsRim(surface != AxMediaSurface.LOCKSCREEN)
     val gesturesEnabled = interactive && !viewModel.hasVisibleGuts()
     val carouselScrollingEnabled =
         gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessions.size > 1)
@@ -247,7 +252,7 @@ fun AxMediaPanel(
         onDismissed = onDismissed,
         modifier = mediaModifier,
         cardFilter = { viewModel.isSessionVisible(it.key, surface) },
-        carouselShape = shape,
+        carouselShape = if (carouselRim.hasCustomRadius) RectangleShape else shape,
         cardContent = { card, cardModifier, isCurrentCard ->
             viewModel.sessionForKey(card.key)?.let { session ->
                 AxMediaCard(
@@ -309,7 +314,7 @@ private fun AxMediaCard(
     motionArtAllowedToPlay: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val shape =
+    val baseShape =
         mediaCardShape(
             span,
             surface,
@@ -377,14 +382,20 @@ private fun AxMediaCard(
             keyguardState != KeyguardState.OFF &&
             keyguardState != KeyguardState.DOZING &&
             keyguardState != KeyguardState.AOD
+    val rim = lunarisQsRim(!gutsVisible && surface != AxMediaSurface.LOCKSCREEN)
+    val shape = rim.surfaceShape(baseShape)
     val glowCornerRadius =
-        when {
-            surface == AxMediaSurface.SEPARATE_QQS ||
-                layout == AxMediaLayout.Notification ||
-                layout == AxMediaLayout.OneUiCompact ->
-                AxNotificationMediaCornerRadius
-            surface == AxMediaSurface.CONTROL && span == AxQsSpan.MediaDefault -> 28.dp
-            else -> AxQsControlCornerRadius
+        if (rim.hasCustomRadius) {
+            rim.cornerRadiusDp.dp
+        } else {
+            when {
+                surface == AxMediaSurface.SEPARATE_QQS ||
+                    layout == AxMediaLayout.Notification ||
+                    layout == AxMediaLayout.OneUiCompact ->
+                    AxNotificationMediaCornerRadius
+                surface == AxMediaSurface.CONTROL && span == AxQsSpan.MediaDefault -> 28.dp
+                else -> AxQsControlCornerRadius
+            }
         }
     val motionArtActive =
         interactive &&
@@ -423,9 +434,10 @@ private fun AxMediaCard(
         layout == AxMediaLayout.Notification || layout == AxMediaLayout.OneUiCompact
     val usesTileBackgroundSurface =
         !gutsVisible &&
-            ((layout == AxMediaLayout.Box ||
+            (layout == AxMediaLayout.Box ||
                 layout == AxMediaLayout.AlbumCover ||
-                layout == AxMediaLayout.Wide) || (!hasDarkArtwork && session == null))
+                layout == AxMediaLayout.Wide ||
+                session == null)
     val activeTileBgBrush =
         if (usesTileBackgroundSurface) tileBgGradient?.backgroundBrush() else null
     val mediaBackground =
@@ -520,6 +532,7 @@ private fun AxMediaCard(
                     if (activeTileBgBrush != null) Modifier.background(activeTileBgBrush)
                     else Modifier
                 )
+                .lunarisQsRim(rim, shape)
                 .lunarisQsCosTileBorder(
                     shape = shape,
                     enabled =

@@ -157,6 +157,8 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
                 icuMessageFormat(context.resources, R.string.fgs_manager_footer_label, count)
             }
     val gradient = rememberLunarisQsTileBackgroundGradient()
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(CircleShape)
     val textColor = if (gradient.enabled) gradient.contentColor else ShadeHeader.Colors.textColor
     val onClick: ((SystemUiExpandable) -> Unit)? =
         if (security != null) security.onClick?.let { click -> { click(context, it) } }
@@ -165,7 +167,7 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
         controller =
             rememberExpandableController(
                 color = { Color.Transparent },
-                shape = CircleShape,
+                shape = shape,
                 contentColor = textColor,
                 borderStroke = BorderStroke(1.dp, textColor.copy(alpha = 0.2f)),
                 backgroundBrush = gradient.backgroundBrush(),
@@ -182,7 +184,10 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
     ) {
         Row(
             modifier =
-                Modifier.heightIn(min = 40.dp).padding(horizontal = 8.dp).clearAndSetSemantics {},
+                Modifier.heightIn(min = 40.dp)
+                    .lunarisQsRim(rim, shape)
+                    .padding(horizontal = 8.dp)
+                    .clearAndSetSemantics {},
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

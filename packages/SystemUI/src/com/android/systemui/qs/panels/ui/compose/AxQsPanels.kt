@@ -722,13 +722,15 @@ internal fun AxHeaderButton(
     content: @Composable (Color) -> Unit,
 ) {
     val gradient = rememberLunarisQsTileBackgroundGradient()
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(CircleShape)
     val contentColor = if (gradient.enabled) gradient.contentColor else ShadeHeader.Colors.textColor
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides minimumInteractiveSize) {
         Expandable(
             controller =
                 rememberExpandableController(
                     color = { containerColor },
-                    shape = CircleShape,
+                    shape = shape,
                     contentColor = contentColor,
                     backgroundBrush = gradient.backgroundBrush(),
                 ),
@@ -738,7 +740,7 @@ internal fun AxHeaderButton(
             useModifierBasedImplementation = true,
             defaultMinSize = false,
         ) {
-            Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(buttonSize).lunarisQsRim(rim, shape), contentAlignment = Alignment.Center) {
                 content(contentColor)
             }
         }

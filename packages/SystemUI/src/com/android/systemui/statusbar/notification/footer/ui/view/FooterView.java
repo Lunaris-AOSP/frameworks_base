@@ -61,6 +61,7 @@ import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.common.ui.drawable.CosTileBorderDrawable;
 import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.qs.flags.QsCosTileBackground;
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -68,6 +69,7 @@ import com.android.systemui.statusbar.notification.ColorUpdateLogger;
 import com.android.systemui.statusbar.notification.footer.shared.NotifRedesignFooter;
 import com.android.systemui.statusbar.notification.row.FooterViewButton;
 import com.android.systemui.statusbar.notification.row.NotificationTileGradientDrawable;
+import com.android.systemui.statusbar.notification.row.NotificationTileRimDrawable;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 import com.android.systemui.statusbar.notification.stack.AnimationProperties;
 import com.android.systemui.statusbar.notification.stack.ExpandableViewState;
@@ -503,7 +505,8 @@ public class FooterView extends StackScrollerDecorView {
 
         final boolean cos = QsCosTileBackground.isEnabled(mContext);
         final LunarisQsTileBackgroundGradient gradient = cos ? null : mTileBackgroundGradient;
-        if (cos || gradient != null) {
+        final boolean useGradient = gradient != null && gradient.getEnabled();
+        if (cos || useGradient) {
             scHigh = cos ? SurfaceEffectColors.surfaceEffect2(mContext) : 0;
             applyTileBackground(clearAllBg, scHigh, gradient);
             applyTileBackground(sideClearAllBg, scHigh, gradient);
@@ -545,7 +548,14 @@ public class FooterView extends StackScrollerDecorView {
         } else {
             scHigh = 0;
         }
-        final int buttonTextColor = gradient == null ? onSurface : gradient.getContentColorArgb();
+        if (!useGradient && gradient != null && gradient.getRim() != null) {
+            final LunarisQsRimSettings rim = gradient.getRim();
+            applyTileRim(clearAllBg, rim);
+            applyTileRim(sideClearAllBg, rim);
+            applyTileRim(settingsBg, rim);
+            if (historyBg != null) applyTileRim(historyBg, rim);
+        }
+        final int buttonTextColor = useGradient ? gradient.getContentColorArgb() : onSurface;
         final ColorStateList buttonIconTint = ColorStateList.valueOf(buttonTextColor);
         mClearAllButton.setBackground(clearAllBg);
         mClearAllButton.setTextColor(buttonTextColor);
@@ -572,13 +582,32 @@ public class FooterView extends StackScrollerDecorView {
         }
     }
 
+    private void applyTileRim(Drawable background, LunarisQsRimSettings rim) {
+        RippleDrawable ripple = (RippleDrawable) background.mutate();
+        InsetDrawable inset = (InsetDrawable) ripple.getDrawable(0);
+        GradientDrawable fill = (GradientDrawable) inset.getDrawable();
+        float density = getResources().getDisplayMetrics().density;
+        if (rim.getCornerRadiusDp() >= 0) {
+            fill.setCornerRadii(null);
+            fill.setCornerRadius(rim.getCornerRadiusDp() * density);
+        }
+        float[] radii = fill.getCornerRadii();
+        if (radii == null) {
+            radii = new float[8];
+            java.util.Arrays.fill(radii, fill.getCornerRadius());
+        }
+        inset.setDrawable(null);
+        inset.setDrawable(new NotificationTileRimDrawable(fill, rim, radii, density));
+    }
+
     private void applyTileBackground(Drawable background, @ColorInt int cosColor,
             @Nullable LunarisQsTileBackgroundGradient gradient) {
         RippleDrawable ripple = (RippleDrawable) background.mutate();
         InsetDrawable inset = (InsetDrawable) ripple.getDrawable(0);
         GradientDrawable fill = (GradientDrawable) inset.getDrawable();
         if (gradient != null) {
-            inset.setDrawable(new NotificationTileGradientDrawable(gradient, fill));
+            float density = getResources().getDisplayMetrics().density;
+            inset.setDrawable(new NotificationTileGradientDrawable(gradient, fill, 0, density));
             return;
         }
         fill.setColor(cosColor);

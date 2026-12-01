@@ -31,6 +31,8 @@ import com.android.systemui.lifecycle.repeatWhenAttachedToWindow
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.qs.panels.data.repository.AxQsSettingsRepository
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
+import com.android.systemui.qs.panels.ui.compose.DisabledLunarisQsTileBackgroundGradient
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -189,23 +191,30 @@ constructor(
         footer: FooterViewModel,
     ) {
         val qs = qsSettings.get()
-        val settings = qs.tileBackgroundGradientSettings
-        val gradientInShade =
+        val style =
             combine(
-                    settings,
-                    footer.isBlurSupported,
-                    configurationInteractor.onAnyConfigurationChange,
-                ) { style, blur, _ ->
-                    resolveNotificationTileGradient(view.context, style, blur)
+                qs.tileBackgroundGradientSettings,
+                qs.tileRimSettings,
+                qs.cosTileBackground,
+                footer.isBlurSupported,
+                configurationInteractor.onAnyConfigurationChange,
+            ) { gradient, rim, cos, blur, _ ->
+                val useGradient = gradient.enabled && gradient.applyToNotifications
+                val appliedRim =
+                    rim.takeIf { it.enabled && it[LunarisQsRimOption.NOTIFICATIONS] != 0 }
+                when {
+                    cos -> null
+                    useGradient ->
+                        resolveNotificationTileGradient(view.context, gradient, blur)
+                            .copy(rim = appliedRim)
+                    appliedRim != null ->
+                        DisabledLunarisQsTileBackgroundGradient.copy(rim = appliedRim)
+                    else -> null
                 }
-                .combine(viewModel.isShowingOnLockscreen) { gradient, onLockscreen ->
-                    if (onLockscreen) null else gradient
-                }
-        combine(settings, qs.cosTileBackground) { style, cos ->
-                style.enabled && style.applyToNotifications && !cos
             }
-            .distinctUntilChanged()
-            .flatMapLatestConflated { enabled -> if (enabled) gradientInShade else flowOf(null) }
+        style.combine(viewModel.isShowingOnLockscreen) { appearance, onLockscreen ->
+                appearance.takeUnless { onLockscreen }
+            }
             .distinctUntilChanged()
             .collect(view::setTileBackgroundGradient)
     }

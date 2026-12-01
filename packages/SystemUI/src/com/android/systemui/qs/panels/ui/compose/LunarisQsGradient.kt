@@ -35,6 +35,7 @@ import androidx.core.graphics.ColorUtils
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.panels.shared.model.LunarisQsGradientSettings
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsTileBackgroundGradientSettings
 import kotlin.math.abs
 import kotlin.math.cos
@@ -79,11 +80,12 @@ internal data class LunarisQsTileBackgroundGradient(
     val contentColor: Color,
     val rotation: Int,
     val brush: ShaderBrush,
+    val rim: LunarisQsRimSettings? = null,
 ) {
     val contentColorArgb: Int
         get() = contentColor.toArgb()
 
-    val hasAlpha = startColor.alpha < 1f || endColor.alpha < 1f
+    val hasAlpha = enabled && (startColor.alpha < 1f || endColor.alpha < 1f)
 
     fun backgroundBrush(): Brush? = brush.takeIf { enabled }
 
@@ -104,7 +106,7 @@ private val DisabledLunarisQsGradient =
         brush = TransparentGradientBrush,
     )
 
-private val DisabledLunarisQsTileBackgroundGradient =
+internal val DisabledLunarisQsTileBackgroundGradient =
     LunarisQsTileBackgroundGradient(
         enabled = false,
         startColor = Color.Transparent,

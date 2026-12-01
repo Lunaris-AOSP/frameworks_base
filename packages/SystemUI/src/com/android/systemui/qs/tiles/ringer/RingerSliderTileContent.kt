@@ -91,6 +91,8 @@ import com.android.systemui.qs.panels.ui.compose.lunarisQsInsetBackground
 import com.android.systemui.qs.panels.ui.compose.lunarisTilePressAnimation
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
@@ -239,7 +241,8 @@ fun RingerSliderTileContent(
             Modifier
         }
 
-    val tileShape = animateRingerTileShape(currentRingerMode, isDndEnabled)
+    val rim = lunarisQsRim()
+    val tileShape = rim.surfaceShape(animateRingerTileShape(currentRingerMode, isDndEnabled))
     val gradient = rememberLunarisQsGradient()
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     if (compact) {
@@ -286,6 +289,7 @@ fun RingerSliderTileContent(
                         interactable && (!isDndEnabled || isDndAvailable),
                     )
                     .clip(tileShape)
+                    .lunarisQsRim(rim, tileShape)
                     .then(fillModifier)
                     .lunarisQsCosTileBorder(tileShape)
                     .borderOnFocus(MaterialTheme.colorScheme.secondary, tileShape.topEnd)
@@ -335,6 +339,7 @@ fun RingerSliderTileContent(
         modifier =
             modifier
                 .clip(tileShape)
+                .lunarisQsRim(rim, tileShape)
                 .lunarisQsActiveColorReveal(
                     brush = activeBrush ?: SolidColor(activeBg),
                     shape = tileShape,
