@@ -807,20 +807,29 @@ public class SeekBarViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun nullPlaybackStateUnregistersCallback() {
+    fun temporaryMissingPlaybackState_recoversWithoutRebindingController() {
+        val metadata =
+            MediaMetadata.Builder().putLong(MediaMetadata.METADATA_KEY_DURATION, 12000L).build()
+        val state =
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_SEEK_TO)
+                .setState(PlaybackState.STATE_PAUSED, 200L, 0f)
+                .build()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
         viewModel.updateController(mockController)
         val captor = ArgumentCaptor.forClass(MediaController.Callback::class.java)
         verify(mockController).registerCallback(captor.capture())
-        val callback = captor.value
-        // WHEN the callback receives a null state
-        callback.onPlaybackStateChanged(null)
-        with(fakeExecutor) {
-            advanceClockToNext()
-            runAllReady()
-        }
-        // THEN we unregister callback (as a result of clearing the controller)
+
+        captor.value.onPlaybackStateChanged(null)
         fakeExecutor.runAllReady()
-        verify(mockController).unregisterCallback(any())
+        assertThat(viewModel.progress.value!!.enabled).isFalse()
+
+        captor.value.onPlaybackStateChanged(state)
+        fakeExecutor.runAllReady()
+        assertThat(viewModel.progress.value!!.enabled).isTrue()
+        assertThat(viewModel.progress.value!!.seekAvailable).isTrue()
+        assertThat(viewModel.progress.value!!.elapsedTime).isEqualTo(200)
     }
 
     @Test

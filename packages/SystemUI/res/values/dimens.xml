@@ -1404,13 +1404,11 @@
     <dimen name="qs_seamless_height">18.5978dp</dimen>
     <dimen name="qs_seamless_icon_size">9.2989dp</dimen>
     <dimen name="qs_media_button_stroke_width">1dp</dimen>
-    <dimen name="qs_media_disabled_seekbar_height">1dp</dimen>
     <dimen name="qs_media_enabled_seekbar_height">2dp</dimen>
     <dimen name="qs_media_app_icon_size">18.5978dp</dimen>
     <dimen name="qs_media_explicit_indicator_icon_size">10.0738dp</dimen>
 
     <dimen name="qs_media_session_enabled_seekbar_vertical_padding">11.6236dp</dimen>
-    <dimen name="qs_media_session_disabled_seekbar_vertical_padding">16dp</dimen>
     <dimen name="qs_media_session_height_expanded">142.583dp</dimen>
     <dimen name="qs_media_session_height_collapsed">128dp</dimen>
     <dimen name="qs_media_seekbar_progress_wavelength">20dp</dimen>
