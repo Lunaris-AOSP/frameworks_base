@@ -22,7 +22,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -79,7 +78,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -236,43 +234,12 @@ private fun SplitQsMediaCard(
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
 
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
-    val baseTileBg = AxTileDefaults.backgroundColor()
-    val scheme = session?.colorScheme
-    val rim = lunarisQsRim(scheme == null)
+    val cardBackground = AxTileDefaults.backgroundColor()
+    val rim = lunarisQsRim()
     val shape = rim.surfaceShape(SplitMediaCardShape)
-    val cardTileBgBrush = if (scheme == null) tileBgGradient.backgroundBrush() else null
-    val cardBackground by
-        animateColorAsState(
-            targetValue =
-                if (scheme != null) {
-                    lerp(baseTileBg, scheme.background.copy(alpha = 0.68f), 0.32f)
-                } else if (cardTileBgBrush != null) {
-                    Color.Transparent
-                } else {
-                    baseTileBg
-                },
-            label = "SplitMediaCardBg",
-        )
     val foreground =
-        if (cardTileBgBrush != null) tileBgGradient.contentColor
+        if (tileBgGradient.enabled) tileBgGradient.contentColor
         else MaterialTheme.colorScheme.onSurface
-    val accent by
-        animateColorAsState(
-            targetValue = scheme?.primary ?: MaterialTheme.colorScheme.primary,
-            label = "SplitMediaCardAccent",
-        )
-    val onAccent by
-        animateColorAsState(
-            targetValue = scheme?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
-            label = "SplitMediaCardOnAccent",
-        )
-    val colors =
-        AxMediaColors(
-            primary = accent,
-            onPrimary = onAccent,
-            background = cardBackground,
-            foreground = foreground,
-        )
 
     val motionArtActive =
         motionArtVisible &&
@@ -291,7 +258,11 @@ private fun SplitQsMediaCard(
 
     ExpandableContainer(
         controller =
-            rememberExpandableController(color = { cardBackground }, shape = shape),
+            rememberExpandableController(
+                color = { cardBackground },
+                shape = shape,
+                backgroundBrush = tileBgGradient.backgroundBrush(),
+            ),
         modifier = modifier.clip(shape),
         onClick = null,
         onClickLabel = null,
@@ -301,10 +272,6 @@ private fun SplitQsMediaCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .then(
-                        if (cardTileBgBrush != null) Modifier.background(cardTileBgBrush)
-                        else Modifier
-                    )
                     .lunarisQsRim(rim, shape)
                     .lunarisQsCosTileBorder(
                         shape = shape,
@@ -426,8 +393,11 @@ private fun SplitQsMediaCard(
                     session = session,
                     viewModel = viewModel,
                     colors =
-                        colors.copy(
-                            primary = if (session != null) foreground else foreground.copy(alpha = 0.3f),
+                        AxMediaColors(
+                            primary =
+                                if (session != null) foreground else foreground.copy(alpha = 0.3f),
+                            onPrimary = MaterialTheme.colorScheme.onPrimary,
+                            background = cardBackground,
                             foreground =
                                 if (session != null) foreground else foreground.copy(alpha = 0.45f),
                         ),
