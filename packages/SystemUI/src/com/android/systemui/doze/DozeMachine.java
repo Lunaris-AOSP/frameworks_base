@@ -236,6 +236,16 @@ public class DozeMachine {
         requestState(State.DOZE_REQUEST_PULSE, pulseReason);
     }
 
+    @MainThread
+    void promotePulseForPickup() {
+        Assert.isMainThread();
+        Preconditions.checkState(!isExecutingTransition()
+                && (mState == State.DOZE_PULSING_WITHOUT_UI
+                        || mState == State.DOZE_PULSING_AUTH_UI));
+        mPulseReason = DozeLog.REASON_SENSOR_PICKUP;
+        requestState(State.DOZE_PULSING);
+    }
+
     /**
      * @return true if {@link DozeMachine} is currently in either {@link State#UNINITIALIZED}
      *  or {@link State#FINISH}

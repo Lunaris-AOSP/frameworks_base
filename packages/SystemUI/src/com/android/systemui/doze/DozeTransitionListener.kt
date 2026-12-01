@@ -19,6 +19,8 @@ package com.android.systemui.doze
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.policy.CallbackController
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Receives doze transition events, and passes those events to registered callbacks. */
 @SysUISingleton
@@ -28,9 +30,30 @@ class DozeTransitionListener @Inject constructor() :
     var oldState = DozeMachine.State.UNINITIALIZED
     var newState = DozeMachine.State.UNINITIALIZED
 
+    private var machine: DozeMachine? = null
+    private val _isPickupPulse = MutableStateFlow(false)
+    val isPickupPulse = _isPickupPulse.asStateFlow()
+
+    override fun setDozeMachine(dozeMachine: DozeMachine) {
+        machine = dozeMachine
+    }
+
+    override fun destroy() {
+        machine = null
+        _isPickupPulse.value = false
+    }
+
     override fun transitionTo(oldState: DozeMachine.State, newState: DozeMachine.State) {
         this.oldState = oldState
         this.newState = newState
+        _isPickupPulse.value =
+            when (newState) {
+                DozeMachine.State.DOZE_REQUEST_PULSE,
+                DozeMachine.State.DOZE_PULSING,
+                DozeMachine.State.DOZE_PULSING_BRIGHT ->
+                    machine?.pulseReason == DozeLog.REASON_SENSOR_PICKUP
+                else -> false
+            }
 
         val cbs = synchronized(this) { callbacks.toSet() }
         cbs.forEach { it.onDozeTransition(oldState, newState) }
