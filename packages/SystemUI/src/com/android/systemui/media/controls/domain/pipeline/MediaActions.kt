@@ -59,25 +59,7 @@ fun createActionsFromState(
 ): MediaButton? {
     val state = controller.playbackState ?: return null
     // First, check for standard actions
-    val playOrPause =
-        if (isConnectingState(state.state)) {
-            // Spinner needs to be animating to render anything. Start it here.
-            val drawable =
-                context.getDrawable(com.android.internal.R.drawable.progress_small_material)
-            (drawable as Animatable).start()
-            MediaAction(
-                drawable,
-                null, // no action to perform when clicked
-                context.getString(R.string.controls_media_button_connecting),
-                context.getDrawable(R.drawable.ic_media_connecting_button_container),
-                // Specify a rebind id to prevent the spinner from restarting on later binds.
-                com.android.internal.R.drawable.progress_small_material,
-            )
-        } else if (isPlayingState(state.state)) {
-            getStandardAction(context, controller, state.actions, PlaybackState.ACTION_PAUSE)
-        } else {
-            getStandardAction(context, controller, state.actions, PlaybackState.ACTION_PLAY)
-        }
+    val playOrPause = createPlayPauseAction(context, controller, state)
     val prevButton =
         getStandardAction(context, controller, state.actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS)
     val nextButton =
@@ -131,7 +113,30 @@ fun createActionsFromState(
         nextCustomAction(),
         reserveNext,
         reservePrev,
+        playPauseFromPlaybackState = true,
     )
+}
+
+fun createPlayPauseAction(
+    context: Context,
+    controller: MediaController,
+    state: PlaybackState,
+): MediaAction? {
+    if (isConnectingState(state.state)) {
+        val drawable = context.getDrawable(com.android.internal.R.drawable.progress_small_material)
+        (drawable as Animatable).start()
+        return MediaAction(
+            icon = drawable,
+            action = null,
+            contentDescription = context.getString(R.string.controls_media_button_connecting),
+            background = context.getDrawable(R.drawable.ic_media_connecting_button_container),
+            rebindId = com.android.internal.R.drawable.progress_small_material,
+        )
+    }
+
+    val action =
+        if (isPlayingState(state.state)) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+    return getStandardAction(context, controller, state.actions, action)
 }
 
 /**

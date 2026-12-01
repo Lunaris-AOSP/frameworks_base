@@ -133,6 +133,7 @@ data class MediaButton(
     val reserveNext: Boolean = false,
     /** Whether to reserve the empty space when the prevOrCustom is null */
     val reservePrev: Boolean = false,
+    val playPauseFromPlaybackState: Boolean = false,
 ) {
     fun getActionById(id: Int): MediaAction? {
         return when (id) {

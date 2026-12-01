@@ -154,7 +154,7 @@ constructor(
             }
 
             override fun onSessionDestroyed() {
-                clearController()
+                updateController(null)
             }
 
             override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -273,11 +273,14 @@ constructor(
      */
     @WorkerThread
     fun updateController(mediaController: MediaController?) {
+        val sameSession = controller?.sessionToken == mediaController?.sessionToken
         controller = mediaController
         playbackState = controller?.playbackState
         val (enabled, duration) = getEnabledStateAndDuration(controller?.metadata)
         val seekAvailable = ((playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
-        val position = playbackState?.position?.toInt()
+        val position =
+            if (sameSession && scrubbing && enabled) _data.elapsedTime
+            else playbackState?.position?.toInt()
         val playing =
             NotificationMediaManager.isPlayingState(
                 playbackState?.state ?: PlaybackState.STATE_NONE
@@ -292,19 +295,24 @@ constructor(
      *
      * @param percent value between 0 and 1
      */
-    fun updateStaticProgress(percent: Double) {
-        val position = (percent * 100).toInt()
-        _data =
-            Progress(
-                enabled = true,
-                seekAvailable = false,
-                playing = false,
-                scrubbing = false,
-                elapsedTime = position,
-                duration = 100,
-                listening = false,
-            )
-    }
+    @AnyThread
+    fun updateStaticProgress(percent: Double) =
+        bgExecutor.execute {
+            controller = null
+            playbackState = null
+            scrubbing = false
+            checkIfPollingNeeded(requireUpdate = false)
+            _data =
+                Progress(
+                    enabled = true,
+                    seekAvailable = false,
+                    playing = false,
+                    scrubbing = false,
+                    elapsedTime = (percent * 100).toInt(),
+                    duration = 100,
+                    listening = false,
+                )
+        }
 
     /**
      * Puts the seek bar into a resumption state.
@@ -312,14 +320,7 @@ constructor(
      * This should be called when the media session behind the controller has been destroyed.
      */
     @AnyThread
-    fun clearController() =
-        bgExecutor.execute {
-            controller = null
-            playbackState = null
-            cancel?.run()
-            cancel = null
-            _data = _data.copy(enabled = false)
-        }
+    fun clearController() = bgExecutor.execute { updateController(null) }
 
     /** Call to clean up any resources. */
     @AnyThread
@@ -364,8 +365,8 @@ constructor(
                     Trace.endAsyncSection(TRACE_POSITION_NAME, traceCookie)
                 }
             }
-        } else if (requireUpdate) {
-            if (!scrubbing) {
+        } else {
+            if (requireUpdate && !scrubbing) {
                 checkPlaybackPosition()
             }
             cancel?.run()
