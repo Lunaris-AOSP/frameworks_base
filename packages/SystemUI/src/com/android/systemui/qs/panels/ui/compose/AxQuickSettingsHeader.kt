@@ -337,9 +337,9 @@ internal fun AxSeparatePanelHeader(
                     ) {
                         FooterIconButton(
                             model = toolbarViewModel.userSwitcherViewModel,
-                            containerColor = Color.Transparent,
+                            containerColor = buttonColor,
                             iconColor = Color.Unspecified,
-                            iconModifier = Modifier.fillMaxSize().clip(CircleShape),
+                            iconModifier = Modifier.fillMaxSize().padding(10.dp).clip(CircleShape),
                             buttonSize = 40.dp,
                             modifier = Modifier.miuiQsHeaderMotion(),
                         )
