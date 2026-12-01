@@ -179,7 +179,10 @@ fun ContentScope.AxTile(
         val view = LocalView.current
         val hapticEnabled = LocalAxTileHaptic.current
 
-        val tileShape = tileShapeOverride ?: animateAxQsTileShape(span, uiState.state)
+        val rim =
+            lunarisQsRim(uiState.state != STATE_UNAVAILABLE && inactiveBackgroundColor == null)
+        val tileShape =
+            rim.surfaceShape(tileShapeOverride ?: animateAxQsTileShape(span, uiState.state))
         val isActive = uiState.state == STATE_ACTIVE
         val useTileActiveReveal = !useDualTargetStyle && !iconOnlyActiveColor
         val useStrokeStyle =
@@ -266,7 +269,7 @@ fun ContentScope.AxTile(
                     activeHasAlpha = activeHasAlpha,
                 )
             } else if (tileBgBrush != null) {
-                Modifier.background(tileBgBrush)
+                Modifier.background(tileBgBrush, tileShape)
             } else {
                 Modifier
             }
@@ -363,6 +366,7 @@ fun ContentScope.AxTile(
                 modifier =
                     contentRevealModifier
                         .then(backgroundModifier)
+                        .lunarisQsRim(rim, tileShape, squishiness = squishiness)
                         .lunarisQsCosTileBorder(
                             shape = tileShape,
                             enabled =

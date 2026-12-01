@@ -52,6 +52,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsPhotoFrame
 import com.android.systemui.qs.panels.shared.model.LunarisQsWidget
@@ -715,6 +716,13 @@ constructor(
             initialValue = repository.gradientSettings.value,
             source = repository.gradientSettings,
         )
+    val tileRimSettings by
+        hydrator.hydratedStateOf(
+            traceName = "tileRimSettings",
+            initialValue = repository.tileRimSettings.value,
+            source = repository.tileRimSettings,
+        )
+
     val tileBackgroundGradientSettings by
         hydrator.hydratedStateOf(
             traceName = "tileBackgroundGradientSettings",
@@ -1082,6 +1090,9 @@ constructor(
     fun setGradientStartColor(color: Int) = repository.setGradientStartColor(color)
 
     fun setGradientEndColor(color: Int) = repository.setGradientEndColor(color)
+
+    fun setTileRimOption(option: LunarisQsRimOption, value: Int) =
+        repository.setTileRimOption(option, value)
 
     fun setTileBackgroundGradientEnabled(enabled: Boolean) =
         repository.setTileBackgroundGradientEnabled(enabled)

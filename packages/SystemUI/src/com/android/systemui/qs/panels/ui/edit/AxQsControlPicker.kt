@@ -100,6 +100,8 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileColors
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
+import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.panels.ui.compose.usesIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.useAxQsCircleCells
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
@@ -825,11 +827,13 @@ fun AxQsEditTile(
             icon = foreground,
             outline = foreground,
         )
-    val shape = axQsTileShape(span, LocalAxQsTileStyle.current)
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(axQsTileShape(span, LocalAxQsTileStyle.current))
     BoxWithConstraints(
         modifier =
             modifier
                 .clip(shape)
+                .lunarisQsRim(rim, shape)
                 .then(
                     if (tileBgBrush != null) Modifier.background(tileBgBrush)
                     else Modifier.background(colors.background)

@@ -74,7 +74,8 @@ internal fun LunarisModesTile(
     val dnd = remember(modes) { modes.first { it.id == ZenMode.MANUAL_DND_MODE_ID } }
     val shortcuts = remember(modes, dnd) { modes.filter { it.id != dnd.id }.take(2) }
     val gap = 8.dp * LocalTileScale.current
-    val shape = axQsTileShape(span)
+    val rim = lunarisQsRim(enabled)
+    val shape = rim.surfaceShape(axQsTileShape(span))
     val interactionSource = remember { MutableInteractionSource() }
     val view = LocalView.current
     val hapticEnabled = LocalAxTileHaptic.current
@@ -84,6 +85,7 @@ internal fun LunarisModesTile(
         modifier =
             modifier.lunarisTilePressAnimation(interactionSource, enabled)
                 .clip(shape)
+                .lunarisQsRim(rim, shape)
                 .then(
                     if (tileBgBrush != null) Modifier.background(tileBgBrush)
                     else Modifier.background(AxTileDefaults.backgroundColor())

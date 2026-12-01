@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -371,6 +372,9 @@ internal fun AxQsSlider(
     val activeContentColor =
         if (activeTrackBrush != null) gradient.contentColor else MaterialTheme.colorScheme.onPrimary
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient(rotationOffset = rotationOffset)
+    val rim = lunarisQsRim(useTileBackgroundGradient)
+    val rimRadius = rim.cornerRadiusDp.dp.takeIf { rim.hasCustomRadius }
+    val rimAlpha = if (enabled) 1f else 0.38f
     val inactiveTrackBrush =
         if (useTileBackgroundGradient) tileBgGradient.backgroundBrush() else null
     val inactiveContentColor =
@@ -395,8 +399,9 @@ internal fun AxQsSlider(
         val roundedSquare =
             sliderStyle == LunarisQsSliderStyle.ROUNDED_SQUARE ||
                 sliderStyle == LunarisQsSliderStyle.ROUNDED_SQUARE_FLAT
-        val trackShape =
+        val defaultTrackShape =
             if (roundedSquare) RoundedCornerShape(AxQsControlCornerRadius) else CircleShape
+        val trackShape = rim.surfaceShape(defaultTrackShape)
         val trackHeight = AxTileDefaults.TileHeight * sliderScale
         val indicatorColor by animateColorAsState(
             if (enabled) activeTrackColor else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
@@ -439,13 +444,14 @@ internal fun AxQsSlider(
                         PlatformSliderDefaults.DefaultPlatformSliderDraggingCornerRadius *
                             sliderScale,
                 sliderHeight = trackHeight,
-                trackCornerRadius = if (roundedSquare) AxQsControlCornerRadius else null,
+                trackCornerRadius = rimRadius ?: AxQsControlCornerRadius.takeIf { roundedSquare },
                 indicatorInset = if (strokeStyle) strokeWidth else 0.dp,
                 indicatorBackground =
                     if (fluidAnimation || activeTrackBrush != null || strokeStyle || flatFill) {
                         { indicatorModifier, cornerRadius ->
                             val startCorner =
-                                if (roundedSquare) AxQsControlCornerRadius else trackHeight / 2
+                                rimRadius
+                                    ?: if (roundedSquare) AxQsControlCornerRadius else trackHeight / 2
                             val indicatorShape = RoundedCornerShape(
                                 topStart = startCorner,
                                 bottomStart = startCorner,
@@ -495,6 +501,7 @@ internal fun AxQsSlider(
                                 Modifier
                             }
                         )
+                        .lunarisQsRim(rim, trackShape, rimAlpha, rotationOffset)
                         .lunarisQsCosTileBorder(shape = trackShape, verticalSlider = vertical)
                         .then(if (flatFill) Modifier.clip(trackShape) else Modifier),
             )
@@ -530,7 +537,7 @@ internal fun AxQsSlider(
             width = AxSliderThumbWidth * sliderScale,
             height = AxTileDefaults.TileHeight * sliderScale,
         )
-    val trackCornerSize = sliderHeight / SLIDER_CORNER_DIVISOR
+    val trackCornerSize = rimRadius ?: sliderHeight / SLIDER_CORNER_DIVISOR
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier = sliderModifier) {
         Slider(
@@ -563,6 +570,12 @@ internal fun AxQsSlider(
                 val fluidClipPath = remember { Path() }
                 val fluidFillPath = remember { Path() }
                 val trackBorderShape = remember(trackCornerSize) { RoundedCornerShape(trackCornerSize) }
+                val trackGap: DrawScope.() -> ClosedFloatingPointRange<Float> = {
+                    val fraction = sliderState.coercedValueAsFraction
+                    val center = size.width * (if (isRtl) 1f - fraction else fraction)
+                    val gap = thumbSize.width.toPx() / 2f + AxSliderThumbTrackGap.toPx()
+                    (center - gap)..(center + gap)
+                }
                 SliderTrack(
                     sliderState = sliderState,
                     isEnabled = enabled,
@@ -579,21 +592,17 @@ internal fun AxQsSlider(
                                 if (inactiveTrackBrush != null) {
                                     Modifier
                                 } else {
-                                    Modifier.background(trackBackgroundColor, ExpressiveSliderShape)
+                                    Modifier.background(
+                                        trackBackgroundColor,
+                                        rim.surfaceShape(ExpressiveSliderShape),
+                                    )
                                 }
                             )
+                            .lunarisQsRim(rim, trackBorderShape, rimAlpha, rotationOffset, trackGap)
                             .lunarisQsCosTileBorder(
                                 shape = trackBorderShape,
                                 verticalSlider = vertical,
-                                horizontalGap = {
-                                    val coercedFraction = sliderState.coercedValueAsFraction
-                                    val thumbCenter =
-                                        size.width *
-                                            (if (isRtl) 1f - coercedFraction else coercedFraction)
-                                    val gap =
-                                        thumbSize.width.toPx() / 2f + AxSliderThumbTrackGap.toPx()
-                                    (thumbCenter - gap)..(thumbCenter + gap)
-                                },
+                                horizontalGap = trackGap,
                             )
                             .then(
                                 if (fluidAnimation) {

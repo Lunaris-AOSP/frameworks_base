@@ -44,6 +44,7 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.common.ui.drawable.CosTileBorderDrawable;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsRimPainter;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
@@ -51,6 +52,7 @@ import com.android.systemui.util.DrawableDumpKt;
 
 import java.io.PrintWriter;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * A view that can be used for both the dimmed and normal background of an notification.
@@ -61,6 +63,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final AxBlurBackgroundRenderer mAxBlurRenderer;
     private final Object mAxBlurKey = new Object();
     private final Rect mBackgroundBounds = new Rect();
+    @Nullable private Rect mDismissCutoutBounds;
+    @Nullable private Path mDismissCutoutPath;
     private final CosTileBorderDrawable mCosTileBorder;
     private boolean mCosTileBackgroundEnabled;
     private final boolean mDontModifyCorners;
@@ -68,6 +72,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private GradientDrawable mSolidFill;
     @Nullable private LunarisQsTileBackgroundGradient mTileGradient;
     @Nullable private NotificationTileGradientDrawable mGradientFill;
+    @Nullable private LunarisQsRimPainter mTileRim;
+    @Nullable private float[] mTileRimOutlineRadii;
     private int mClipTopAmount;
     private int mTopOverlap;
     private int mBottomOverlap;
@@ -194,8 +200,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 backgroundBounds = calculateBackgroundBounds();
             }
 
-            if (mDrawDismissButtonCutout) {
-                canvas.clipPath(calculateDismissButtonCutoutPath(backgroundBounds));
+            Path cutout = mDrawDismissButtonCutout
+                    ? calculateDismissButtonCutoutPath(backgroundBounds) : null;
+            if (cutout != null) {
+                canvas.clipPath(cutout);
             }
 
             if (mBackground != null) {
@@ -205,6 +213,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     mBackground.draw(canvas);
                 }
                 drawCosTileBorder(canvas, backgroundBounds);
+                drawTileRim(canvas, backgroundBounds, cutout);
             }
 
             canvas.restore();
@@ -216,7 +225,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
         NotificationAddXOnHoverToDismiss.isUnexpectedlyInLegacyMode();
 
-        Path path = new Path();
+        if (mDismissCutoutPath == null) {
+            mDismissCutoutPath = new Path();
+            mDismissCutoutBounds = new Rect();
+        } else if (mDismissCutoutBounds.equals(backgroundBounds)) {
+            return mDismissCutoutPath;
+        }
+        mDismissCutoutBounds.set(backgroundBounds);
+        Path path = mDismissCutoutPath;
+        path.rewind();
 
         final int left = backgroundBounds.left;
         final int right = backgroundBounds.right;
@@ -233,7 +250,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         path.quadTo(right, top + convexR + concaveR, right, top + 2 * convexR + concaveR);
         path.lineTo(right, bottom);
         path.lineTo(left, bottom);
-        path.lineTo(left, top);
+        path.close();
 
         return path;
     }
@@ -313,7 +330,27 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 }
             }
             drawCosTileBorder(canvas, mBackgroundBounds);
+            drawTileRim(canvas, mBackgroundBounds, null);
         }
+    }
+
+    private void drawTileRim(Canvas canvas, Rect bounds, @Nullable Path cutout) {
+        if (mTileRim == null || mCosTileBackgroundEnabled || bounds.isEmpty()) return;
+        float[] radii = mTileRimOutlineRadii != null && !mExpandAnimationRunning
+                ? mTileRimOutlineRadii : mCornerRadii;
+        mTileRim.draw(canvas, bounds.left, bounds.top, bounds.width(), bounds.height(), radii,
+                getResources().getDisplayMetrics().density, mBackground.getAlpha() / 255f, cutout);
+    }
+
+    void setTileRimOutlineRadius(float radius) {
+        if (!mDontModifyCorners || mTileRim == null) return;
+        if (mTileRimOutlineRadii == null) {
+            mTileRimOutlineRadii = new float[8];
+        } else if (mTileRimOutlineRadii[0] == radius) {
+            return;
+        }
+        Arrays.fill(mTileRimOutlineRadii, radius);
+        invalidate();
     }
 
     private void drawCosTileBorder(Canvas canvas, Rect bounds) {
@@ -334,20 +371,28 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient,
-            boolean useGradient) {
-        if (mGradientFill != null && mGradientFill.getGradient() != gradient) {
+            boolean useTileAppearance) {
+        LunarisQsTileBackgroundGradient applied = useTileAppearance ? gradient : null;
+        if (mTileGradient == applied) return;
+        if (mGradientFill != null && applied != null && applied.getEnabled()
+                && !mGradientFill.getGradient().getBrush().equals(applied.getBrush())) {
             mGradientFill = null;
         }
-        LunarisQsTileBackgroundGradient applied = useGradient ? gradient : null;
-        if (mTileGradient == applied) return;
+        var previousRim = mTileGradient != null ? mTileGradient.getRim() : null;
+        var nextRim = applied != null ? applied.getRim() : null;
         mTileGradient = applied;
+        if (!Objects.equals(previousRim, nextRim)) {
+            mTileRim = nextRim != null ? new LunarisQsRimPainter(nextRim) : null;
+            if (mTileRim == null) mTileRimOutlineRadii = null;
+        }
         updateBaseFill();
+        invalidate();
     }
 
     private void updateBaseFill() {
         if (!(mBackground instanceof LayerDrawable layers)) return;
         Drawable next = mSolidFill;
-        if (mTileGradient != null && !mCosTileBackgroundEnabled) {
+        if (mTileGradient != null && mTileGradient.getEnabled() && !mCosTileBackgroundEnabled) {
             if (mGradientFill == null) {
                 mGradientFill = new NotificationTileGradientDrawable(mTileGradient, mSolidFill);
                 mGradientFill.getPaint().setAntiAlias(!mExpandAnimationRunning);
@@ -440,7 +485,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
      * the notion of a background independently of the regular View background..
      */
     public void setCustomBackground(Drawable background) {
-        int alpha = mTileGradient != null && mBackground != null ? mBackground.getAlpha() : 255;
+        int alpha = mTileGradient != null && mTileGradient.getEnabled() && mBackground != null
+                ? mBackground.getAlpha() : 255;
         if (mBackground != null) {
             mBackground.setCallback(null);
             unscheduleDrawable(mBackground);

@@ -95,7 +95,8 @@ internal fun AxTileStack(
     val nextLabel = stringResource(R.string.lunaris_qs_stack_next)
     val pageDescription =
         stringResource(R.string.lunaris_qs_stack_page, pagerState.currentPage + 1, pageKeys.size)
-    val shape = axQsTileShape(AxQsTileStacks.Span, LocalAxQsTileStyle.current)
+    val shape =
+        lunarisQsRim().surfaceShape(axQsTileShape(AxQsTileStacks.Span, LocalAxQsTileStyle.current))
     Box(
         modifier
             .fillMaxSize()
@@ -193,7 +194,8 @@ internal fun AxTileStack(
 
 @Composable
 internal fun AxTileStackPlaceholder(modifier: Modifier = Modifier) {
-    val shape = axQsTileShape(AxQsTileStacks.Span, LocalAxQsTileStyle.current)
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(axQsTileShape(AxQsTileStacks.Span, LocalAxQsTileStyle.current))
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
     val tileBgBrush = tileBgGradient.backgroundBrush()
     val contentColor =
@@ -207,6 +209,7 @@ internal fun AxTileStackPlaceholder(modifier: Modifier = Modifier) {
                 else Modifier.background(AxTileDefaults.backgroundColor(), shape)
             )
             .lunarisQsCosTileBorder(shape)
+            .lunarisQsRim(rim, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {

@@ -124,13 +124,15 @@ fun LunarisQsWidgetCard(
         } else {
             backgroundColor.compositeOver(MaterialTheme.colorScheme.surface).luminance() > .5f
         }
-    val shape = axQsControlShape(control, AxQsSpan(2, 2))
+    val rim = lunarisQsRim(widget.showBackground)
+    val shape = rim.surfaceShape(axQsControlShape(control, AxQsSpan(2, 2)))
     BoxWithConstraints(
         modifier
             .onGloballyPositioned { inViewport = !it.boundsInWindow().isEmpty }
             .then(
                 if (widget.showBackground)
                     Modifier.clip(shape)
+                        .lunarisQsRim(rim, shape)
                         .then(
                             if (tileBgBrush != null) Modifier.background(tileBgBrush)
                             else Modifier.background(backgroundColor)

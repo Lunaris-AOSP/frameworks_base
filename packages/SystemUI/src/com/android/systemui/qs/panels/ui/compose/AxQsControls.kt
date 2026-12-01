@@ -132,7 +132,8 @@ internal fun AxQsButtonControl(
     icon: @Composable (Color) -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = if (inSliderTile) animateAxQsInsetTileShape(active) else CircleShape
+    val rim = lunarisQsRim(!inSliderTile && available)
+    val shape = rim.surfaceShape(if (inSliderTile) animateAxQsInsetTileShape(active) else CircleShape)
     val view = LocalView.current
     val hapticEnabled = inSliderTile && interactive && LocalAxTileHaptic.current
     val animationStyle = if (inSliderTile && interactive) LocalAxTileAnimationStyle.current else 0
@@ -177,6 +178,7 @@ internal fun AxQsButtonControl(
                 .fillMaxSize()
                 .lunarisTilePressAnimation(interactionSource, interactive && available)
                 .clip(shape)
+                .lunarisQsRim(rim, shape)
                 .lunarisQsActiveColorReveal(
                     brush = brush ?: SolidColor(MaterialTheme.colorScheme.primary),
                     shape = shape,

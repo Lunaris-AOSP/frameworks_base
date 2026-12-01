@@ -187,11 +187,13 @@ private fun LunarisSliderTile(
     slider: @Composable () -> Unit,
     buttons: @Composable (Dp) -> Unit,
 ) {
-    val shape = axQsTileShape(AxQsSpan.SliderTile, LocalAxQsTileStyle.current)
+    val rim = lunarisQsRim()
+    val shape = rim.surfaceShape(axQsTileShape(AxQsSpan.SliderTile, LocalAxQsTileStyle.current))
     val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     BoxWithConstraints(
         modifier.fillMaxSize()
             .clip(shape)
+            .lunarisQsRim(rim, shape)
             .then(
                 if (tileBgBrush != null) Modifier.background(tileBgBrush)
                 else Modifier.background(AxTileDefaults.backgroundColor())

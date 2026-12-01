@@ -31,6 +31,8 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsGradientSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsTileBackgroundGradientSettings
@@ -362,6 +364,27 @@ constructor(
             .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsGradientSettings())
+
+    val tileRimSettings: StateFlow<LunarisQsRimSettings> =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                val options = LunarisQsRimOption.entries
+                val keys = options.map { it.key }.toTypedArray()
+                secureSettings.observerFlow(user.id, *keys)
+                    .onStart { emit(Unit) }
+                    .map {
+                        LunarisQsRimSettings(
+                            options.associateWith {
+                                secureSettings.getIntForUser(it.key, it.default, user.id)
+                            }
+                        )
+                    }
+            }
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsRimSettings())
+
+    fun setTileRimOption(option: LunarisQsRimOption, value: Int) =
+        putInt(option.key, value.coerceIn(option.range))
 
     val tileBackgroundGradientSettings: StateFlow<LunarisQsTileBackgroundGradientSettings> =
         userRepository.selectedUserInfo
