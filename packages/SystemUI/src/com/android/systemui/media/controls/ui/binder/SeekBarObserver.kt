@@ -100,10 +100,16 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
             setVerticalPadding(seekBarEnabledVerticalPadding)
         }
 
+        val animationsAllowed = animationEnabled && data.listening
+        val animateProgress = data.enabled && data.playing && !data.scrubbing && animationsAllowed
+        if (!animateProgress) {
+            seekBarResetAnimator?.cancel()
+            seekBarResetAnimator = null
+        }
+
         val progressDrawable = holder.seekBar.progressDrawable as? SquigglyProgress
         if (!data.enabled) {
             holder.seekBar.isEnabled = false
-            seekBarResetAnimator?.cancel()
             progressDrawable?.animate = false
             progressDrawable?.transitionEnabled = false
             holder.seekBar.thumb.alpha = 0
@@ -127,28 +133,27 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
 
         holder.seekBar.thumb.alpha = if (data.seekAvailable) 255 else 0
         holder.seekBar.isEnabled = data.seekAvailable
-        progressDrawable?.animate =
-            data.playing && !data.scrubbing && animationEnabled && data.listening
+        progressDrawable?.animate = animateProgress
         progressDrawable?.transitionEnabled = !data.seekAvailable
         
         (holder.seekBar as? GradientWaveSeekBar)?.apply {
             isScrubbing = data.scrubbing
-            setPlaybackState(data.playing, animate = animationEnabled && data.listening)
+            setPlaybackState(data.playing, animate = animationsAllowed)
         }
         (holder.seekBar as? GlowingSeekBar)?.apply {
             isScrubbing = data.scrubbing
-            setPlaybackState(data.playing, animate = animationEnabled && data.listening)
+            setPlaybackState(data.playing, animate = animationsAllowed)
         }
         (holder.seekBar as? CometTrailSeekBar)?.apply {
             isScrubbing = data.scrubbing
-            setPlaybackState(data.playing, animate = animationEnabled && data.listening)
+            setPlaybackState(data.playing, animate = animationsAllowed)
         }
         (holder.seekBar as? CosSeekBar)?.apply {
             isScrubbing = data.scrubbing
-            setPlaybackState(data.playing, animate = animationEnabled && data.listening)
+            setPlaybackState(data.playing, animate = animationsAllowed)
         }
         val waveformSeekBar = holder.seekBar as? WaveformSeekBar
-        if (data.playing && !data.scrubbing) {
+        if (animateProgress) {
             waveformSeekBar?.startWaveAnimation()
         } else {
             waveformSeekBar?.stopWaveAnimation()
@@ -162,7 +167,8 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
         data.elapsedTime?.let {
             if (!data.scrubbing && !(seekBarResetAnimator?.isRunning ?: false)) {
                 if (
-                    it <= RESET_ANIMATION_THRESHOLD_MS &&
+                    animateProgress &&
+                        it <= RESET_ANIMATION_THRESHOLD_MS &&
                         holder.seekBar.progress > RESET_ANIMATION_THRESHOLD_MS
                 ) {
                     // This animation resets for every additional update to zero.

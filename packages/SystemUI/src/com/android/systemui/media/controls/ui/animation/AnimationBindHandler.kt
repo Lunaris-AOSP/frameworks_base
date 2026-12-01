@@ -73,10 +73,15 @@ class AnimationBindHandler : Animatable2.AnimationCallback() {
         registrations.clear()
     }
 
-    fun tryExecute(action: () -> Unit) {
-        if (isAnimationRunning) {
+    fun tryExecute(action: () -> Unit) = tryExecute(true, action)
+
+    fun tryExecute(waitForAnimation: Boolean, action: () -> Unit) {
+        if (waitForAnimation && isAnimationRunning) {
             onAnimationsComplete.add(action)
         } else {
+            if (!waitForAnimation) {
+                onAnimationsComplete.clear()
+            }
             action()
         }
     }
