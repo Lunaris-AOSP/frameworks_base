@@ -239,9 +239,19 @@ class TransitionAnimator(
         var bottom: Int = 0,
         var left: Int = 0,
         var right: Int = 0,
-        var topCornerRadius: Float = 0f,
-        var bottomCornerRadius: Float = 0f,
+        topCornerRadius: Float = 0f,
+        bottomCornerRadius: Float = 0f,
     ) {
+        var topCornerRadius = topCornerRadius.coerceAtLeast(0f)
+            set(value) {
+                field = value.coerceAtLeast(0f)
+            }
+
+        var bottomCornerRadius = bottomCornerRadius.coerceAtLeast(0f)
+            set(value) {
+                field = value.coerceAtLeast(0f)
+            }
+
         private val startTop = top
 
         val width: Int
@@ -861,12 +871,12 @@ class TransitionAnimator(
             val (newTargetX, newTargetY) = extractPivotAttributes(endState, pivot)
             if (newTargetX != targetX) {
                 targetX = newTargetX
-                if (useDynamicPivot) state.isCenterXDone = false
+                state.isCenterXDone = false
                 springX?.animateToFinalPosition(targetX)
             }
             if (newTargetY != targetY) {
                 targetY = newTargetY
-                if (useDynamicPivot) state.isCenterYDone = false
+                state.isCenterYDone = false
                 springY?.animateToFinalPosition(targetY)
             }
         }
