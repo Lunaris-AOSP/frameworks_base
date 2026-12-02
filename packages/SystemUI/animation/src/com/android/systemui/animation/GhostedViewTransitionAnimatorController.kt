@@ -501,6 +501,8 @@ constructor(
         private var previousCornerRadii = FloatArray(8)
 
         override fun draw(canvas: Canvas) {
+            if (bounds.isEmpty) return
+
             val wrapped = this.wrapped ?: return
 
             wrapped.copyBounds(previousBounds)
