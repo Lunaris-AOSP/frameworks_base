@@ -139,7 +139,8 @@ CanvasContext::CanvasContext(RenderThread& thread, bool translucent, RenderNode*
         , mProfiler(mJankTracker.frames(), thread.timeLord().frameIntervalNanos())
         , mContentDrawBounds(0, 0, 0, 0)
         , mRenderPipeline(std::move(renderPipeline))
-        , mHintSessionWrapper(std::make_shared<HintSessionWrapper>(uiThreadId, renderThreadId)) {
+        , mHintSessionWrapper(std::make_shared<HintSessionWrapper>(uiThreadId, renderThreadId))
+        , mExpectedFrameCallbackDuration(-1) {
     mRenderThread.cacheManager().registerCanvasContext(this);
     mRenderThread.renderState().registerContextCallback(this);
     rootRenderNode->makeRoot();
@@ -916,6 +917,17 @@ FrameInfo* CanvasContext::getFrameInfoFromLastFew(uint64_t frameNumber, uint32_t
     return nullptr;
 }
 
+#ifdef __ANDROID__
+static int64_t calculateExpectedDuration(const int64_t current, const int64_t previous) {
+    if (previous == -1) {
+        return current;
+    }
+
+    static const float kAlpha = 0.2f;
+    return (1 - kAlpha) * previous + kAlpha * current;
+}
+#endif
+
 void CanvasContext::onSurfaceStatsAvailable(void* context, int32_t surfaceControlId,
                                             const SurfaceStats& stats) {
 #ifdef __ANDROID__
@@ -946,6 +958,10 @@ void CanvasContext::onSurfaceStatsAvailable(void* context, int32_t surfaceContro
                 frameInfo->get(FrameInfoIndex::SwapBuffersCompleted));
         frameInfo->set(FrameInfoIndex::GpuCompleted) = std::max(
                 gpuCompleteTime, frameInfo->get(FrameInfoIndex::CommandSubmissionCompleted));
+        const auto currentDuration = frameInfo->get(FrameInfoIndex::FrameCompleted) -
+                                     frameInfo->get(FrameInfoIndex::SyncStart);
+        instance->mExpectedFrameCallbackDuration = calculateExpectedDuration(
+                currentDuration, instance->mExpectedFrameCallbackDuration);
         instance->mJankTracker.finishFrame(*frameInfo, instance->mFrameMetricsReporter, frameNumber,
                                            surfaceControlId);
     }
@@ -958,6 +974,17 @@ void CanvasContext::doFrame() {
     mIdleDuration =
             systemTime(SYSTEM_TIME_MONOTONIC) - mRenderThread.timeLord().computeFrameTimeNanos();
     prepareAndDraw(nullptr);
+}
+
+std::chrono::nanoseconds CanvasContext::getExpectedDuration() {
+    std::scoped_lock lock(mFrameInfoMutex);
+    if (mExpectedFrameCallbackDuration == -1) {
+        const TimeLord& timeLord = mRenderThread.timeLord();
+        return std::chrono::nanoseconds((timeLord.lastFrameDeadline() - timeLord.latestVsync()) /
+                                        2);
+    }
+
+    return std::chrono::nanoseconds(mExpectedFrameCallbackDuration);
 }
 
 SkISize CanvasContext::getNextFrameSize() const {
