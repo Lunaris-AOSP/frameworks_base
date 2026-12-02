@@ -115,6 +115,7 @@ namespace android {
  * JNI-based registration functions.  Note these are properly contained in
  * namespace android.
  */
+extern int register_core_jni_helpers(JNIEnv* env);
 extern int register_android_app_admin_SecurityLog(JNIEnv* env);
 extern int register_android_content_AssetManager(JNIEnv* env);
 extern int register_android_util_CharsetUtils(JNIEnv* env);
@@ -1558,6 +1559,7 @@ static int register_jni_procs(const RegJNIRec array[], size_t count, JNIEnv* env
 }
 
 static const RegJNIRec gRegJNI[] = {
+        REG_JNI(register_core_jni_helpers),
         REG_JNI(register_com_android_internal_os_ApplicationSharedMemory),
         REG_JNI(register_com_android_internal_os_RuntimeInit),
         REG_JNI(register_com_android_internal_os_ZygoteInit_nativeZygoteInit),
