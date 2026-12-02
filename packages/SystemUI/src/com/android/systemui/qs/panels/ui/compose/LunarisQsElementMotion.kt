@@ -6,6 +6,7 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,29 +59,41 @@ internal fun qsPanelSwipeOverflow(): Dp {
 }
 
 @Composable
-internal fun qsMiuiEntranceOverflow(): Dp {
+internal fun rememberQsMiuiEntranceOverflowState(): State<Dp> {
     val motion = LocalLunarisQsElementMotion.current?.miuiAnimation
-    val running by remember(motion) { derivedStateOf { motion?.animationsRunning == true } }
-    return if (running && motion != null) {
-        val viewport = motion.viewportSize()
-        val bounds = motion.bounds
-        with(LocalDensity.current) {
-            (maxOf(viewport.width, viewport.height, bounds.width, bounds.height) * 0.5f).toDp()
+    val density = LocalDensity.current
+    return remember(motion, density) {
+        derivedStateOf {
+            if (motion?.animationsRunning == true) {
+                val viewport = motion.viewportSize()
+                val bounds = motion.bounds
+                with(density) {
+                    (maxOf(viewport.width, viewport.height, bounds.width, bounds.height) * 0.5f).toDp()
+                }
+            } else 0.dp
         }
-    } else 0.dp
+    }
 }
 
 @Composable
-internal fun qsOverScrollOverflow(): Dp {
+internal fun qsMiuiEntranceOverflow(): Dp = rememberQsMiuiEntranceOverflowState().value
+
+@Composable
+internal fun rememberQsOverScrollOverflowState(): State<Dp> {
     val motion = LocalLunarisQsElementMotion.current
-    val active by remember(motion) {
+    return remember(motion) {
         derivedStateOf {
-            motion?.onePlusOverScroll?.isOverscrolling == true ||
-                motion?.onePlusAnimation?.isSettling == true
+            if (
+                motion?.onePlusOverScroll?.isOverscrolling == true ||
+                    motion?.onePlusAnimation?.isSettling == true
+            ) 128.dp
+            else 0.dp
         }
     }
-    return if (active) 128.dp else 0.dp
 }
+
+@Composable
+internal fun qsOverScrollOverflow(): Dp = rememberQsOverScrollOverflowState().value
 
 internal fun Modifier.lunarisQsElementMotion(
     motion: LunarisQsElementMotion?,
