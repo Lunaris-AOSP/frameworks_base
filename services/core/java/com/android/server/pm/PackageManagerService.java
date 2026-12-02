@@ -4332,6 +4332,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         mContext.getContentResolver().registerContentObserver(android.provider.Settings.Secure
                 .getUriFor(Secure.INSTANT_APPS_ENABLED), false, co, USER_ALL);
         co.onChange(true);
+        PlayStoreDetachPolicy.init(mContext, mHandler);
 
         mAppsFilter.onSystemReady(LocalServices.getService(PackageManagerInternal.class));
 

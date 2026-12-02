@@ -602,18 +602,62 @@ public class ComputerEngine implements Computer {
         return SPOOF_INSTALL_USER;
     }
 
+    private boolean isCallerVending(int callingUid) {
+        if (callingUid < Process.FIRST_APPLICATION_UID) {
+            return false;
+        }
+        int uid = callingUid;
+        if (Process.isSdkSandboxUid(uid)) {
+            uid = Process.getAppUidForSdkSandboxUid(uid);
+        } else if (Process.isIsolated(uid)) {
+            uid = getIsolatedOwner(uid);
+        }
+        final Object obj = mSettings.getSettingBase(UserHandle.getAppId(uid));
+        if (obj instanceof PackageStateInternal) {
+            return VENDING_PACKAGE.equals(((PackageStateInternal) obj).getPackageName());
+        } else if (obj instanceof SharedUserSetting) {
+            final ArraySet<? extends PackageStateInternal> packageStates =
+                    ((SharedUserSetting) obj).getPackageStates();
+            if (packageStates != null) {
+                for (int i = 0; i < packageStates.size(); i++) {
+                    final PackageStateInternal ps = packageStates.valueAt(i);
+                    if (ps != null && VENDING_PACKAGE.equals(ps.getPackageName())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private final boolean isAppDetached(String packageName, int userId) {
+        return isAppDetached(Binder.getCallingUid(), packageName, userId);
+    }
+
+    private final boolean isAppDetached(int callingUid, String packageName, int userId) {
         if (!isSystemReady()) return false;
 
         if (packageName == null || TextUtils.isEmpty(packageName)) {
             return false;
         }
 
-        if (!AxSandboxService.get().isPackageSandboxed(packageName, userId)) {
+        final boolean isDetached = PlayStoreDetachPolicy.isPackageDetached(packageName);
+        final boolean isSandboxed = AxSandboxService.get().isPackageSandboxed(packageName, userId);
+        if (!isDetached && !isSandboxed) {
             return false;
         }
 
-        final int callingUid = Binder.getCallingUid();
+        if (callingUid < Process.FIRST_APPLICATION_UID) {
+            return false;
+        }
+
+        if (isCallerVending(callingUid)) {
+            return true;
+        }
+
+        if (!isSandboxed) {
+            return false;
+        }
 
         String callingPackage = null;
         int callingPid = Binder.getCallingPid();
@@ -626,13 +670,7 @@ public class ComputerEngine implements Computer {
             return false;
         }
 
-        boolean isFinsky = callingPackage.contains("com.android.vending");
-
-        if (isFinsky) return true;
-
-        if (packageName == null || TextUtils.isEmpty(packageName)) {
-            return false;
-        }
+        if (callingPackage.contains(VENDING_PACKAGE)) return true;
 
         if (callingPackage.contains(packageName)) return false;
 
@@ -1191,7 +1229,7 @@ public class ComputerEngine implements Computer {
         if (!mUserManager.exists(userId)) return null;
         if (QuickSwitchService.shouldHide(filterCallingUid, userId, packageName))
             return null;
-        if (isAppDetached(packageName, userId)) return null;
+        if (isAppDetached(filterCallingUid, packageName, userId)) return null;
         if (shouldHideFromCaller(filterCallingUid, packageName, userId)) return null;
         flags = updateFlagsForApplication(flags, userId);
 
@@ -1207,7 +1245,7 @@ public class ComputerEngine implements Computer {
     public ParceledListSlice<PackageInfo> recreatePackageList(
             int callingUid, Context context, int userId, ParceledListSlice<PackageInfo> list) {
         List<PackageInfo> appList = new ArrayList<>(list.getList());
-        appList.removeIf(info -> isAppDetached(info.packageName, userId));
+        appList.removeIf(info -> isAppDetached(callingUid, info.packageName, userId));
         return QuickSwitchService.recreatePackageList(callingUid, context, userId,
                 new ParceledListSlice<>(appList));
     }
@@ -1215,7 +1253,7 @@ public class ComputerEngine implements Computer {
     public List<ApplicationInfo> recreateApplicationList(
             int callingUid, Context context, int userId, List<ApplicationInfo> list) {
         List<ApplicationInfo> appList = new ArrayList<>(list);
-        appList.removeIf(info -> isAppDetached(info.packageName, userId));
+        appList.removeIf(info -> isAppDetached(callingUid, info.packageName, userId));
         return QuickSwitchService.recreateApplicationList(callingUid, context, userId, appList);
     }
 
@@ -2886,7 +2924,7 @@ public class ComputerEngine implements Computer {
         final boolean callerIsInstantApp = instantAppPkgName != null;
         final boolean packageArchivedForUser = ps != null && PackageArchiver.isArchived(
                 ps.getUserStateOrDefault(userId));
-        if (ps != null && isAppDetached(ps.getPackageName(), userId)) {
+        if (ps != null && isAppDetached(callingUid, ps.getPackageName(), userId)) {
             return true;
         }
         // Don't treat hiddenUntilInstalled as an uninstalled state, phone app needs to access
