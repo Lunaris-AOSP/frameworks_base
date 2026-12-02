@@ -22,49 +22,46 @@ import static android.provider.Settings.System.SMART_5G;
 import static android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID;
 import static android.telephony.TelephonyManager.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED;
 import static android.telephony.TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER;
+import static android.telephony.TelephonyManager.NETWORK_TYPE_BITMASK_NR;
 
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.BatteryManager;
+import android.os.Build;
+import android.os.DeadSystemRuntimeException;
 import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
-import android.telephony.SignalStrength;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
+import android.util.Log;
 import android.util.Slog;
 
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
-/* Not smart enough yet, but we're getting there */
 public class Smart5gService extends SystemService {
 
     private static final String TAG = "Smart5gService";
-    private static final boolean DEBUG = true;
+    private static final boolean DEBUG = Build.IS_DEBUGGABLE && Log.isLoggable(TAG, Log.DEBUG);
+    private static final int LOW_BATTERY_PERCENT = 10;
 
-    // from org.codeaurora.telephony.utils.EnhancedRadioCapabilityResponse
-    private static final int NETWORK_TYPE_NR_NSA = 20; // = TelephonyManager.NETWORK_TYPE_NR
     private static final int NETWORK_TYPE_NR_SA = 21;
-    private static final long NETWORK_TYPE_BITMASK_NR_NSA = (1 << (NETWORK_TYPE_NR_NSA -1));
-    private static final long NETWORK_TYPE_BITMASK_NR_SA = (1 << (NETWORK_TYPE_NR_SA -1));
-    private static final long NETWORK_TYPE_BITMASK_NR =
-            (NETWORK_TYPE_BITMASK_NR_NSA | NETWORK_TYPE_BITMASK_NR_SA);
+    private static final long NETWORK_TYPE_BITMASK_NR_SA = 1L << (NETWORK_TYPE_NR_SA - 1);
 
     private static final NetworkRequest INTERNET_NETWORK_REQUEST =
             new NetworkRequest.Builder()
@@ -74,26 +71,27 @@ public class Smart5gService extends SystemService {
             .build();
 
     private final Context mContext;
-    private final Object mLock = new Object();
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Executor mExecutor = new HandlerExecutor(mHandler);
+    private final Runnable mUpdatePolicy = this::update;
 
     private TelephonyManager mTelephonyManager;
     private SubscriptionManager mSubManager;
     private ConnectivityManager mConnectivityManager;
     private PowerManager mPowerManager;
 
-    private boolean mIsOnMobileData, mIsPowerSaveMode;
+    private boolean mIsOnMobileData = true;
+    private boolean mIsPowerSaveMode;
+    private boolean mIsScreenOff;
+    private boolean mIsBatteryLow;
+    private boolean mIsDefaultNetworkWifi;
     private int[] mActiveSubIds = new int[0];
     private int mDefaultDataSubId = INVALID_SUBSCRIPTION_ID;
-    
-    private boolean mIsScreenOff;
 
     private final ContentObserver mSettingObserver = new ContentObserver(mHandler) {
         @Override
         public void onChange(boolean selfChange) {
-            dlog("SettingObserver: onChange");
-            update();
+            scheduleUpdate();
         }
     };
 
@@ -101,36 +99,38 @@ public class Smart5gService extends SystemService {
         @Override
         public void onReceive(Context context, Intent intent) {
             final String action = intent.getAction();
-            dlog("received intent: " + action);
             switch (action) {
                 case ACTION_POWER_SAVE_MODE_CHANGED:
                     final boolean on = mPowerManager.isPowerSaveMode();
                     if (on != mIsPowerSaveMode) {
                         mIsPowerSaveMode = on;
-                        dlog("power save mode changed, new: " + on);
-                        update();
+                        scheduleUpdate();
                     }
                     break;
                 case ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED:
-                    final int subId = mSubManager.getDefaultDataSubscriptionId();
+                    final int subId = SubscriptionManager.getDefaultDataSubscriptionId();
                     if (subId != mDefaultDataSubId) {
                         mDefaultDataSubId = subId;
-                        dlog("dds changed, new: " + subId);
-                        update();
+                        scheduleUpdate();
                     }
                     break;
                 case Intent.ACTION_SCREEN_OFF:
-                    mIsScreenOff = true;
-                    dlog("screen turned off");
-                    update();
-                    break;
                 case Intent.ACTION_SCREEN_ON:
-                    mIsScreenOff = false;
-                    dlog("screen turned on");
-                    update();
+                    final boolean screenOff = Intent.ACTION_SCREEN_OFF.equals(action);
+                    if (screenOff != mIsScreenOff) {
+                        mIsScreenOff = screenOff;
+                        scheduleUpdate();
+                    }
                     break;
                 case Intent.ACTION_BATTERY_CHANGED:
-                    update();
+                    final boolean batteryLow = isBatteryLow(intent);
+                    if (batteryLow != mIsBatteryLow) {
+                        mIsBatteryLow = batteryLow;
+                        scheduleUpdate();
+                    }
+                    break;
+                case Intent.ACTION_USER_SWITCHED:
+                    scheduleUpdate();
                     break;
                 default:
                     Slog.e(TAG, "Unhandled intent: " + action);
@@ -138,58 +138,83 @@ public class Smart5gService extends SystemService {
         }
     };
 
+    private boolean isBatteryLow(Intent batteryIntent) {
+        final int level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        final int scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 0);
+        if (level < 0 || scale <= 0) {
+            return mIsBatteryLow;
+        }
+        return level * 100L < (long) scale * LOW_BATTERY_PERCENT;
+    }
+
     private final ConnectivityManager.NetworkCallback mNetworkCallback =
             new ConnectivityManager.NetworkCallback() {
-        Map<Network, NetworkCapabilities> mNetworkCaps = new HashMap<>();
+        private final Map<Network, Boolean> mCellularByNetwork = new HashMap<>();
 
         @Override
         public void onLost(Network network) {
-            dlog("NetworkCallback: onLost");
-            mNetworkCaps.remove(network);
-            refresh();
+            if (mCellularByNetwork.remove(network) != null) {
+                refresh();
+            }
         }
 
         @Override
         public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-            dlog("NetworkCallback: onCapabilitiesChanged");
-            mNetworkCaps.put(network, caps);
-            refresh();
+            final boolean cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+            final Boolean wasCellular = mCellularByNetwork.put(network, cellular);
+            if (wasCellular == null || wasCellular != cellular) {
+                refresh();
+            }
         }
 
         private void refresh() {
-            final boolean isInternetConnected = !mNetworkCaps.isEmpty();
-            final boolean isMobileDataActive = mNetworkCaps.values().stream()
-                    .anyMatch(nc -> nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR));
-            dlog("NetworkCallback: isInternetConnected:" + isInternetConnected
-                    + " isMobileDataActive:" + isMobileDataActive);
-            final boolean isOnMobileData = isMobileDataActive || !isInternetConnected;
+            final boolean isOnMobileData = mCellularByNetwork.isEmpty()
+                    || mCellularByNetwork.containsValue(Boolean.TRUE);
             if (isOnMobileData != mIsOnMobileData) {
                 mIsOnMobileData = isOnMobileData;
-                update();
+                scheduleUpdate();
             }
         }
     };
+
+    private final ConnectivityManager.NetworkCallback mDefaultNetworkCallback =
+            new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            setDefaultNetworkWifi(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI));
+        }
+
+        @Override
+        public void onLost(Network network) {
+            setDefaultNetworkWifi(false);
+        }
+    };
+
+    private void setDefaultNetworkWifi(boolean isWifi) {
+        if (mIsDefaultNetworkWifi != isWifi) {
+            mIsDefaultNetworkWifi = isWifi;
+            scheduleUpdate();
+        }
+    }
 
     private final SubscriptionManager.OnSubscriptionsChangedListener mSubListener =
             new SubscriptionManager.OnSubscriptionsChangedListener() {
         @Override
         public void onSubscriptionsChanged() {
-            dlog("onSubscriptionsChanged");
             final int[] subs = mSubManager.getActiveSubscriptionIdList();
             if (!Arrays.equals(subs, mActiveSubIds)) {
-                dlog("active subs changed, was: " + Arrays.toString(mActiveSubIds)
-                        + ", now: " + Arrays.toString(subs));
-                // re-register content observers
-                mContext.getContentResolver().unregisterContentObserver(mSettingObserver);
+                final ContentResolver resolver = mContext.getContentResolver();
+                resolver.unregisterContentObserver(mSettingObserver);
+                resolver.registerContentObserver(
+                        Settings.Global.getUriFor(MOBILE_DATA), false, mSettingObserver);
                 for (int subId : subs) {
-                    dlog("registering content observer for subId " + subId);
-                    mContext.getContentResolver().registerContentObserver(
-                            Settings.System.getUriFor(SMART_5G + subId), false, mSettingObserver);
-                    mContext.getContentResolver().registerContentObserver(
+                    resolver.registerContentObserver(Settings.System.getUriFor(SMART_5G + subId),
+                            false, mSettingObserver, UserHandle.USER_ALL);
+                    resolver.registerContentObserver(
                             Settings.Global.getUriFor(MOBILE_DATA + subId), false, mSettingObserver);
                 }
                 mActiveSubIds = subs;
-                update();
+                scheduleUpdate();
             }
         }
     };
@@ -201,32 +226,47 @@ public class Smart5gService extends SystemService {
 
     @Override
     public void onStart() {
-        Slog.v(TAG, "Starting Smart5gService");
         publishLocalService(Smart5gService.class, this);
     }
 
     @Override
     public void onBootPhase(int phase) {
         if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
-            dlog("onBootPhase PHASE_SYSTEM_SERVICES_READY");
             mTelephonyManager = mContext.getSystemService(TelephonyManager.class);
             mSubManager = mContext.getSystemService(SubscriptionManager.class);
             mConnectivityManager = mContext.getSystemService(ConnectivityManager.class);
             mPowerManager = mContext.getSystemService(PowerManager.class);
         } else if (phase == SystemService.PHASE_BOOT_COMPLETED) {
-            dlog("onBootPhase PHASE_BOOT_COMPLETED");
-            mIsPowerSaveMode = mPowerManager.isPowerSaveMode();
-            mDefaultDataSubId = mSubManager.getDefaultDataSubscriptionId();
-            final IntentFilter filter = new IntentFilter();
-            filter.addAction(ACTION_POWER_SAVE_MODE_CHANGED);
-            filter.addAction(ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED);
-            filter.addAction(Intent.ACTION_SCREEN_OFF);
-            filter.addAction(Intent.ACTION_SCREEN_ON);
-            filter.addAction(Intent.ACTION_BATTERY_CHANGED);
-            mContext.registerReceiver(mIntentReceiver, filter);
-            mConnectivityManager.registerNetworkCallback(INTERNET_NETWORK_REQUEST, mNetworkCallback);
-            mSubManager.addOnSubscriptionsChangedListener(mExecutor, mSubListener);
+            mHandler.post(this::startMonitoring);
         }
+    }
+
+    private void startMonitoring() {
+        if (!mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+            return;
+        }
+
+        final IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        filter.addAction(ACTION_POWER_SAVE_MODE_CHANGED);
+        filter.addAction(ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_SWITCHED);
+        final Intent sticky = mContext.registerReceiver(mIntentReceiver, filter, null, mHandler);
+        if (sticky != null && Intent.ACTION_BATTERY_CHANGED.equals(sticky.getAction())) {
+            mIsBatteryLow = isBatteryLow(sticky);
+        }
+        mIsPowerSaveMode = mPowerManager.isPowerSaveMode();
+        mIsScreenOff = !mPowerManager.isInteractive();
+        mDefaultDataSubId = SubscriptionManager.getDefaultDataSubscriptionId();
+        mConnectivityManager.registerNetworkCallback(
+                INTERNET_NETWORK_REQUEST, mNetworkCallback, mHandler);
+        mConnectivityManager.registerDefaultNetworkCallback(mDefaultNetworkCallback, mHandler);
+        final NetworkCapabilities activeCapabilities = mConnectivityManager
+                .getNetworkCapabilities(mConnectivityManager.getActiveNetwork());
+        mIsDefaultNetworkWifi = activeCapabilities != null
+                && activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        mSubManager.addOnSubscriptionsChangedListener(mExecutor, mSubListener);
     }
 
     private boolean isEnabled(int subId) {
@@ -234,102 +274,63 @@ public class Smart5gService extends SystemService {
                 UserHandle.USER_CURRENT) == 1;
     }
 
-    private boolean isMobileDataEnabled(int subId) {
-        return Settings.Global.getInt(mContext.getContentResolver(), MOBILE_DATA + subId, 1) == 1;
-    }
-
-    private static long getSupportedNrBitmask(TelephonyManager tm, int subId) {
-        if ((tm.getSupportedRadioAccessFamily() & NETWORK_TYPE_BITMASK_NR) != 0) {
-            dlog("subId " + subId + " supports 5g EnhancedRadioCapability");
-            return NETWORK_TYPE_BITMASK_NR;
-        } else if ((tm.getSupportedRadioAccessFamily() & NETWORK_TYPE_BITMASK_NR_NSA) != 0) {
-            dlog("subId " + subId + " supports 5g AOSP");
-            return NETWORK_TYPE_BITMASK_NR_NSA;
-        } else {
-            dlog("subId " + subId + " does not support 5g!");
-            return 0;
+    private void scheduleUpdate() {
+        if (!mHandler.hasCallbacks(mUpdatePolicy)) {
+            mHandler.post(mUpdatePolicy);
         }
     }
 
-    private synchronized void update() {
-        if (mActiveSubIds == null || mActiveSubIds.length == 0) {
-            dlog("update: return, no active subs!");
+    private void update() {
+        for (int subId : mActiveSubIds) {
+            try {
+                updateSubscription(subId);
+            } catch (IllegalStateException | DeadSystemRuntimeException
+                    | UnsupportedOperationException e) {
+                if (DEBUG) {
+                    Slog.w(TAG, "Unable to update 5G power policy for subId " + subId, e);
+                }
+            }
+        }
+    }
+
+    private void updateSubscription(int subId) {
+        final TelephonyManager tm = mTelephonyManager.createForSubscriptionId(subId);
+        final long supportedNrBitmask = tm.getSupportedRadioAccessFamily()
+                & (NETWORK_TYPE_BITMASK_NR | NETWORK_TYPE_BITMASK_NR_SA);
+        if (supportedNrBitmask == 0) {
             return;
         }
-        for (int subId : mActiveSubIds) {
-            final TelephonyManager tm = mTelephonyManager.createForSubscriptionId(subId);
-            final long supportedNrBitmask = getSupportedNrBitmask(tm, subId);
-            if (supportedNrBitmask == 0) continue;
-            long allowedNetworkTypes = tm.getAllowedNetworkTypesForReason(
-                    ALLOWED_NETWORK_TYPES_REASON_POWER);
-            final boolean is5gAllowed = (allowedNetworkTypes & supportedNrBitmask) != 0;
-            final boolean shouldDisable = shouldDisable5g(subId);
-            dlog("update: subId=" + subId + " is5gAllowed=" + is5gAllowed + " shouldDisable="
-                    + shouldDisable);
-            if (shouldDisable && is5gAllowed) {
-                allowedNetworkTypes &= ~supportedNrBitmask;
-            } else if (!shouldDisable && !is5gAllowed) {
-                allowedNetworkTypes |= supportedNrBitmask;
-            } else {
-                continue;
-            }
-            tm.setAllowedNetworkTypesForReason(ALLOWED_NETWORK_TYPES_REASON_POWER,
-                    allowedNetworkTypes);
+        final long allowedNetworkTypes = tm.getAllowedNetworkTypesForReason(
+                ALLOWED_NETWORK_TYPES_REASON_POWER);
+        if (allowedNetworkTypes == -1) {
+            return;
+        }
+        final boolean allowNr = !shouldDisable5g(subId, tm);
+        final boolean nrAllowed = (allowedNetworkTypes & supportedNrBitmask) != 0;
+        if (nrAllowed == allowNr) {
+            return;
+        }
+
+        final long newNetworkTypes = allowNr
+                ? allowedNetworkTypes | supportedNrBitmask
+                : allowedNetworkTypes & ~supportedNrBitmask;
+        tm.setAllowedNetworkTypesForReason(ALLOWED_NETWORK_TYPES_REASON_POWER, newNetworkTypes);
+        if (DEBUG) {
+            Slog.d(TAG, "Updated 5G power policy for subId " + subId
+                    + ", restricted=" + !allowNr);
         }
     }
 
-    private boolean shouldDisable5g(int subId) {
+    private boolean shouldDisable5g(int subId, TelephonyManager tm) {
         if (!isEnabled(subId)) {
-            dlog("shouldDisable5g: smart 5g is disabled for subId " + subId);
-            return false;
-        } else if (!isMobileDataEnabled(subId)) {
-            dlog("shouldDisable5g: mobile data is disabled for subId " + subId);
-            return true;
-        } else if (mIsScreenOff) {
-            dlog("shouldDisable5g: screen is off");
-            return true;
-        } else if (isConnectedToWifi()) { // if both wifi/data are enabled for e.g smart download feature on some apps
-            dlog("shouldDisable5g: connected to wifi");
-            return true;
-        } else if (isBatteryLow()) {
-            dlog("shouldDisable5g: battery is low");
-            return true;
-        }
-        dlog("shouldDisable5g: subId=" + subId + " mIsPowerSaveMode=" + mIsPowerSaveMode
-                + " mIsOnMobileData=" + mIsOnMobileData + " mDefaultDataSubId="
-                + mDefaultDataSubId);
-        return mIsPowerSaveMode // battery saver mode
-                || !mIsOnMobileData // we aren't on mobile data
-                // this isn't the default data sim
-                || (mDefaultDataSubId != INVALID_SUBSCRIPTION_ID && subId != mDefaultDataSubId);
-    }
-    
-    private boolean isLowSignal(int subId) {
-        SignalStrength signalStrength = mTelephonyManager.createForSubscriptionId(subId)
-                .getSignalStrength();
-        if (signalStrength == null) {
-            dlog("isLowSignal: SignalStrength is null");
             return false;
         }
-        int level = signalStrength.getLevel();
-        dlog("isLowSignal: Signal level is " + level);
-        return level <= SignalStrength.SIGNAL_STRENGTH_POOR;
-    }
-    
-    private boolean isConnectedToWifi() {
-        NetworkCapabilities capabilities = mConnectivityManager.getNetworkCapabilities(
-                mConnectivityManager.getActiveNetwork());
-        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-    }
-    
-    private boolean isBatteryLow() {
-        BatteryManager batteryManager = (BatteryManager) mContext.getSystemService(Context.BATTERY_SERVICE);
-        int batteryLevel = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-        dlog("isBatteryLow: Battery level is " + batteryLevel + "%");
-        return batteryLevel < 10;
-    }
-
-    private static void dlog(String msg) {
-        if (DEBUG) Slog.d(TAG, msg);
+        return mIsScreenOff
+                || mIsDefaultNetworkWifi
+                || mIsBatteryLow
+                || mIsPowerSaveMode
+                || !mIsOnMobileData
+                || (mDefaultDataSubId != INVALID_SUBSCRIPTION_ID && subId != mDefaultDataSubId)
+                || !tm.isDataEnabled();
     }
 }
