@@ -87,7 +87,13 @@ void RenderThread::frameCallback(int64_t vsyncId, int64_t frameDeadline, int64_t
         const auto deadlineTimePoint = SteadyClock::time_point(Nanos(frameDeadline));
 
         const auto timeUntilDeadline = deadlineTimePoint - frameTimeTimePoint;
-        const auto runAt = (frameTimeTimePoint + (timeUntilDeadline / 4));
+        const auto runAt = [&] {
+            const auto defaultRunAt = (frameTimeTimePoint + (timeUntilDeadline / 4));
+            const auto callbacksDuration = estimateCallbacksExpectedDuration();
+            const auto calculatedRunAt =
+                    frameTimeTimePoint + (timeUntilDeadline - callbacksDuration);
+            return std::max(defaultRunAt, calculatedRunAt);
+        }();
 
         ATRACE_FORMAT("queue mFrameCallbackTask to run after %.2fms",
                       toFloatMillis(runAt - SteadyClock::now()).count());
@@ -387,6 +393,15 @@ void RenderThread::requestVsync() {
         mVsyncRequested = true;
         mVsyncSource->requestNextVsync();
     }
+}
+
+std::chrono::nanoseconds RenderThread::estimateCallbacksExpectedDuration() const {
+    std::chrono::nanoseconds total = std::chrono::nanoseconds(0);
+    for (const auto& callback : mFrameCallbacks) {
+        total += callback->getExpectedDuration();
+    }
+
+    return 4 * total / 3;
 }
 
 bool RenderThread::threadLoop() {

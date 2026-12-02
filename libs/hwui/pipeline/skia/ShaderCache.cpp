@@ -35,8 +35,8 @@ namespace uirenderer {
 namespace skiapipeline {
 
 // Cache size limits.
-static const size_t maxKeySize = 1024;
-static const size_t maxValueSize = 4 * 1024 * 1024;
+static const size_t maxKeySize = 4096;
+static const size_t maxValueSize = 8 * 1024 * 1024;
 static const size_t maxTotalSize = 32 * 1024 * 1024;
 static_assert(maxKeySize + maxValueSize < maxTotalSize);
 
