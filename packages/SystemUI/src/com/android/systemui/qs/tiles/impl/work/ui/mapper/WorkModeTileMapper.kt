@@ -42,7 +42,7 @@ constructor(
         QSTileState.build(resources, theme, config.uiConfig) {
             label = getTileLabel()!!
             contentDescription = label
-            val iconRes =
+            val iconResId =
                 if (iconRefresh2025()) {
                     if (data is WorkModeTileModel.HasActiveProfile && data.isEnabled) {
                         R.drawable.qs_work_mode_icon_on
@@ -52,7 +52,9 @@ constructor(
                 } else {
                     com.android.internal.R.drawable.stat_sys_managed_profile_status
                 }
-            icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
+            if (iconResId != config.uiConfig.iconRes) {
+                icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+            }
 
             when (data) {
                 is WorkModeTileModel.HasActiveProfile -> {

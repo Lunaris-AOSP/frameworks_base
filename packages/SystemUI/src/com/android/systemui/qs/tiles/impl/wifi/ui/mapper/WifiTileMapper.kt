@@ -52,12 +52,16 @@ constructor(
             stateDescription = secondaryLabel
             contentDescription = "$label,$secondaryLabel"
 
-            icon =
-                Icon.Loaded(
-                    resources.getDrawable(data.icon.resId, theme),
-                    contentDescription = null,
-                    data.icon.resId,
-                )
+            val iconResId = data.icon.resId
+
+            if (iconResId != config.uiConfig.iconRes) {
+                icon =
+                    Icon.Loaded(
+                        resources.getDrawable(iconResId, theme),
+                        contentDescription = null,
+                        iconResId,
+                    )
+            }
 
             activationState =
                 if (data is WifiTileModel.Active) QSTileState.ActivationState.ACTIVE
