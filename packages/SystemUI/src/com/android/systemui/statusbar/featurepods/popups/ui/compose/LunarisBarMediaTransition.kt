@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.animation.ValueAnimator
 import android.graphics.Rect as AndroidRect
+import android.view.Display
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.Composable
@@ -57,7 +58,7 @@ internal fun LunarisBarCloseTarget(
     val configuration = LocalConfiguration.current
     var bounds by
         remember(configuration, cutoutSpec, app) {
-            mutableStateOf<AndroidRect?>(null)
+            mutableStateOf<BarCloseTargetBounds?>(null)
         }
     PublishBarCloseTarget(bounds, setOf(app), requestMediaArrival) { bounds = null }
     Layout(
@@ -73,13 +74,17 @@ internal fun LunarisBarCloseTarget(
                 view.getLocationOnScreen(screen)
                 view.getLocationInWindow(window)
                 val rect = coordinates.boundsInWindow()
-                bounds =
-                    AndroidRect(
-                        rect.left.roundToInt() + screen[0] - window[0],
-                        rect.top.roundToInt() + screen[1] - window[1],
-                        rect.right.roundToInt() + screen[0] - window[0],
-                        rect.bottom.roundToInt() + screen[1] - window[1],
+                bounds = view.display?.let { display ->
+                    BarCloseTargetBounds(
+                        display,
+                        AndroidRect(
+                            rect.left.roundToInt() + screen[0] - window[0],
+                            rect.top.roundToInt() + screen[1] - window[1],
+                            rect.right.roundToInt() + screen[0] - window[0],
+                            rect.bottom.roundToInt() + screen[1] - window[1],
+                        ),
                     )
+                }
             },
     ) { measurables, constraints ->
         val chipSize = measurables.single().measure(constraints)
@@ -87,9 +92,17 @@ internal fun LunarisBarCloseTarget(
     }
 }
 
+internal data class BarCloseTargetBounds(
+    val displayId: Int,
+    val rotation: Int,
+    val rect: AndroidRect,
+) {
+    constructor(display: Display, rect: AndroidRect) : this(display.displayId, display.rotation, rect)
+}
+
 @Composable
 internal fun PublishBarCloseTarget(
-    bounds: AndroidRect?,
+    bounds: BarCloseTargetBounds?,
     apps: Set<IslandEventOwner>,
     requestMediaArrival: Boolean = false,
     onViewAttachmentChanged: () -> Unit,
@@ -118,9 +131,11 @@ internal fun PublishBarCloseTarget(
     }
     SideEffect {
         val display = view.display
-        if (view.isAttachedToWindow && display != null && bounds != null) {
+        if (view.isAttachedToWindow && display != null && bounds != null &&
+            bounds.displayId == display.displayId && bounds.rotation == display.rotation
+        ) {
             LunarisBarTransitionState.update(
-                owner, apps, display.displayId, display.rotation, bounds, requestMediaArrival,
+                owner, apps, bounds.displayId, bounds.rotation, bounds.rect, requestMediaArrival,
             )
         } else {
             LunarisBarTransitionState.clear(owner)
