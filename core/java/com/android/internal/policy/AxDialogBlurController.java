@@ -62,14 +62,11 @@ public final class AxDialogBlurController {
     private final View mRootView;
     private final WindowManager.LayoutParams mToastParams;
     private final ContentResolver mResolver;
-    private final Handler mHandler;
     private final WindowManager mWindowManager;
     private final ArrayMap<View, BackgroundRenderer> mBackgrounds = new ArrayMap<>();
     private final ArraySet<BackgroundRenderer> mActiveRenderers = new ArraySet<>();
-    private final ContentObserver mSettingsObserver;
-    private final Consumer<Boolean> mBlurListener;
     private final AxBlurCustomization mCustomization;
-    private final Runnable mCustomizationListener = this::updateSettings;
+    private BlurObservers mObservers;
     private AxBlurCustomization.State mCustomizationState;
     private final ViewTreeObserver.OnPreDrawListener mPreDrawListener = () -> {
         updateBackgrounds();
@@ -87,7 +84,6 @@ public final class AxDialogBlurController {
                     stop();
                 }
             };
-    private boolean mStarted;
     private boolean mCrossWindowBlurEnabled;
     private boolean mBlurEnabled;
     private int mRadius;
@@ -129,20 +125,9 @@ public final class AxDialogBlurController {
         mRootView = rootView;
         mToastParams = toastParams;
         mResolver = context.getContentResolver();
-        mHandler = new Handler(Looper.myLooper());
         mWindowManager = windowManager;
         mCustomization = AxBlurCustomization.getInstance(context);
         mCustomizationState = mCustomization.getState();
-        mSettingsObserver = new ContentObserver(mHandler) {
-            @Override
-            public void onChange(boolean selfChange) {
-                updateSettings();
-            }
-        };
-        mBlurListener = enabled -> {
-            mCrossWindowBlurEnabled = enabled;
-            updateSettings();
-        };
     }
 
     public void prepare() {
@@ -160,30 +145,35 @@ public final class AxDialogBlurController {
     }
 
     public void start() {
-        if (mStarted) return;
-        mStarted = true;
-        mCustomization.addListener(mCustomizationListener);
+        final Handler handler = mRootView.getHandler();
+        if (mObservers != null || handler == null) return;
+
+        final BlurObservers observers = new BlurObservers(handler);
+        mObservers = observers;
         mCrossWindowBlurEnabled = mWindowManager.isCrossWindowBlurEnabled();
+        mCustomization.addListener(observers.mCustomizationListener);
         mResolver.registerContentObserver(
                 Settings.Global.getUriFor(Settings.Global.DISABLE_WINDOW_BLURS), false,
-                mSettingsObserver);
+                observers.mSettingsObserver);
         mResolver.registerContentObserver(Settings.Secure.getUriFor(BLUR_RADIUS), false,
-                mSettingsObserver);
+                observers.mSettingsObserver);
         mResolver.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.DIALOG_BLUR_ENABLED), false,
-                mSettingsObserver);
-        mWindowManager.addCrossWindowBlurEnabledListener(mHandler::post, mBlurListener);
+                observers.mSettingsObserver);
+        mWindowManager.addCrossWindowBlurEnabledListener(handler::post, observers.mBlurListener);
         mRootView.getViewTreeObserver().addOnPreDrawListener(mPreDrawListener);
         updateSettings();
     }
 
     public void stop() {
         mRootView.removeOnAttachStateChangeListener(mAttachListener);
-        if (mStarted) {
-            mStarted = false;
-            mCustomization.removeListener(mCustomizationListener);
-            mResolver.unregisterContentObserver(mSettingsObserver);
-            mWindowManager.removeCrossWindowBlurEnabledListener(mBlurListener);
+        final BlurObservers observers = mObservers;
+        if (observers != null) {
+            mObservers = null;
+            mCustomization.removeListener(observers.mCustomizationListener);
+            observers.mHandler.removeCallbacks(observers.mUpdateSettings);
+            mResolver.unregisterContentObserver(observers.mSettingsObserver);
+            mWindowManager.removeCrossWindowBlurEnabledListener(observers.mBlurListener);
             if (mRootView.getViewTreeObserver().isAlive()) {
                 mRootView.getViewTreeObserver().removeOnPreDrawListener(mPreDrawListener);
             }
@@ -202,8 +192,40 @@ public final class AxDialogBlurController {
         return !mBackgrounds.isEmpty();
     }
 
+    private final class BlurObservers {
+        private final Handler mHandler;
+        private final ContentObserver mSettingsObserver;
+        private final Consumer<Boolean> mBlurListener;
+        private final Runnable mCustomizationListener;
+        private final Runnable mUpdateSettings = () -> {
+            if (mObservers == this) updateSettings();
+        };
+
+        BlurObservers(Handler handler) {
+            mHandler = handler;
+            mCustomizationListener = () -> {
+                if (Looper.myLooper() == handler.getLooper()) {
+                    mUpdateSettings.run();
+                } else {
+                    handler.removeCallbacks(mUpdateSettings);
+                    handler.post(mUpdateSettings);
+                }
+            };
+            mSettingsObserver = new ContentObserver(handler) {
+                @Override
+                public void onChange(boolean selfChange) {
+                    mUpdateSettings.run();
+                }
+            };
+            mBlurListener = enabled -> {
+                if (mObservers != this) return;
+                mCrossWindowBlurEnabled = enabled;
+                updateSettings();
+            };
+        }
+    }
+
     private void updateSettings() {
-        if (!mStarted) return;
         readSettings();
         updateBackgrounds();
         for (int i = 0; i < mActiveRenderers.size(); i++) {
