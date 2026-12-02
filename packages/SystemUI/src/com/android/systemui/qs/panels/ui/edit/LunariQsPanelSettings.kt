@@ -824,6 +824,29 @@ fun LunariQsPanelSettings(
                             onCheckedChange = viewModel::setSplitQsPages,
                         )
                     }
+                    if (viewModel.splitQsPages) {
+                        item("split_qs_page_indicator_position") {
+                            SettingsChoice(
+                                title =
+                                    stringResource(
+                                        R.string.lunaris_qs_split_page_indicator_position
+                                    ),
+                                selected = if (viewModel.splitQsPageIndicatorOnLeft) 1 else 0,
+                                options =
+                                    listOf(
+                                        0 to
+                                            stringResource(
+                                                R.string.lunaris_qs_split_page_indicator_right
+                                            ),
+                                        1 to
+                                            stringResource(
+                                                R.string.lunaris_qs_split_page_indicator_left
+                                            ),
+                                    ),
+                                onSelect = { viewModel.setSplitQsPageIndicatorOnLeft(it == 1) },
+                            )
+                        }
+                    }
                 }
                 item("panel_swipe") {
                     SettingsSwitch(

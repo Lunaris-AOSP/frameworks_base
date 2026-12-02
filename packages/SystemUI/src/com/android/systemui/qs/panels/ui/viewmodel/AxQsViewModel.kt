@@ -589,6 +589,16 @@ constructor(
 
     fun setSplitQsPages(enabled: Boolean) = repository.setSplitQsPages(enabled)
 
+    val splitQsPageIndicatorOnLeft by
+        hydrator.hydratedStateOf(
+            traceName = "splitQsPageIndicatorOnLeft",
+            initialValue = repository.splitQsPageIndicatorOnLeft.value,
+            source = repository.splitQsPageIndicatorOnLeft,
+        )
+
+    fun setSplitQsPageIndicatorOnLeft(onLeft: Boolean) =
+        repository.setSplitQsPageIndicatorOnLeft(onLeft)
+
     val miuiSplitQsAnimation by
         hydrator.hydratedStateOf(
             traceName = "miuiSplitQsAnimation",
