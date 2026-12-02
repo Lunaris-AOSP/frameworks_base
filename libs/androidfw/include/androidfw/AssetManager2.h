@@ -601,7 +601,8 @@ class Theme {
   // NOTE: This function does not do reference traversal. If you want to follow references to other
   // resources to get the "real" value to use, you need to call ResolveReference() after this
   // function.
-  std::optional<AssetManager2::SelectedValue> GetAttribute(uint32_t resid) const;
+  std::optional<AssetManager2::SelectedValue> GetAttribute(uint32_t resid,
+                                                           size_t* hint = nullptr) const;
 
   // This is like AssetManager2::ResolveReference(), but also takes care of resolving attribute
   // references to the theme.
@@ -635,6 +636,8 @@ class Theme {
 
   std::vector<uint32_t> keys_;
   std::vector<Entry> entries_;
+
+  std::vector<uint32_t>::const_iterator KeyLowerBound(uint32_t resid, size_t* hint) const;
 };
 
 inline const ResolvedBag::Entry* begin(const ResolvedBag* bag) {

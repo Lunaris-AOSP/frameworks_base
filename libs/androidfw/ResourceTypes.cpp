@@ -1152,6 +1152,7 @@ base::expected<size_t, NullOrIOError> ResStringPool::indexOfString(const char16_
             // most often this happens because we want to get IDs for style
             // span tags; since those always appear at the end of the string
             // block, start searching at the back.
+            int i = mHeader->stringCount-1;
             String8 str8(str, strLen);
             const size_t str8Len = str8.size();
             std::optional<AutoMutex> cacheLock;
@@ -1161,9 +1162,9 @@ base::expected<size_t, NullOrIOError> ResStringPool::indexOfString(const char16_
                   it != mIndexLookupCache->first.end()) {
                 return it->second;
               }
+              i -= (int)mIndexLookupCache->first.size();
             }
-
-            for (int i=mHeader->stringCount-1; i>=0; i--) {
+            for (; i>=0; i--) {
                 const base::expected<StringPiece, NullOrIOError> s = string8At(i);
                 if (UNLIKELY(IsIOError(s))) {
                     return base::unexpected(s.error());
@@ -1224,6 +1225,7 @@ base::expected<size_t, NullOrIOError> ResStringPool::indexOfString(const char16_
             // most often this happens because we want to get IDs for style
             // span tags; since those always appear at the end of the string
             // block, start searching at the back.
+            int i = mHeader->stringCount-1;
             std::optional<AutoMutex> cacheLock;
             if (mIndexLookupCache) {
               cacheLock.emplace(mCachesLock);
@@ -1231,8 +1233,9 @@ base::expected<size_t, NullOrIOError> ResStringPool::indexOfString(const char16_
                   it != mIndexLookupCache->second.end()) {
                 return it->second;
               }
+              i -= (int)mIndexLookupCache->second.size();
             }
-            for (int i=mHeader->stringCount-1; i>=0; i--) {
+            for (; i>=0; i--) {
                 const base::expected<StringPiece16, NullOrIOError> s = stringAt(i);
                 if (UNLIKELY(IsIOError(s))) {
                     return base::unexpected(s.error());
@@ -2390,6 +2393,10 @@ int ResTable_config::isLocaleMoreSpecificThan(const ResTable_config& o) const {
     }
 
     return getImportanceScoreOfLocale() - o.getImportanceScoreOfLocale();
+}
+
+bool ResTable_config::hasSameLocale(const ResTable_config& o) const {
+    return compareLocales(*this, o) == 0;
 }
 
 bool ResTable_config::isMoreSpecificThan(const ResTable_config& o) const {

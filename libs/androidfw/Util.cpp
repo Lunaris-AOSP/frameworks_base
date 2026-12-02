@@ -123,6 +123,18 @@ std::string Utf8ToModifiedUtf8(std::string_view utf8) {
 }
 
 std::string ModifiedUtf8ToUtf8(std::string_view modified_utf8) {
+  bool has_modified_chars = false;
+  for (char c : modified_utf8) {
+    if (c == '\xC0' || c == '\xED') {
+      has_modified_chars = true;
+      break;
+    }
+  }
+
+  if (!has_modified_chars) {
+    return std::string(modified_utf8);
+  }
+
   // The UTF-8 representation will have a byte length less than or equal to the Modified UTF-8
   // representation.
   std::string output;
