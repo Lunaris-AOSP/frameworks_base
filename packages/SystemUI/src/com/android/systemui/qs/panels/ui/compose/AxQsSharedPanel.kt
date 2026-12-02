@@ -99,7 +99,7 @@ internal fun <T> ContentScope.AxQsSharedPanel(
     }
     var headerHeight by remember(compactStyle) { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val entranceOverflow = qsMiuiEntranceOverflow()
+    val entranceOverflowState = rememberQsMiuiEntranceOverflowState()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val tileHeight =
             if (circleCells) axQsGridCellWidth(maxWidth, tileColumns, spacing) else rowHeight
@@ -128,7 +128,7 @@ internal fun <T> ContentScope.AxQsSharedPanel(
             onCollapsedHeightChanged(collapsedHeight)
         }
         val elementMotion = LocalLunarisQsElementMotion.current
-        val overScrollOverflow = qsOverScrollOverflow()
+        val overScrollOverflowState = rememberQsOverScrollOverflowState()
         Column(Modifier.fillMaxSize()) {
             if (!compactStyle) {
                 AxQsDateHeader(
@@ -150,10 +150,13 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     .fillMaxWidth()
                     .qsTouchBounds()
                     .dynamicPadding(
-                        start = { -entranceOverflow.roundToPx() },
-                        end = { -entranceOverflow.roundToPx() },
-                        top = { -maxOf(entranceOverflow, overScrollOverflow).roundToPx() },
-                        bottom = { -overScrollOverflow.roundToPx() },
+                        start = { -entranceOverflowState.value.roundToPx() },
+                        end = { -entranceOverflowState.value.roundToPx() },
+                        top = {
+                            -maxOf(entranceOverflowState.value, overScrollOverflowState.value)
+                                .roundToPx()
+                        },
+                        bottom = { -overScrollOverflowState.value.roundToPx() },
                     )
                     .clipScrollableContainer(Orientation.Vertical)
                     .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
@@ -162,11 +165,14 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                         enabled = fullyExpanded || hasScroll,
                         overscrollEffect = null,
                     )
-                    .padding(
-                        start = entranceOverflow,
-                        end = entranceOverflow,
-                        top = maxOf(entranceOverflow, overScrollOverflow),
-                        bottom = overScrollOverflow,
+                    .dynamicPadding(
+                        start = { entranceOverflowState.value.roundToPx() },
+                        end = { entranceOverflowState.value.roundToPx() },
+                        top = {
+                            maxOf(entranceOverflowState.value, overScrollOverflowState.value)
+                                .roundToPx()
+                        },
+                        bottom = { overScrollOverflowState.value.roundToPx() },
                     ),
                 verticalArrangement = Arrangement.spacedBy(spacing),
             ) {

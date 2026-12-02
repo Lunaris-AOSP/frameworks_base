@@ -522,15 +522,21 @@ constructor(
                         LocalRingerSliderViewModel provides ringerSliderViewModel,
                         LocalLunarisFlashlightSliderViewModel provides flashlightSliderViewModel,
                         LocalQsTilePagerGestureStart provides
-                            { canSwipeToNotifications ->
-                                containerView
-                                    ?.tilePanelSwipeGesture
-                                    ?.onTilePagerDown(canSwipeToNotifications)
+                            remember {
+                                { canSwipeToNotifications: Boolean ->
+                                    containerView
+                                        ?.tilePanelSwipeGesture
+                                        ?.onTilePagerDown(canSwipeToNotifications)
+                                    Unit
+                                }
                             },
                         LocalQsScrollGestureStart provides
-                            { state ->
-                                activeQsScrollState = state
-                                containerView?.onQsScrollGestureStart()
+                            remember {
+                                { state: ScrollState ->
+                                    activeQsScrollState = state
+                                    containerView?.onQsScrollGestureStart()
+                                    Unit
+                                }
                             },
                     ) {
                         WithStatusIconContext(tintedIconManagerFactory) {
@@ -666,7 +672,7 @@ constructor(
             }
         }
 
-        val qqsSquishiness by
+        val qqsSquishinessState =
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
 
@@ -677,8 +683,8 @@ constructor(
                         miuiAnimation -> Modifier
                         separateShade ->
                             Modifier.axSharedQsEntrance { viewModel.panelExpansionFraction }
-                        sharedLayout -> Modifier.axSharedQsEntrance { qqsSquishiness }
-                        else -> Modifier.axQsEntrance { qqsSquishiness }
+                        sharedLayout -> Modifier.axSharedQsEntrance { qqsSquishinessState.value }
+                        else -> Modifier.axQsEntrance { qqsSquishinessState.value }
                     }
                 }
         ) {
@@ -1101,7 +1107,7 @@ constructor(
                 val collapsedHeight = AxCompactHeaderDimensions.height(0f)
                 with(density) { (expandedHeight - collapsedHeight).roundToPx() }
             } else 0
-        val squishiness by
+        val squishinessState =
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
 
@@ -1117,14 +1123,16 @@ constructor(
                                 leftFromRoot + coordinates.size.width,
                                 topFromRoot + coordinates.size.height,
                             )
-                            if (squishiness == 1f) {
+                            if (squishinessState.value == 1f) {
                                 viewModel.qqsHeight = coordinates.size.height
                             }
                         }
                         // Use an approach layout to determien the height without squishiness, as
                         // that's the value that NPVC and QuickSettingsController care about
                         // (measured height).
-                        .approachLayout(isMeasurementApproachInProgress = { squishiness < 1f }) {
+                        .approachLayout(
+                            isMeasurementApproachInProgress = { squishinessState.value < 1f }
+                        ) {
                             measurable,
                             constraints ->
                             viewModel.qqsHeight = lookaheadSize.height
@@ -1212,19 +1220,39 @@ constructor(
         val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
         val overlayShadeHeader = useOverlayShadeHeader()
         val compactStyle = useCompactQsStyle()
-        val topPadding =
-            if (overlayShadeHeader) {
-                quickSettingsContentTopPadding(
-                    expansionProgress =
-                        if (sharedLayout && compactStyle) viewModel.expansionState.progress else 1f
-                )
-            } else qsExtraPadding
+        val expandedTopPadding =
+            if (overlayShadeHeader) quickSettingsContentTopPadding(expansionProgress = 1f)
+            else qsExtraPadding
         val collapsedTopPadding =
-            if (compactStyle) quickSettingsContentTopPadding() else topPadding
-        val topPaddingPx = with(LocalDensity.current) { collapsedTopPadding.roundToPx() }
-        val collapsedHeaderOffset = with(LocalDensity.current) { topPadding.roundToPx() } - topPaddingPx
+            if (overlayShadeHeader && compactStyle) quickSettingsContentTopPadding(0f)
+            else expandedTopPadding
+        val density = LocalDensity.current
+        val topPaddingPx = with(density) { collapsedTopPadding.roundToPx() }
+        val expandedTopPaddingPx = with(density) { expandedTopPadding.roundToPx() }
+        val collapsedHeaderOffset =
+            if (sharedLayout && compactStyle) (expandedTopPaddingPx - topPaddingPx).coerceAtLeast(0)
+            else 0
+        val dynamicCompactTopPadding = overlayShadeHeader && sharedLayout && compactStyle
         val bottomPadding = viewModel.qqsBottomPadding
-        val navigationBarPadding = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+        val navigationBarPadding = WindowInsets.navigationBars.getBottom(density)
+        val panelSwipeProgressProvider = remember { { currentPanelSwipeProgress } }
+        val panelSwipeFromQsProvider = remember { { panelSwipeFromQs } }
+        val expansionFromLeftProvider = remember { { qsGestureFromLeft } }
+        val holdExpandedContentProvider =
+            remember {
+                {
+                    isSeparateShade && currentPanelSwipeProgress < 0f &&
+                        sceneExpansionState.progress == 1f
+                }
+            }
+        val animationResetSequenceProvider =
+            remember(sharedLayout) {
+                {
+                    miuiAnimationResetSequence +
+                        if (sharedLayout || viewModel.isInSplitShade || isSeparateShade) 0
+                        else miuiQsSceneResetSequence
+                }
+            }
         val onCollapsedHeightChanged: (Int) -> Unit = remember(topPaddingPx, bottomPadding) {
             { height -> viewModel.qqsHeight = topPaddingPx + height + bottomPadding }
         }
@@ -1254,11 +1282,19 @@ constructor(
             if (viewModel.isQsEnabled) {
                 val splitPagesActive = useSplitQsPages && !sharedLayout
                 if (!splitPagesActive) {
-                    if (overlayShadeHeader) {
+                    if (dynamicCompactTopPadding) {
+                        Spacer(
+                            modifier =
+                                Modifier.height {
+                                    val progress = viewModel.expansionState.progress.coerceIn(0f, 1f)
+                                    topPaddingPx + ((expandedTopPaddingPx - topPaddingPx) * progress).fastRoundToInt()
+                                }
+                        )
+                    } else if (overlayShadeHeader) {
                         Spacer(
                             modifier =
                                 Modifier.requiredHeight(
-                                    topPadding
+                                    expandedTopPadding
                                 )
                         )
                     } else {
@@ -1338,16 +1374,13 @@ constructor(
                                 volumeSliderViewModel = volumeSliderViewModel,
                                 mainScrollState = scrollState,
                                 headerInOverlay = useTwoRowHeader,
-                                topPadding = if (overlayShadeHeader) topPadding else qsExtraPadding,
+                                topPadding = if (overlayShadeHeader) expandedTopPadding else qsExtraPadding,
                                 listening = isListening,
-                                holdExpandedContent = {
-                                    isSeparateShade && currentPanelSwipeProgress < 0f &&
-                                        sceneExpansionState.progress == 1f
-                                },
-                                panelSwipeProgress = { currentPanelSwipeProgress },
-                                panelSwipeFromQs = { panelSwipeFromQs },
-                                expansionFromLeft = { qsGestureFromLeft },
-                                animationResetSequence = { miuiAnimationResetSequence },
+                                holdExpandedContent = holdExpandedContentProvider,
+                                panelSwipeProgress = panelSwipeProgressProvider,
+                                panelSwipeFromQs = panelSwipeFromQsProvider,
+                                expansionFromLeft = expansionFromLeftProvider,
+                                animationResetSequence = remember { { miuiAnimationResetSequence } },
                                 onEditPage = { layout ->
                                     pendingEditLayout = layout
                                     viewModel.containerViewModel.editModeViewModel.startEditing()
@@ -1373,20 +1406,13 @@ constructor(
                                 volumeSliderViewModel = volumeSliderViewModel,
                                 scrollState = scrollState,
                                 sharedLayout = sharedLayout,
-                                holdExpandedContent = {
-                                    isSeparateShade && currentPanelSwipeProgress < 0f &&
-                                        sceneExpansionState.progress == 1f
-                                },
+                                holdExpandedContent = holdExpandedContentProvider,
                                 onCollapsedHeightChanged = onCollapsedHeightChanged,
                                 collapsedHeaderOffset = collapsedHeaderOffset,
-                                panelSwipeProgress = { currentPanelSwipeProgress },
-                                panelSwipeFromQs = { panelSwipeFromQs },
-                                expansionFromLeft = { qsGestureFromLeft },
-                                animationResetSequence = {
-                                    miuiAnimationResetSequence +
-                                        if (sharedLayout || viewModel.isInSplitShade || isSeparateShade) 0
-                                        else miuiQsSceneResetSequence
-                                },
+                                panelSwipeProgress = panelSwipeProgressProvider,
+                                panelSwipeFromQs = panelSwipeFromQsProvider,
+                                expansionFromLeft = expansionFromLeftProvider,
+                                animationResetSequence = animationResetSequenceProvider,
                                 modifier =
                                     Modifier.fillMaxSize()
                                         .sysuiResTag(ResIdTags.quickSettingsPanel),
