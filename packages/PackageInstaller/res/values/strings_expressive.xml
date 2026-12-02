@@ -17,4 +17,5 @@
     <string name="installer_success_hint">You’re all set</string>
     <string name="installer_uninstall_hint">Manage this app</string>
     <string name="installer_archiving">Archiving…</string>
+    <string name="installer_delete_apk_after_install">Delete APK after installing</string>
 </resources>

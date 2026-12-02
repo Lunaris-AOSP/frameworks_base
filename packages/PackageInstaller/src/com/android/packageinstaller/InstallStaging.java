@@ -44,6 +44,7 @@ import android.widget.ProgressBar;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.android.packageinstaller.common.ApkDeleteHelper;
 import com.android.packageinstaller.common.PackageBundleHelper;
 
 import java.io.File;
@@ -358,11 +359,17 @@ public class InstallStaging extends Activity {
 
             Intent installIntent = new Intent(getIntent());
             installIntent.setClass(InstallStaging.this, DeleteStagedFileOnResult.class);
-            if (mHasObb) {
-                Uri bundleUri = getIntent().getData();
-                installIntent.putExtra(PackageBundleHelper.EXTRA_BUNDLE_URI, bundleUri);
-                installIntent.setClipData(ClipData.newRawUri(null, bundleUri));
+            Uri sourceUri = getIntent().getData();
+            if (sourceUri != null) {
+                installIntent.putExtra(ApkDeleteHelper.EXTRA_SOURCE_APK_URI, sourceUri);
+                if (mHasObb) {
+                    installIntent.putExtra(PackageBundleHelper.EXTRA_BUNDLE_URI, sourceUri);
+                }
+                installIntent.setClipData(ClipData.newRawUri(null, sourceUri));
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if ((getIntent().getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    installIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                }
             }
             installIntent.setData(Uri.fromFile(new File(sessionInfo.getResolvedBaseApkPath())));
 

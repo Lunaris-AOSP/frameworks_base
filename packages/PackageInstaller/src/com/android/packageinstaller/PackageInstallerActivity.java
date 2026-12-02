@@ -55,10 +55,12 @@ import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 
+import com.android.packageinstaller.common.ApkDeleteHelper;
 import com.android.packageinstaller.common.PackageBundleHelper;
 
 import java.io.File;
@@ -92,6 +94,8 @@ public class PackageInstallerActivity extends Activity {
     static final String EXTRA_IS_TRUSTED_SOURCE = "EXTRA_IS_TRUSTED_SOURCE";
     private static final String ALLOW_UNKNOWN_SOURCES_KEY =
             PackageInstallerActivity.class.getName() + "ALLOW_UNKNOWN_SOURCES_KEY";
+    private static final String DELETE_APK_AFTER_INSTALL_KEY =
+            PackageInstallerActivity.class.getName() + "DELETE_APK_AFTER_INSTALL_KEY";
 
     private int mSessionId = -1;
     private Uri mPackageURI;
@@ -148,6 +152,7 @@ public class PackageInstallerActivity extends Activity {
 
     // Would the mOk button be enabled if this activity would be resumed
     private boolean mEnableOk = false;
+    private boolean mDeleteApkAfterInstall = false;
 
     private AlertDialog mDialog;
 
@@ -179,6 +184,21 @@ public class PackageInstallerActivity extends Activity {
 
         viewToEnable.setVisibility(View.VISIBLE);
         viewToEnable.setMovementMethod(new ScrollingMovementMethod());
+
+        CheckBox deleteApkCheckBox = mDialog.findViewById(R.id.delete_apk_checkbox);
+        Uri sourceApkUri = getIntent().getParcelableExtra(
+                ApkDeleteHelper.EXTRA_SOURCE_APK_URI, Uri.class);
+        if (deleteApkCheckBox != null) {
+            if (mSessionId == -1 && ApkDeleteHelper.canDeleteUri(sourceApkUri)) {
+                deleteApkCheckBox.setOnCheckedChangeListener(null);
+                deleteApkCheckBox.setChecked(mDeleteApkAfterInstall);
+                deleteApkCheckBox.setOnCheckedChangeListener(
+                        (buttonView, isChecked) -> mDeleteApkAfterInstall = isChecked);
+                deleteApkCheckBox.setVisibility(View.VISIBLE);
+            } else {
+                deleteApkCheckBox.setVisibility(View.GONE);
+            }
+        }
 
         mEnableOk = true;
         mOk.setEnabled(true);
@@ -375,6 +395,7 @@ public class PackageInstallerActivity extends Activity {
 
         if (icicle != null) {
             mAllowUnknownSources = icicle.getBoolean(ALLOW_UNKNOWN_SOURCES_KEY);
+            mDeleteApkAfterInstall = icicle.getBoolean(DELETE_APK_AFTER_INSTALL_KEY);
         }
         setFinishOnTouchOutside(true);
 
@@ -491,6 +512,7 @@ public class PackageInstallerActivity extends Activity {
         super.onSaveInstanceState(outState);
 
         outState.putBoolean(ALLOW_UNKNOWN_SOURCES_KEY, mAllowUnknownSources);
+        outState.putBoolean(DELETE_APK_AFTER_INSTALL_KEY, mDeleteApkAfterInstall);
     }
 
     @Override
@@ -744,10 +766,23 @@ public class PackageInstallerActivity extends Activity {
         }
         Uri bundleUri = getIntent().getParcelableExtra(
                 PackageBundleHelper.EXTRA_BUNDLE_URI, Uri.class);
+        Uri sourceApkUri = getIntent().getParcelableExtra(
+                ApkDeleteHelper.EXTRA_SOURCE_APK_URI, Uri.class);
         if (bundleUri != null) {
             newIntent.putExtra(PackageBundleHelper.EXTRA_BUNDLE_URI, bundleUri);
-            newIntent.setClipData(ClipData.newRawUri(null, bundleUri));
+        }
+        if (sourceApkUri != null) {
+            newIntent.putExtra(ApkDeleteHelper.EXTRA_SOURCE_APK_URI, sourceApkUri);
+            newIntent.putExtra(
+                    ApkDeleteHelper.EXTRA_DELETE_APK_AFTER_INSTALL, mDeleteApkAfterInstall);
+        }
+        Uri grantUri = bundleUri != null ? bundleUri : sourceApkUri;
+        if (grantUri != null) {
+            newIntent.setClipData(ClipData.newRawUri(null, grantUri));
             newIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if ((getIntent().getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                newIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            }
         }
         newIntent.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
         if (mLocalLOGV) Log.i(TAG, "downloaded app uri=" + mPackageURI);

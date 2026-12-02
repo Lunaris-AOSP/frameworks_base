@@ -74,6 +74,9 @@ public class InstallStart extends Activity {
             if ((piaV2.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
                 flags = flags | Intent.FLAG_GRANT_READ_URI_PERMISSION;
             }
+            if ((piaV2.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                flags = flags | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            }
 
             piaV2.setFlags(flags);
             startActivity(piaV2);
@@ -215,8 +218,12 @@ public class InstallStart extends Activity {
         }
 
         Intent nextActivity = new Intent(intent);
-        nextActivity.setFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT
-                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        int nextFlags = Intent.FLAG_ACTIVITY_FORWARD_RESULT
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if ((intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+            nextFlags |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        }
+        nextActivity.setFlags(nextFlags);
 
         // The the installation source as the nextActivity thinks this activity is the source, hence
         // set the originating UID and sourceInfo explicitly

@@ -39,6 +39,9 @@ public class DeleteStagedFileOnResult extends Activity {
             installIntent.setFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
             if (installIntent.getClipData() != null) {
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if ((getIntent().getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    installIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                }
             }
             startActivityForResult(installIntent, 0);
         }
