@@ -191,8 +191,8 @@ interface HomeStatusBarViewModel : Activatable {
     val mediaTransitionChip: PopupChipModel.Shown?
         get() = null
 
-    val eventTransitionChips: List<PopupChipModel.Shown>
-        get() = emptyList()
+    val eventTransitionChip: PopupChipModel.Shown?
+        get() = null
 
     /**
      * True if the status bar should be visible.
@@ -333,8 +333,8 @@ constructor(
     override val mediaTransitionChip
         get() = statusBarPopupChips.mediaTransitionChip
 
-    override val eventTransitionChips
-        get() = statusBarPopupChips.eventTransitionChips
+    override val eventTransitionChip
+        get() = statusBarPopupChips.eventTransitionChip
 
     private val isShadeExpandedEnough =
         // Keep the status bar visible while the shade is just starting to open or while a HUN is

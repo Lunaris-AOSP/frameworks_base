@@ -55,6 +55,10 @@ object LunarisBarTransitionState {
             return
         }
         val previous = targets[owner]
+        val sameTarget = previous != null && previous.owners == apps &&
+            previous.displayId == displayId && previous.rotation == rotation &&
+            previous.requestMediaArrival == requestMediaArrival
+        if (sameTarget && previous?.bounds == bounds) return
         targets[owner] =
             Target(
                 apps,
@@ -62,10 +66,7 @@ object LunarisBarTransitionState {
                 rotation,
                 Rect(bounds),
                 requestMediaArrival,
-                previous?.lastRequestUptime?.takeIf {
-                    previous.owners == apps && previous.displayId == displayId &&
-                        previous.rotation == rotation && requestMediaArrival
-                },
+                previous?.lastRequestUptime?.takeIf { sameTarget && requestMediaArrival },
             )
     }
 
@@ -78,15 +79,16 @@ object LunarisBarTransitionState {
     @Synchronized
     fun getTarget(packageName: String?, userId: Int, displayId: Int, rotation: Int): Rect? {
         if (packageName.isNullOrEmpty() || userId < 0) return null
-        val matches = targets.entries.filter { (_, target) ->
-            target.matches(packageName, userId, displayId, rotation)
+        var entry: Map.Entry<Any, Target>? = null
+        for (candidate in targets.entries) {
+            if (!candidate.value.matches(packageName, userId, displayId, rotation)) continue
+            if (entry == null || candidate.value.requestMediaArrival) entry = candidate
+            if (candidate.value.requestMediaArrival) break
         }
-        val entry = matches.firstOrNull { it.value.requestMediaArrival }
-            ?: matches.firstOrNull()
-            ?: return null
-        val current = entry.value
+        val match = entry ?: return null
+        val current = match.value
         if (current.requestMediaArrival) {
-            targets[entry.key] = current.copy(lastRequestUptime = SystemClock.uptimeMillis())
+            targets[match.key] = current.copy(lastRequestUptime = SystemClock.uptimeMillis())
             _targetRequestVersion.value += 1L
         }
         return Rect(current.bounds)

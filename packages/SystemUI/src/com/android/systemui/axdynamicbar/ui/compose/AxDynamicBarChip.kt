@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -94,8 +95,10 @@ import com.android.systemui.axdynamicbar.shared.islandChipContentColorFor
 import com.android.systemui.axdynamicbar.shared.chipProgressFor
 import com.android.systemui.axdynamicbar.shared.textKeyFor
 import com.android.systemui.axdynamicbar.shared.toScaledBitmap
+import com.android.systemui.axdynamicbar.domain.supportsCircularChip
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.BarCloseTargetBounds
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.PublishBarCloseTarget
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -123,32 +126,54 @@ fun AxDynamicBarStatusBarChip(
     val style by viewModel.chipStyle.collectAsStateWithLifecycle()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val configuration = LocalConfiguration.current
-    var bounds by remember(configuration, maxWidth, style, rtl) { mutableStateOf<Rect?>(null) }
+    var anchor by remember(configuration) { mutableStateOf<BarCloseTargetBounds?>(null) }
+    val anchorPosition = remember { IntArray(2) }
     val density = LocalDensity.current
-    val inset = with(density) { 4.dp.roundToPx() }
-    val height = with(density) { ChipHeight.roundToPx() }
-    val width = with(density) {
-        minOf(if (style == 1) ChipHeight else 56.dp, maxWidth - 6.dp).roundToPx()
-    }
+    val canCloseIntoChip = !onKeyguard && !panelExpanded && !dozing && !dreaming
 
-    PublishBarCloseTarget(
-        bounds,
-        if (onKeyguard || panelExpanded || dozing || dreaming) emptySet() else owners,
-    ) { bounds = null }
+    val circleOwners = remember(owners, style) {
+        if (style == 1) owners.filterValues { it }.keys else emptySet()
+    }
+    val pillOwners = remember(owners, circleOwners) { owners.keys - circleOwners }
+    if (canCloseIntoChip) {
+        for ((circle, apps) in listOf(false to pillOwners, true to circleOwners)) {
+            if (apps.isEmpty()) continue
+            key(circle) {
+                val bounds = remember(anchor, maxWidth, rtl, density) {
+                    val size = if (circle) 28.dp else ChipHeight
+                    val height = with(density) { size.roundToPx() }
+                    val width = with(density) {
+                        minOf(if (circle) size else 56.dp, maxWidth - 6.dp).roundToPx()
+                    }
+                    anchor?.takeIf { width >= height }?.let { current ->
+                        val inset = with(density) { 4.dp.roundToPx() }
+                        val left =
+                            if (rtl) current.rect.right - inset - width
+                            else current.rect.left + inset
+                        val top = current.rect.centerY() - height / 2
+                        current.copy(rect = Rect(left, top, left + width, top + height))
+                    }
+                }
+                PublishBarCloseTarget(bounds, apps) { anchor = null }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier.widthIn(max = maxWidth).onGloballyPositioned { coordinates ->
             val position = coordinates.positionOnScreen()
-            if (!position.x.isFinite() || anchorView.height == 0 || width < height) {
-                bounds = null
+            val display = anchorView.display
+            if (!position.x.isFinite() || anchorView.height == 0 || display == null) {
+                anchor = null
                 return@onGloballyPositioned
             }
             val left = position.x.roundToInt()
-            val start = if (rtl) left + coordinates.size.width - inset - width else left + inset
-            val anchorPosition = IntArray(2)
             anchorView.getLocationOnScreen(anchorPosition)
-            val top = anchorPosition[1] + (anchorView.height - height) / 2
-            bounds = Rect(start, top, start + width, top + height)
+            val top = anchorPosition[1]
+            anchor = BarCloseTargetBounds(
+                display,
+                Rect(left, top, left + coordinates.size.width, top + anchorView.height),
+            )
         },
     ) {
         AxDynamicBarChip(viewModel = viewModel)
@@ -323,12 +348,7 @@ fun AxDynamicBarChip(
                         if (isMediaEventTypeEnabled) chipState.eventCount
                         else chipState.allEvents.count { it !is IslandEvent.Media }
                     }
-                val useCircleStyle = chipStyle == 1 &&
-                        !isAlert &&
-                        event !is IslandEvent.AudioRecording &&
-                        event !is IslandEvent.Timer &&
-                        event !is IslandEvent.Stopwatch &&
-                        !(event is IslandEvent.Sports && event.team2Name.isNotEmpty())
+                val useCircleStyle = chipStyle == 1 && !isAlert && event.supportsCircularChip()
 
                 val progress = chipProgressFor(event, includeMediaProgress = useCircleStyle)
 

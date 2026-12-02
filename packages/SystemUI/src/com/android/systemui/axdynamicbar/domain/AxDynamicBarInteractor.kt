@@ -91,8 +91,8 @@ constructor(
     @Volatile private var notifAlertJob: Job? = null
 
     private val dismissedEventIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _closeTargetOwners = MutableStateFlow<Set<IslandEventOwner>>(emptySet())
-    val closeTargetOwners = _closeTargetOwners.asStateFlow()
+    private val _closeTargetOwners = MutableStateFlow<Map<IslandEventOwner, Boolean>>(emptyMap())
+    internal val closeTargetOwners = _closeTargetOwners.asStateFlow()
 
     override var onFocusableRequested: ((Boolean) -> Unit)? = null
 
@@ -334,21 +334,26 @@ constructor(
                     Triple(kg, app, dismissed)
                 },
             ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app, dismissed) ->
-                val liveIds = raw.mapTo(HashSet()) { it.id }
-                dismissedEventIds.update { ids -> ids.intersect(liveIds) }
-                raw.filter { e ->
-                    if (kg && e is IslandEvent.Media) {
-                        // The lock screen music pill has its own switch and event source.
-                        pillEnabled
-                    } else {
-                        (if (kg) kgEnabled else enabled) && settings.isEventEnabled(e, kg)
-                    }
-                }.filterNot { it.id in dismissed }.let { Triple(it, kg, app) }
+                if (dismissed.isNotEmpty()) {
+                    val liveIds = raw.mapTo(HashSet()) { it.id }
+                    dismissedEventIds.update { ids -> ids.intersect(liveIds) }
+                }
+                val enabledEvents = raw.filter { event ->
+                    event.id !in dismissed &&
+                        (if (kg && event is IslandEvent.Media) pillEnabled
+                        else (if (kg) kgEnabled else enabled) && settings.isEventEnabled(event, kg))
+                }
+                Triple(enabledEvents, kg, app)
             }.collect { (rawEvents, onKeyguard, app) ->
                 _closeTargetOwners.value =
-                    if (onKeyguard) emptySet()
-                    else rawEvents.mapNotNullTo(mutableSetOf()) { event ->
-                        event.owner.takeIf { event !is IslandEvent.Notification }
+                    if (onKeyguard) emptyMap()
+                    else buildMap {
+                        for (event in rawEvents) {
+                            val owner = event.owner ?: continue
+                            if (event !is IslandEvent.Notification && !event.staysVisibleInOwnerApp()) {
+                                putIfAbsent(owner, event.supportsCircularChip())
+                            }
+                        }
                     }
                 val events = rawEvents.mapNotNull { e ->
                     if (!onKeyguard && e is IslandEvent.Notification) return@mapNotNull null
@@ -749,3 +754,9 @@ constructor(
             else -> null
         }
 }
+
+internal fun IslandEvent.supportsCircularChip(): Boolean =
+    this !is IslandEvent.AudioRecording &&
+        this !is IslandEvent.Timer &&
+        this !is IslandEvent.Stopwatch &&
+        !(this is IslandEvent.Sports && team2Name.isNotEmpty())

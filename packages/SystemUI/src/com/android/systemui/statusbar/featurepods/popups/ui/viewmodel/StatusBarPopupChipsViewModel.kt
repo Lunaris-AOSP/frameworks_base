@@ -107,6 +107,7 @@ constructor(
     private val shareScreenPrivacyIndicator by lazy { shareScreenPrivacyIndicatorFactory.create() }
     private var isDynamicIslandEnabled by mutableStateOf(readDynamicIslandEnabled(context))
     private var foregroundApp by mutableStateOf<ForegroundApp?>(null)
+    private var previousForegroundApp by mutableStateOf<ForegroundApp?>(null)
     private var mediaHiddenAfterPause by mutableStateOf(false)
     private var lunarisBarState by mutableStateOf(readLunarisBarState(context))
     private var isCallsEnabled by
@@ -163,6 +164,7 @@ constructor(
             override fun onUserChanged(newUser: Int, userContext: Context) {
                 showPopup(null)
                 foregroundApp = null
+                previousForegroundApp = null
                 dynamicIslandObserver.onChange(false)
             }
         }
@@ -331,12 +333,16 @@ constructor(
         if (chip.chipId == currentShownPopupChipId && chip.popupContent.isNotificationPopup) {
             return false
         }
-        val foreground = foregroundApp ?: return false
-        val media = (chip.popupContent as? PopupContentModel.Media)?.model
-        val packageName = chip.sourcePackageName ?: media?.packageName ?: return false
-        val userId = chip.sourceUserId ?: media?.sourceUserId ?: userTracker.userId
-        return packageName == foreground.packageName &&
-            (userId == foreground.userId || userId == UserHandle.USER_ALL)
+        return chip.isOwnedBy(foregroundApp)
+    }
+
+    private fun PopupChipModel.Shown.isOwnedBy(app: ForegroundApp?): Boolean {
+        if (app == null) return false
+        val media = (popupContent as? PopupContentModel.Media)?.model
+        val packageName = sourcePackageName ?: media?.packageName ?: return false
+        val userId = sourceUserId ?: media?.sourceUserId ?: userTracker.userId
+        return packageName == app.packageName &&
+            (userId == app.userId || userId == UserHandle.USER_ALL)
     }
 
     private val visiblePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
@@ -376,34 +382,42 @@ constructor(
             .filterNot { it.chipId == PopupChipId.MediaControl && mediaHiddenAfterPause }
     }
 
-    private fun eventChips(includeInForeground: Boolean): List<PopupChipModel.Shown> {
-        val candidates =
-            if (includeInForeground) candidateEventChips
-            else candidateEventChips.filterNot(::hiddenByForeground)
+    private fun eventChips(candidates: List<PopupChipModel.Shown>): Sequence<PopupChipModel.Shown> {
         val candidateNotificationKeys = candidates.mapNotNull { it.sourceNotificationKey }.toSet()
-        val events = systemEventChips.chips.filterNot {
-            it.sourceNotificationKey in candidateNotificationKeys
-        } + candidates
-        return (if (includeInForeground) events else events.filterNot(::hiddenByForeground))
-            .distinctBy { it.sourceNotificationKey ?: it.chipId }
+        return systemEventChips.chips.asSequence()
+            .filterNot { it.sourceNotificationKey in candidateNotificationKeys }
+            .plus(candidates)
     }
 
-    val eventTransitionChips: List<PopupChipModel.Shown> by derivedStateOf {
+    val eventTransitionChip: PopupChipModel.Shown? by derivedStateOf {
         if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen ||
             isShadeVisible || resolvedSettings.isReducedMotion
-        ) return@derivedStateOf emptyList()
+        ) return@derivedStateOf null
 
-        eventChips(includeInForeground = true)
-            .filter { it.chipId != PopupChipId.MediaControl && it.sourcePackageName != null &&
-                it.sourceUserId != null && !it.popupContent.isNotificationPopup }
-            .distinctBy { it.sourcePackageName to it.sourceUserId }
+        val foreground = foregroundApp
+        val previous = previousForegroundApp
+        if (foreground == null && previous == null) return@derivedStateOf null
+
+        var previousTarget: PopupChipModel.Shown? = null
+        for (chip in eventChips(candidateEventChips)) {
+            if (chip.chipId == PopupChipId.MediaControl || chip.sourcePackageName == null ||
+                chip.sourceUserId == null || chip.requiresFullIsland ||
+                chip.popupContent.isNotificationPopup
+            ) continue
+            if (chip.isOwnedBy(foreground)) return@derivedStateOf chip
+            if (previousTarget == null && chip.isOwnedBy(previous)) previousTarget = chip
+        }
+        previousTarget
     }
 
     private val availablePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled)) {
             return@derivedStateOf emptyList()
         }
-        val activeChips = eventChips(includeInForeground = false)
+        val activeChips = eventChips(candidateEventChips.filterNot(::hiddenByForeground))
+            .filterNot(::hiddenByForeground)
+            .distinctBy { it.sourceNotificationKey ?: it.chipId }
+            .toList()
         val settings = resolvedSettings
         val utilityCards =
             settings.cards
@@ -455,7 +469,21 @@ constructor(
 
     override suspend fun onActivated(): Nothing {
         coroutineScope {
-            launch { observeForegroundApp().collect { foregroundApp = it } }
+            launch {
+                snapshotFlow { isDynamicIslandEnabled }.collectLatest { enabled ->
+                    if (enabled) {
+                        observeForegroundApp().collect { app ->
+                            if (app != foregroundApp) {
+                                foregroundApp?.let { previousForegroundApp = it }
+                                foregroundApp = app
+                            }
+                        }
+                    } else {
+                        foregroundApp = null
+                        previousForegroundApp = null
+                    }
+                }
+            }
             launch {
                 snapshotFlow { visiblePopupChips.map { it.chipId } }
                     .collect { ids ->
