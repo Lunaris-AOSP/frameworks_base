@@ -1803,11 +1803,43 @@ void Theme::Rebase(AssetManager2* am, const uint32_t* style_ids, const uint8_t* 
   }
 }
 
-std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid) const {
+static std::vector<uint32_t>::const_iterator GallopingLowerBound(
+    std::vector<uint32_t>::const_iterator cursor, std::vector<uint32_t>::const_iterator end,
+    uint32_t value) {
+  size_t step = 1;
+  size_t remaining = static_cast<size_t>(end - cursor);
+  while (step < remaining && *(cursor + step) < value) {
+    cursor += step;
+    remaining -= step;
+    step *= 2;
+  }
+  return std::lower_bound(cursor, cursor + std::min(step, remaining), value);
+}
+
+std::vector<uint32_t>::const_iterator Theme::KeyLowerBound(uint32_t resid, size_t* hint) const {
+  const size_t size = keys_.size();
+  size_t lo = (hint != nullptr) ? *hint : 0;
+
+  if (lo > size || (lo > 0 && keys_[lo - 1] >= resid)) {
+    lo = 0;
+  }
+
+  if (lo < size && keys_[lo] < resid) {
+    lo = GallopingLowerBound(keys_.begin() + lo, keys_.end(), resid) - keys_.begin();
+  }
+
+  if (hint != nullptr) {
+    *hint = lo;
+  }
+  return keys_.begin() + lo;
+}
+
+std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid,
+                                                                size_t* hint) const {
   constexpr const uint32_t kMaxIterations = 20;
   uint32_t type_spec_flags = 0u;
   for (uint32_t i = 0; i <= kMaxIterations; i++) {
-    const auto key_it = std::lower_bound(keys_.begin(), keys_.end(), resid);
+    const auto key_it = KeyLowerBound(resid, hint);
     if (key_it == keys_.end() || *key_it != resid) {
       return std::nullopt;
     }
@@ -1818,6 +1850,7 @@ std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid) 
     type_spec_flags |= entry_it->type_spec_flags;
     if (entry_it->value.dataType == Res_value::TYPE_ATTRIBUTE) {
       resid = entry_it->value.data;
+      hint = nullptr;
       continue;
     }
 

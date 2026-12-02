@@ -1362,7 +1362,9 @@ struct ResTable_config
     // Compare two configuration, returning CONFIG_* flags set for each value
     // that is different.
     int diff(const ResTable_config& o) const;
-    
+
+    bool hasSameLocale(const ResTable_config& o) const;
+
     // Return true if 'this' is more specific than 'o'.
     bool isMoreSpecificThan(const ResTable_config& o) const;
 
