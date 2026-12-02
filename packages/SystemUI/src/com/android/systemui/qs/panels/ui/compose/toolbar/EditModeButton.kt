@@ -40,6 +40,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -87,7 +88,12 @@ fun EditModeButton(
     ) {
         val tooltipState = rememberTooltipState(isPersistent = true)
         val showTooltip = isVisible && viewModel.showTooltip
-        LaunchedEffect(showTooltip) { if (showTooltip) tooltipState.show() }
+        LaunchedEffect(showTooltip) {
+            if (showTooltip) {
+                repeat(3) { withFrameNanos {} }
+                tooltipState.show()
+            }
+        }
 
         // Make sure to dismiss the tooltip if it's still visible when it shouldn't be due to always
         // composing QS.
