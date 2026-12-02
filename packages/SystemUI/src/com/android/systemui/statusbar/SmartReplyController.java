@@ -31,6 +31,7 @@ import com.android.systemui.statusbar.notification.collection.render.Notificatio
 
 import java.io.PrintWriter;
 import java.util.Set;
+import java.util.concurrent.Executor;
 
 /**
  * Handles when smart replies are added to a notification
@@ -40,6 +41,7 @@ public class SmartReplyController implements Dumpable {
     private final IStatusBarService mBarService;
     private final NotificationVisibilityProvider mVisibilityProvider;
     private final NotificationClickNotifier mClickNotifier;
+    private final Executor mBgExecutor;
     private final Set<String> mSendingKeys = new ArraySet<>();
     private Callback mCallback;
 
@@ -51,9 +53,19 @@ public class SmartReplyController implements Dumpable {
             NotificationVisibilityProvider visibilityProvider,
             IStatusBarService statusBarService,
             NotificationClickNotifier clickNotifier) {
+        this(dumpManager, visibilityProvider, statusBarService, clickNotifier, Runnable::run);
+    }
+
+    public SmartReplyController(
+            DumpManager dumpManager,
+            NotificationVisibilityProvider visibilityProvider,
+            IStatusBarService statusBarService,
+            NotificationClickNotifier clickNotifier,
+            Executor bgExecutor) {
         mBarService = statusBarService;
         mVisibilityProvider = visibilityProvider;
         mClickNotifier = clickNotifier;
+        mBgExecutor = bgExecutor;
         dumpManager.registerDumpable(this);
     }
 
@@ -100,12 +112,13 @@ public class SmartReplyController implements Dumpable {
      */
     public void smartSuggestionsAdded(String key, int replyCount,
             int actionCount, boolean generatedByAssistant, boolean editBeforeSending) {
-        try {
-            mBarService.onNotificationSmartSuggestionsAdded(key, replyCount,
-                    actionCount, generatedByAssistant, editBeforeSending);
-        } catch (RemoteException e) {
-            // Nothing to do, system going down
-        }
+        mBgExecutor.execute(() -> {
+            try {
+                mBarService.onNotificationSmartSuggestionsAdded(key, replyCount,
+                        actionCount, generatedByAssistant, editBeforeSending);
+            } catch (RemoteException e) {
+            }
+        });
     }
 
     public void stopSending(final NotificationEntry entry) {

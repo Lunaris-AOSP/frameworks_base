@@ -2626,6 +2626,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (isBundle()) {
             mIsSystemExpanded = false;
         }
+
+        removeChildrenWithKeepInParent();
     }
 
     /**
