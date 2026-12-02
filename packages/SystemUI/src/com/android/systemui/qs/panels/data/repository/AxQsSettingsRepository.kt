@@ -211,6 +211,12 @@ constructor(
         }
     }
 
+    val splitQsPageIndicatorOnLeft: StateFlow<Boolean> =
+        boolSetting(SPLIT_QS_PAGE_INDICATOR_ON_LEFT, false)
+
+    fun setSplitQsPageIndicatorOnLeft(onLeft: Boolean) =
+        putInt(SPLIT_QS_PAGE_INDICATOR_ON_LEFT, onLeft.toSetting())
+
     val quickPanelOnLeft: StateFlow<Boolean> = boolSetting(QUICK_PANEL_ON_LEFT, false)
     val panelSwipeEnabled: StateFlow<Boolean> = boolSetting(PANEL_SWIPE_ENABLED, false)
     val miuiQsAnimation: StateFlow<Boolean> =
@@ -1309,6 +1315,7 @@ constructor(
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"
         const val SPLIT_QS_PAGES = "lunaris_qs_split_pages"
+        const val SPLIT_QS_PAGE_INDICATOR_ON_LEFT = "lunaris_qs_split_page_indicator_on_left"
         const val MIUI_SPLIT_QS_ANIMATION = "lunaris_qs_miui_split_animation"
         const val SHARED_QS_LAYOUT = "lunaris_qs_shared_layout"
         const val COMPACT_STYLE = "ax_qs_compact_style"

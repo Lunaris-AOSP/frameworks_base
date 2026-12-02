@@ -192,6 +192,9 @@
     <string name="lunaris_qs_two_row_header_summary">Show shortcuts above carrier info in Quick Settings and a large clock above it in notifications.</string>
     <string name="lunaris_qs_split_pages">Quick Settings pages</string>
     <string name="lunaris_qs_split_pages_summary">Swipe vertically or use the side icons in Split Quick Settings to switch between Main, Media, Network, and Custom pages.</string>
+    <string name="lunaris_qs_split_page_indicator_position">Page indicator position</string>
+    <string name="lunaris_qs_split_page_indicator_left">Left</string>
+    <string name="lunaris_qs_split_page_indicator_right">Right</string>
     <string name="lunaris_qs_page_main">Main</string>
     <string name="lunaris_qs_page_media">Media</string>
     <string name="lunaris_qs_page_network">Network</string>

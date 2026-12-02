@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -222,6 +224,9 @@ internal fun ContentScope.LunarisSplitQsPager(
 
     Box(modifier = modifier.fillMaxSize()) {
         val sidePadding = axQsViewModel.spacing.sidePadding.dp
+        val pageIndicatorOnLeft = axQsViewModel.splitQsPageIndicatorOnLeft
+        val railInwardSign = if (pageIndicatorOnLeft) 1f else -1f
+        val zoomPivotX = if (pageIndicatorOnLeft) 0.42f else 0.58f
         CompositionLocalProvider(
             LocalOnePlusQsVerticalPagerEdges provides {
                 (pagerState.currentPage == 0 && !pagerState.canScrollBackward) to
@@ -258,11 +263,11 @@ internal fun ContentScope.LunarisSplitQsPager(
                     scaleX = scale
                     scaleY = scale
                     alpha = overviewAlpha * transitionAlpha
-                    translationX = -10.dp.toPx() * zoomOut
+                    translationX = railInwardSign * 10.dp.toPx() * zoomOut
                     translationY = pageOffset * size.height * 0.08f
                     transformOrigin =
                         TransformOrigin(
-                            lerp(0.5f, 0.58f, zoomOut),
+                            lerp(0.5f, zoomPivotX, zoomOut),
                             lerp(0.5f, iconPivotY, zoomOut),
                         )
                 }
@@ -354,13 +359,13 @@ internal fun ContentScope.LunarisSplitQsPager(
                                             )
                                         } else 0f
                                     translationX =
-                                        swipeTranslationX - 10.dp.toPx() * zoomOut
+                                        swipeTranslationX + railInwardSign * 10.dp.toPx() * zoomOut
                                     translationY =
                                         pageOffset * size.height * 0.08f -
                                             (1f - expansion) * 32.dp.toPx()
                                     transformOrigin =
                                         TransformOrigin(
-                                            lerp(0.5f, 0.58f, zoomOut),
+                                            lerp(0.5f, zoomPivotX, zoomOut),
                                             lerp(0.5f, iconPivotY, zoomOut),
                                         )
                                 }
@@ -465,6 +470,7 @@ internal fun ContentScope.LunarisSplitQsPager(
 
         LunarisSplitQsPageRail(
             pagerState = pagerState,
+            onLeft = pageIndicatorOnLeft,
             railPopProgress = { railPopProgressState.value },
             panelExpansion = { viewModel.panelExpansionFraction },
             panelSwipeProgress = panelSwipeProgress,
@@ -487,8 +493,11 @@ internal fun ContentScope.LunarisSplitQsPager(
                     }
             },
             modifier =
-                Modifier.align(Alignment.CenterEnd)
-                    .padding(end = 2.dp),
+                if (pageIndicatorOnLeft) {
+                    Modifier.align(AbsoluteAlignment.CenterLeft).absolutePadding(left = 2.dp)
+                } else {
+                    Modifier.align(AbsoluteAlignment.CenterRight).absolutePadding(right = 2.dp)
+                },
         )
     }
 }
@@ -582,6 +591,7 @@ private fun SplitPageQuickEditButton(
 @Composable
 private fun LunarisSplitQsPageRail(
     pagerState: PagerState,
+    onLeft: Boolean,
     railPopProgress: () -> Float,
     panelExpansion: () -> Float,
     panelSwipeProgress: () -> Float,
@@ -676,7 +686,9 @@ private fun LunarisSplitQsPageRail(
                             scaleX = scale
                             scaleY = scale
                             alpha = lerp(0.45f, 1f, focus)
-                            translationX = lerp(-2.dp.toPx(), -11.dp.toPx(), pop) * focus
+                            val inwardSign = if (onLeft) 1f else -1f
+                            translationX =
+                                inwardSign * lerp(2.dp.toPx(), 11.dp.toPx(), pop) * focus
                             translationY =
                                 sign(delta) * 4.dp.toPx() * pop * (1f - focus)
                         }
