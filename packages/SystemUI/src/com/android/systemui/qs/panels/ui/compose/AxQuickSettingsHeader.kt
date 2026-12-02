@@ -31,6 +31,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -139,12 +140,14 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val AxQuickSettingsHeaderContent = SceneKey("AxQuickSettingsHeader")
+private const val COMPACT_HEADER_EXPANDED_TEXT_START = 0.7f
 
 @Composable
 fun AxCompactQuickSettingsHeader(
     viewModel: ShadeHeaderViewModel,
     isTransitioning: Boolean,
     expansionProgress: () -> Float,
+    carrierText: String,
     sidePadding: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -188,7 +191,7 @@ fun AxCompactQuickSettingsHeader(
                                 val progress = expansionProgress().coerceIn(0f, 1f)
                                 alpha =
                                     if (progress < 0.5f) (1f - progress / 0.3f).coerceIn(0f, 1f)
-                                    else ((progress - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                                    else compactHeaderExpandedTextAlpha(progress)
                             },
                     )
                 },
@@ -223,6 +226,23 @@ fun AxCompactQuickSettingsHeader(
                         }
                     }
                 },
+                {
+                    Box {
+                        if (carrierText.isNotEmpty()) {
+                            Text(
+                                text = carrierText,
+                                modifier =
+                                    Modifier.miuiQsHeaderMotion()
+                                        .carrierLabelReveal(carrierText)
+                                        .clickable(onClick = viewModel::onShadeCarrierGroupClicked),
+                                color = textColor,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
             ),
     ) { measurables, constraints ->
         val progress = expansionProgress().coerceIn(0f, 1f)
@@ -250,6 +270,11 @@ fun AxCompactQuickSettingsHeader(
                 .measure(loose.copy(maxWidth = (startWidth - dateX).coerceAtLeast(0)))
         val bottomRowHeight = maxOf(date.height, icons.height)
         val bottomRowY = height - bottomRowHeight
+        val carrierWidth = minOf(width / 2, width - clock.width - gap)
+        val carrier =
+            if (carrierWidth > 0 && carrierText.isNotEmpty() && progress > COMPACT_HEADER_EXPANDED_TEXT_START) {
+                measurables[3].single().measure(loose.copy(maxWidth = carrierWidth))
+            } else null
         fun rowY(childHeight: Int): Int =
             (((height - childHeight) / 2f) * (1f - progress) +
                     (bottomRowY + (bottomRowHeight - childHeight) / 2f) * progress)
@@ -264,9 +289,21 @@ fun AxCompactQuickSettingsHeader(
                 else bottomRowY + (bottomRowHeight - date.height) / 2,
             )
             icons.placeRelative(width - icons.width, rowY(icons.height))
+            if (carrier != null && carrier.height <= bottomRowY) {
+                carrier.placeRelativeWithLayer(
+                    width - carrier.width,
+                    (bottomRowY - carrier.height) / 2,
+                ) {
+                    alpha = compactHeaderExpandedTextAlpha(expansionProgress())
+                }
+            }
         }
     }
 }
+
+private fun compactHeaderExpandedTextAlpha(progress: Float): Float =
+    ((progress - COMPACT_HEADER_EXPANDED_TEXT_START) / (1f - COMPACT_HEADER_EXPANDED_TEXT_START))
+        .coerceIn(0f, 1f)
 
 object AxCompactHeaderDimensions {
     @Composable
@@ -363,15 +400,22 @@ internal fun AxSeparatePanelHeader(
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                carrierText,
-                modifier = Modifier.weight(1f).miuiQsHeaderMotion().clickable(onClick = viewModel::onShadeCarrierGroupClicked),
-                color = tint,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (carrierText.isEmpty()) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                Text(
+                    text = carrierText,
+                    modifier = Modifier.weight(1f)
+                        .miuiQsHeaderMotion()
+                        .carrierLabelReveal(carrierText)
+                        .clickable(onClick = viewModel::onShadeCarrierGroupClicked),
+                    color = tint,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.size(4.dp))
             AxStatusIcons(viewModel, isTransitioning, tint.toArgb(), Color.Transparent.toArgb(),
                 showMobileIcons = true)
@@ -703,10 +747,20 @@ fun AxCarrierText(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 softWrap = false,
-                modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = 1),
+                modifier = Modifier.weight(1f, fill = false)
+                    .carrierLabelReveal(carrierText)
+                    .basicMarquee(iterations = 1),
             )
         }
     }
+}
+
+@Composable
+private fun Modifier.carrierLabelReveal(label: String): Modifier {
+    val opacity = remember(label) { Animatable(0f) }
+    val animationSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(opacity) { opacity.animateTo(1f, animationSpec) }
+    return graphicsLayer { alpha = opacity.value }
 }
 
 @OptIn(ExperimentalKairosApi::class)

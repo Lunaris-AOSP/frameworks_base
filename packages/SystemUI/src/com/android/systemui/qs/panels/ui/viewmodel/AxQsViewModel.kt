@@ -87,7 +87,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 class AxQsViewModel
 @Inject
@@ -301,24 +303,47 @@ constructor(
         )
     }
 
+    private val carrierTextManager by lazy {
+        carrierTextManagerBuilder
+            .setShowAirplaneMode(true)
+            .setShowMissingSim(true)
+            .setDebugLocationString("MistQS")
+            .build()
+    }
+
+    private val networkCarrierText =
+        conflatedCallbackFlow<String> {
+            val manager = carrierTextManager
+            manager.setListening(object : CarrierTextManager.CarrierTextCallback {
+                override fun updateCarrierInfo(info: CarrierTextManager.CarrierTextCallbackInfo) {
+                    trySend(info.carrierText?.toString()?.trim().orEmpty())
+                }
+            })
+            awaitClose { manager.setListening(null) }
+        }.onStart { emit("") }
+
     val carrierText: String by
         hydrator.hydratedStateOf(
             traceName = "carrierText",
             initialValue = "",
-            source = conflatedCallbackFlow {
-                val manager = carrierTextManagerBuilder
-                    .setShowAirplaneMode(true)
-                    .setShowMissingSim(true)
-                    .setDebugLocationString("MistQS")
-                    .build()
-                manager.setListening(object : CarrierTextManager.CarrierTextCallback {
-                    override fun updateCarrierInfo(info: CarrierTextManager.CarrierTextCallbackInfo) {
-                        trySend(info.carrierText?.toString()?.trim().orEmpty())
-                    }
-                })
-                awaitClose { manager.setListening(null) }
+            source = repository.carrierLabelSettings.flatMapLatest { settings ->
+                when {
+                    settings == null || !settings.showLabel -> flowOf("")
+                    settings.customLabel.isNotEmpty() -> flowOf(settings.customLabel)
+                    else -> networkCarrierText
+                }
             }.distinctUntilChanged(),
         )
+
+    val carrierLabelSettings by
+        hydrator.hydratedStateOf("carrierLabelSettings", repository.carrierLabelSettings)
+
+    fun setShowCarrierLabel(userId: Int, show: Boolean) =
+        repository.setShowCarrierLabel(userId, show)
+
+    fun setCustomCarrierLabel(userId: Int, label: String) =
+        repository.setCustomCarrierLabel(userId, label)
+
     private val defaultTileIds = QSHost.getDefaultSpecs(context.resources)
     private val normalDefaultColumns by
         hydrator.hydratedStateOf(
