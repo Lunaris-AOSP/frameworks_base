@@ -43,6 +43,10 @@
     <string name="ax_qs_settings_percentages">Show slider percentages</string>
     <string name="ax_qs_settings_data_usage">Show data usage</string>
     <string name="ax_qs_settings_data_usage_summary">Show today’s usage on 1×2 and 2×2 Wi-Fi, Data, and Internet tiles</string>
+    <string name="ax_qs_settings_show_carrier_label">Show carrier label</string>
+    <string name="ax_qs_settings_custom_carrier_label">Custom carrier label</string>
+    <string name="ax_qs_settings_default_carrier_label">Use network name</string>
+    <string name="ax_qs_settings_custom_carrier_label_hint">Leave blank to use the network name.</string>
     <string name="ax_qs_settings_percentages_summary">Show values on brightness, volume, and flashlight sliders</string>
     <string name="lunaris_qs_settings_fluid_slider_animation">Fluid slider animation</string>
     <string name="lunaris_qs_settings_fluid_slider_animation_summary">Animate brightness, volume, and flashlight sliders with a wave-like liquid edge</string>

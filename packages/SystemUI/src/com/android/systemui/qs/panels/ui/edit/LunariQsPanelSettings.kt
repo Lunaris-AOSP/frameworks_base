@@ -85,6 +85,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -285,6 +286,29 @@ fun LunariQsPanelSettings(
                         checked = viewModel.showWeather,
                         onCheckedChange = viewModel::setShowWeather,
                     )
+                }
+                item("show_carrier_label") {
+                    val settings = viewModel.carrierLabelSettings
+                    SettingsSwitch(
+                        title = stringResource(R.string.ax_qs_settings_show_carrier_label),
+                        checked = settings?.showLabel ?: true,
+                        enabled = settings != null,
+                        onCheckedChange = { show ->
+                            settings?.let { viewModel.setShowCarrierLabel(it.userId, show) }
+                        },
+                    )
+                }
+                item("custom_carrier_label") {
+                    val settings = viewModel.carrierLabelSettings
+                    key(settings?.userId) {
+                        CarrierLabelSetting(
+                            label = settings?.customLabel.orEmpty(),
+                            enabled = settings?.showLabel == true,
+                            onSave = { label ->
+                                settings?.let { viewModel.setCustomCarrierLabel(it.userId, label) }
+                            },
+                        )
+                    }
                 }
                 item("data_usage") {
                     SettingsSwitch(
@@ -1406,6 +1430,59 @@ private fun SettingsSwitch(
             },
         )
     }
+}
+
+@Composable
+private fun CarrierLabelSetting(
+    label: String,
+    enabled: Boolean,
+    onSave: (String) -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    val title = stringResource(R.string.ax_qs_settings_custom_carrier_label)
+    val summary = label.ifEmpty { stringResource(R.string.ax_qs_settings_default_carrier_label) }
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(settingShape(SettingPosition.Middle))
+                .background(AxTileDefaults.backgroundColor())
+                .clickable(enabled = enabled, role = Role.Button) { draft = label }
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        SettingsLabel(title, summary, Modifier.alpha(if (enabled) 1f else 0.38f))
+    }
+
+    val input = draft ?: return
+    AxAlertDialog(
+        onDismissRequest = { draft = null },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
+                singleLine = true,
+                supportingText = {
+                    Text(stringResource(R.string.ax_qs_settings_custom_carrier_label_hint))
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(input)
+                    draft = null
+                }
+            ) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { draft = null }) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

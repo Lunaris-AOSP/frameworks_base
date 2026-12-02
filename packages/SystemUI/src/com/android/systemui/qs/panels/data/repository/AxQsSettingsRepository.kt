@@ -77,6 +77,8 @@ constructor(
     @Application private val applicationScope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
 ) {
+    data class CarrierLabelSettings(val userId: Int, val showLabel: Boolean, val customLabel: String)
+
     private val spansMutex = Mutex()
     val defaultControlSpans: Map<String, AxQsSpan> = parseSpans(DEFAULT_SPANS_STRING)
     val defaultControls: List<String> = DEFAULT_CONTROLS_LIST
@@ -247,6 +249,35 @@ constructor(
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, 2)
     val showWeather: StateFlow<Boolean> = boolSetting(SHOW_WEATHER, true)
+
+    val carrierLabelSettings: StateFlow<CarrierLabelSettings?> =
+        userRepository.selectedUserInfo
+            .map { it.id }
+            .distinctUntilChanged()
+            .flatMapLatest { userId ->
+                secureSettings
+                    .observerFlow(userId, SHOW_CARRIER_LABEL, CUSTOM_CARRIER_LABEL)
+                    .onStart { emit(Unit) }
+                    .map<Unit, CarrierLabelSettings?> {
+                        CarrierLabelSettings(
+                            userId = userId,
+                            showLabel =
+                                secureSettings.getIntForUser(SHOW_CARRIER_LABEL, 1, userId) != 0,
+                            customLabel =
+                                secureSettings.getStringForUser(CUSTOM_CARRIER_LABEL, userId)
+                                    .orEmpty()
+                                    .trim(),
+                        )
+                    }
+                    .onStart { emit(null) }
+            }
+            .flowOn(backgroundDispatcher)
+            .stateIn(
+                applicationScope,
+                SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                null,
+            )
+
     val showDataUsage: StateFlow<Boolean> =
         userRepository.selectedUserInfo
             .flatMapLatest { user ->
@@ -770,6 +801,18 @@ constructor(
 
     fun setShowWeather(show: Boolean) = putInt(SHOW_WEATHER, show.toSetting())
 
+    fun setShowCarrierLabel(userId: Int, show: Boolean) {
+        if (userId == userRepository.getSelectedUserInfo().id) {
+            putInt(SHOW_CARRIER_LABEL, show.toSetting(), userId)
+        }
+    }
+
+    fun setCustomCarrierLabel(userId: Int, label: String) {
+        if (userId == userRepository.getSelectedUserInfo().id) {
+            putString(CUSTOM_CARRIER_LABEL, label.lineSequence().joinToString(" ").trim(), userId)
+        }
+    }
+
     fun setShowDataUsage(show: Boolean) {
         val userId = userRepository.getSelectedUserInfo().id
         applicationScope.launch(backgroundDispatcher) {
@@ -1169,8 +1212,7 @@ constructor(
         }
     }
 
-    private fun putInt(key: String, value: Int) {
-        val userId = userRepository.getSelectedUserInfo().id
+    private fun putInt(key: String, value: Int, userId: Int = userRepository.getSelectedUserInfo().id) {
         applicationScope.launch(backgroundDispatcher) {
             secureSettings.putIntForUser(key, value, userId)
         }
@@ -1340,6 +1382,8 @@ constructor(
         const val PORTRAIT_QS_CUSTOM_TILE_LABELS = "ax_qs_custom_show_tile_labels"
         const val SPLIT_SHADE_TILE_LABELS = "ax_qs_split_shade_show_tile_labels"
         const val SHOW_WEATHER = "ax_qs_show_weather"
+        private const val SHOW_CARRIER_LABEL = "ax_qs_show_carrier_label"
+        private const val CUSTOM_CARRIER_LABEL = "ax_qs_custom_carrier_label"
         private const val AUTO_HIDE_TILE_PAGE_INDICATOR = "ax_qs_auto_hide_tile_page_indicator"
         const val SHOW_NOTIFICATION_MEDIA = "ax_qs_show_notification_media"
         private const val NOTIFICATION_MEDIA_STATUS_GLOW = "ax_qs_notification_media_status_glow"

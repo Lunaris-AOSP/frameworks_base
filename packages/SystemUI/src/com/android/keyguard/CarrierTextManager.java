@@ -29,8 +29,8 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.database.ContentObserver;
-import android.net.Uri;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -100,9 +100,8 @@ public class CarrierTextManager {
 
     @Nullable private String mSatelliteCarrierText;
 
-    private boolean mShowCarrierText = true;
-    private String mShowCustomCarrierText = "";
-    private boolean mCustomCarrierText = false;
+    @Nullable private final SettingsObserver mSettingsObserver;
+    @Nullable private volatile String mCarrierTextOverride;
 
     private final Context mContext;
     private final TelephonyManager mTelephonyManager;
@@ -137,6 +136,13 @@ public class CarrierTextManager {
             mLogger.logUpdateCarrierTextForReason(REASON_ON_TELEPHONY_CAPABLE);
             mTelephonyCapable = capable;
             updateCarrierText();
+        }
+
+        @Override
+        public void onUserSwitchComplete(int userId) {
+            if (mSettingsObserver != null) {
+                mSettingsObserver.refresh(userId);
+            }
         }
 
         public void onSimStateChanged(int subId, int slotId, int simState) {
@@ -200,6 +206,7 @@ public class CarrierTextManager {
             CharSequence separator,
             boolean showAirplaneMode,
             boolean showMissingSim,
+            boolean useLockscreenCarrierSettings,
             WifiRepository wifiRepository,
             DeviceBasedSatelliteViewModel deviceBasedSatelliteViewModel,
             JavaAdapter javaAdapter,
@@ -231,6 +238,7 @@ public class CarrierTextManager {
         mBgExecutor = bgExecutor;
         mKeyguardUpdateMonitor = keyguardUpdateMonitor;
         mLogger = logger;
+        mSettingsObserver = useLockscreenCarrierSettings ? new SettingsObserver() : null;
         mBgExecutor.execute(() -> {
             if (hasTelephony && mNetworkSupported.compareAndSet(false, hasTelephony)) {
                 // This will set/remove the listeners appropriately. Note that it will never double
@@ -241,8 +249,6 @@ public class CarrierTextManager {
                 });
             }
         });
-        SettingsObserver observer = new SettingsObserver();
-        observer.observe();
     }
 
     private TelephonyManager getTelephonyManager() {
@@ -346,7 +352,14 @@ public class CarrierTextManager {
      * @param callback Callback to provide text updates
      */
     public void setListening(CarrierTextCallback callback) {
-        mBgExecutor.execute(() -> handleSetListening(callback));
+        if (mSettingsObserver == null) {
+            mBgExecutor.execute(() -> handleSetListening(callback));
+            return;
+        }
+        mMainExecutor.execute(() -> {
+            mSettingsObserver.setListening(callback != null);
+            mBgExecutor.execute(() -> handleSetListening(callback));
+        });
     }
 
     protected List<SubscriptionInfo> getSubscriptionInfo() {
@@ -470,11 +483,9 @@ public class CarrierTextManager {
 
         boolean isInSatelliteMode = mSatelliteCarrierText != null;
 
-        // Hide the carrier text if the user requests, otherwise allow a custom override
-        if (!mShowCarrierText) {
-            displayText = "";
-        } else if (mCustomCarrierText) {
-            displayText = mShowCustomCarrierText;
+        String carrierTextOverride = mCarrierTextOverride;
+        if (carrierTextOverride != null) {
+            displayText = carrierTextOverride;
         }
 
         final CarrierTextCallbackInfo info = new CarrierTextCallbackInfo(
@@ -692,43 +703,57 @@ public class CarrierTextManager {
     }
 
     private class SettingsObserver extends ContentObserver {
+        private boolean mObserving;
+
         SettingsObserver() {
-            super(new Handler());
+            super(new Handler(Looper.getMainLooper()));
         }
 
-        void observe() {
+        void setListening(boolean listening) {
+            if (listening == mObserving) {
+                return;
+            }
+            mObserving = listening;
+            if (!listening) {
+                mContext.getContentResolver().unregisterContentObserver(this);
+                return;
+            }
             mContext.getContentResolver().registerContentObserver(Settings.System.getUriFor(
                     Settings.System.LOCKSCREEN_SHOW_CARRIER), false, this,
                     UserHandle.USER_ALL);
             mContext.getContentResolver().registerContentObserver(Settings.System.getUriFor(
                     Settings.System.LOCKSCREEN_SHOW_CUSTOM_CARRIER_TEXT), false, this,
                     UserHandle.USER_ALL);
-            updateSettings();
+            updateSettings(UserHandle.USER_CURRENT);
         }
 
-        void updateSettings() {
+        private void updateSettings(int userId) {
             int showCarrier = Settings.System.getIntForUser(mContext.getContentResolver(),
-                    Settings.System.LOCKSCREEN_SHOW_CARRIER, 1, UserHandle.USER_CURRENT);
-            mShowCarrierText = (showCarrier == 1 || showCarrier == 3);
+                    Settings.System.LOCKSCREEN_SHOW_CARRIER, 1, userId);
+            if (showCarrier != 1 && showCarrier != 3) {
+                mCarrierTextOverride = "";
+                return;
+            }
 
             String customText = Settings.System.getStringForUser(mContext.getContentResolver(),
-                    Settings.System.LOCKSCREEN_SHOW_CUSTOM_CARRIER_TEXT, UserHandle.USER_CURRENT);
-            mShowCustomCarrierText = customText != null ? customText : "";
-            mCustomCarrierText = !TextUtils.isEmpty(mShowCustomCarrierText);
+                    Settings.System.LOCKSCREEN_SHOW_CUSTOM_CARRIER_TEXT, userId);
+            mCarrierTextOverride = TextUtils.isEmpty(customText) ? null : customText;
+        }
+
+        void refresh(int userId) {
+            if (mObserving) {
+                String previousOverride = mCarrierTextOverride;
+                updateSettings(userId);
+                if (!TextUtils.equals(previousOverride, mCarrierTextOverride)) {
+                    mLogger.logUpdateCarrierTextForReason(REASON_CARRIER_ON_LOCKSCREEN_CHANGED);
+                    updateCarrierText();
+                }
+            }
         }
 
         @Override
-        public void onChange(boolean selfChange, Uri uri) {
-            if (Settings.System.getUriFor(Settings.System.LOCKSCREEN_SHOW_CARRIER).equals(uri)) {
-                mLogger.logUpdateCarrierTextForReason(REASON_CARRIER_ON_LOCKSCREEN_CHANGED);
-                updateSettings();
-                updateCarrierText();
-            } else if (Settings.System.getUriFor(
-                    Settings.System.LOCKSCREEN_SHOW_CUSTOM_CARRIER_TEXT).equals(uri)) {
-                mLogger.logUpdateCarrierTextForReason(REASON_CARRIER_ON_LOCKSCREEN_CHANGED);
-                updateSettings();
-                updateCarrierText();
-            }
+        public void onChange(boolean selfChange) {
+            refresh(UserHandle.USER_CURRENT);
         }
     }
 
@@ -748,6 +773,7 @@ public class CarrierTextManager {
         private final CarrierTextManagerLogger mLogger;
         private boolean mShowAirplaneMode;
         private boolean mShowMissingSim;
+        private boolean mUseLockscreenCarrierSettings;
         private String mDebugLocation;
 
         @Inject
@@ -791,6 +817,11 @@ public class CarrierTextManager {
             return this;
         }
 
+        public Builder setUseLockscreenCarrierSettings(boolean useLockscreenCarrierSettings) {
+            mUseLockscreenCarrierSettings = useLockscreenCarrierSettings;
+            return this;
+        }
+
         /**
          * To help disambiguate logs, set a location to be used in the LogBuffer calls, e.g.:
          * "keyguard" or "keyguard emergency status bar"
@@ -808,6 +839,7 @@ public class CarrierTextManager {
                     mSeparator,
                     mShowAirplaneMode,
                     mShowMissingSim,
+                    mUseLockscreenCarrierSettings,
                     mWifiRepository,
                     mDeviceBasedSatelliteViewModel,
                     mJavaAdapter,

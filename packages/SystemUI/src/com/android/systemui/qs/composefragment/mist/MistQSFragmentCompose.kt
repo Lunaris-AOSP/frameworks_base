@@ -1604,6 +1604,7 @@ constructor(
                 viewModel = headerViewModel,
                 isTransitioning = isTransitioning,
                 expansionProgress = { viewModel.expansionState.progress },
+                carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
                 modifier = modifier.padding(top = quickSettingsHeaderTopPadding()),
             )
