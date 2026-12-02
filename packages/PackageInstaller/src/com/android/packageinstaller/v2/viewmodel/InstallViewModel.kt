@@ -38,6 +38,15 @@ class InstallViewModel(application: Application, val repository: InstallReposito
     val currentInstallStage: MutableLiveData<InstallStage>
         get() = _currentInstallStage
 
+    private val _deleteApkAfterInstall = MutableLiveData(false)
+    val deleteApkAfterInstall: LiveData<Boolean>
+        get() = _deleteApkAfterInstall
+
+    fun setDeleteApkAfterInstall(delete: Boolean) {
+        _deleteApkAfterInstall.value = delete
+        repository.deleteApkAfterInstall = delete
+    }
+
     init {
         // Since installing is an async operation, we may get the install result later in time.
         // Result of the installation will be set in InstallRepository#installResult.
