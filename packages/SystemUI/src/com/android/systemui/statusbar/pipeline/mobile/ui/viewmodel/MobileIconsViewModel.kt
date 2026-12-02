@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -67,11 +66,15 @@ constructor(
     @VisibleForTesting
     val reuseCache = ConcurrentHashMap<Int, Pair<MobileIconViewModel, CoroutineScope>>()
 
+    @VisibleForTesting
+    val locationCache =
+        ConcurrentHashMap<Pair<Int, StatusBarLocation>, LocationBasedMobileViewModel>()
+
     val activeMobileDataSubscriptionId: StateFlow<Int?> = interactor.activeMobileDataSubscriptionId
 
     val subscriptionIdsFlow: StateFlow<List<Int>> =
         interactor.filteredSubscriptions
-            .mapLatest { subscriptions ->
+            .map { subscriptions ->
                 subscriptions.map { subscriptionModel -> subscriptionModel.subscriptionId }
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(), listOf())
@@ -137,14 +140,16 @@ constructor(
     }
 
     fun viewModelForSub(subId: Int, location: StatusBarLocation): LocationBasedMobileViewModel {
-        val common = commonViewModelForSub(subId)
-        return LocationBasedMobileViewModel.viewModelForLocation(
-            common,
-            interactor.getMobileConnectionInteractorForSubId(subId),
-            verboseLogger,
-            location,
-            scope,
-        )
+        val (common, vmScope) = reuseCache.getOrPut(subId) { createViewModel(subId) }
+        return locationCache.getOrPut(Pair(subId, location)) {
+            LocationBasedMobileViewModel.viewModelForLocation(
+                common,
+                interactor.getMobileConnectionInteractorForSubId(subId),
+                verboseLogger,
+                location,
+                vmScope,
+            )
+        }
     }
 
     private fun commonViewModelForSub(subId: Int): MobileIconViewModelCommon {
@@ -179,6 +184,10 @@ constructor(
                     ?.second
                     ?.cancel()
             }
+
+        locationCache.keys
+            .filter { !subIds.contains(it.first) }
+            .forEach { locationCache.remove(it) }
     }
 
     companion object {
