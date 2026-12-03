@@ -23,7 +23,10 @@ object DynamicClockSettings {
     private const val MAX_LAYOUT_BYTES = ClockDesign.MAX_JSON_LENGTH * 8
 
     fun encode(layouts: JSONObject): String {
-        val json = layouts.toString()
+        return encodeJson(layouts.toString())
+    }
+
+    internal fun encodeJson(json: String): String {
         if (json.length <= MAX_SETTING_LENGTH) return json
         val bytes = ByteArrayOutputStream()
         GZIPOutputStream(bytes).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -33,9 +36,14 @@ object DynamicClockSettings {
     }
 
     fun decode(value: String?): JSONObject? = runCatching {
-        if (value.isNullOrBlank()) return@runCatching null
-        require(value.length <= MAX_SETTING_LENGTH)
-        val json = if (value.startsWith("gz:")) {
+        decodedJson(value, MAX_SETTING_LENGTH, MAX_LAYOUT_BYTES)?.let(::JSONObject)
+    }.getOrNull()
+
+    internal fun decodedJson(value: String?, maxPlainLength: Int, maxBytes: Int): String? {
+        if (value.isNullOrBlank()) return null
+        if (!value.startsWith("gz:")) return value.takeIf { it.length <= maxPlainLength }
+        if (value.length > MAX_SETTING_LENGTH) return null
+        return runCatching {
             val bytes = Base64.decode(value.substring(3), Base64.NO_WRAP)
             GZIPInputStream(bytes.inputStream()).use { input ->
                 val output = ByteArrayOutputStream()
@@ -43,14 +51,13 @@ object DynamicClockSettings {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    require(output.size() + count <= MAX_LAYOUT_BYTES)
+                    require(output.size() + count <= maxBytes)
                     output.write(buffer, 0, count)
                 }
                 output.toString(Charsets.UTF_8.name())
             }
-        } else value
-        JSONObject(json)
-    }.getOrNull()
+        }.getOrNull()
+    }
 }
 
 data class ClockLayoutProfile(
