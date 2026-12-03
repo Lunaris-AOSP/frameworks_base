@@ -295,13 +295,11 @@ public class LyricsFetcher {
         }
         
         mWorkerHandler.post(() -> {
-            String cleanArtist = cleanArtistName(artist);
-            String cleanSong = cleanSongTitle(song);
-            fetchLyrics(cleanArtist, cleanSong, generation);
+            fetchLyrics(artist, song, metadata.getLong(MediaMetadata.METADATA_KEY_DURATION), generation);
         });
     }
 
-    private void fetchLyrics(String artist, String song, int generation) {
+    private void fetchLyrics(String artist, String song, long durationMs, int generation) {
         List<LyricLine> parsedSynced = Collections.emptyList();
         String plainLyrics = null;
         boolean failed = false;
@@ -309,7 +307,7 @@ public class LyricsFetcher {
         try {
             if (generation != mFetchGeneration) return;
 
-            String query = URLEncoder.encode(artist + " " + song, "UTF-8");
+            String query = URLEncoder.encode(cleanArtistName(artist) + " " + cleanSongTitle(song), "UTF-8");
             URL url = new URL(LRCLIB_URL + query);
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
@@ -329,10 +327,10 @@ public class LyricsFetcher {
                 if (generation != mFetchGeneration) return;
 
                 JSONArray results = new JSONArray(sb.toString());
-                if (results.length() > 0) {
-                    JSONObject best = results.getJSONObject(0);
-                    String syncedLyrics = best.optString("syncedLyrics", "");
-                    String plain = best.optString("plainLyrics", "");
+                JSONObject best = selectRecording(results, artist, song, durationMs);
+                if (best != null) {
+                    String syncedLyrics = lyricText(best, "syncedLyrics");
+                    String plain = lyricText(best, "plainLyrics");
                     if (!TextUtils.isEmpty(syncedLyrics)) {
                         parsedSynced = parseLrc(syncedLyrics);
                     }
@@ -374,13 +372,47 @@ public class LyricsFetcher {
                 mRetryCount++;
                 mMainHandler.postDelayed(() -> {
                     if (generation != mFetchGeneration) return;
-                    mWorkerHandler.post(() -> fetchLyrics(artist, song, generation));
+                    mWorkerHandler.post(() -> fetchLyrics(artist, song, durationMs, generation));
                 }, RETRY_DELAY_MS);
             } else {
                 stopPolling();
                 for (Callback cb : mCallbacks) cb.onLyricsCleared();
             }
         });
+    }
+
+    private static String lyricText(JSONObject result, String key) {
+        return result.isNull(key) ? "" : result.optString(key).trim();
+    }
+
+    private static JSONObject selectRecording(JSONArray results, String artist, String song,
+            long durationMs) {
+        JSONObject best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        String title = cleanSongTitle(song);
+        String performer = cleanArtistName(artist);
+        for (int i = 0; i < results.length(); i++) {
+            JSONObject candidate = results.optJSONObject(i);
+            if (candidate == null) continue;
+            String name = candidate.optString("trackName");
+            String singer = candidate.optString("artistName");
+            if (!title.equalsIgnoreCase(cleanSongTitle(name))
+                    || !performer.equalsIgnoreCase(cleanArtistName(singer))) continue;
+            boolean synced = !lyricText(candidate, "syncedLyrics").isEmpty();
+            if (!synced && lyricText(candidate, "plainLyrics").isEmpty()) continue;
+            double score = name.equalsIgnoreCase(song) ? 15 : 0;
+            if (singer.equalsIgnoreCase(artist)) score += 4;
+            double seconds = candidate.optDouble("duration", 0);
+            if (seconds > 0 && durationMs > 0) {
+                score += Math.max(0, 24 - Math.abs(seconds - durationMs / 1000.0));
+            }
+            if (synced) score += 1;
+            if (score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best;
     }
 
     private void startPolling() {
