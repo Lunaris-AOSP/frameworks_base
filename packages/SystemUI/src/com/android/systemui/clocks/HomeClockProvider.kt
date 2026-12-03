@@ -85,7 +85,10 @@ class HomeClockProvider : ContentProvider() {
                 Intent.ACTION_SCREEN_ON -> sessions.toList().forEach { it.setScreenInteractive(true) }
                 else -> {
                     transition?.takeUnless { isEnabled(it.context, it.uid) }?.let { resetUnlock() }
-                    if (intent.action == Intent.ACTION_USER_SWITCHED) viewports.clear()
+                    if (intent.action == Intent.ACTION_USER_SWITCHED) {
+                        viewports.clear()
+                        unlockEligible.clear()
+                    }
                     sessions.toList().filterNot { isEnabled(it.context, it.uid) }
                         .forEach { it.close() }
                 }
@@ -96,9 +99,10 @@ class HomeClockProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val context = context ?: return false
         providerContext = context
-        for (key in arrayOf(ENABLED_SETTING, ClockStyle.CLOCK_STYLE_KEY, DynamicClockSettings.HOME_SMALL,
-            DynamicClockSettings.ENABLED, DynamicClockSettings.LAYOUTS, ClockStyle.HOME_CLOCK_SIZE_KEY,
-            ClockStyle.HOME_CLOCK_MARGIN_TOP_KEY, ClockStyle.HOME_CLOCK_MARGIN_START_KEY,
+        for (key in arrayOf(ENABLED_SETTING, MAIN_PAGE_ONLY_SETTING, ClockStyle.CLOCK_STYLE_KEY,
+            DynamicClockSettings.HOME_SMALL, DynamicClockSettings.ENABLED, DynamicClockSettings.LAYOUTS,
+            ClockStyle.HOME_CLOCK_SIZE_KEY, ClockStyle.HOME_CLOCK_MARGIN_TOP_KEY,
+            ClockStyle.HOME_CLOCK_MARGIN_START_KEY,
             Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_FACE, Settings.Secure.LOCKSCREEN_USE_DOUBLE_LINE_CLOCK)) {
             context.contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL,
@@ -140,7 +144,11 @@ class HomeClockProvider : ContentProvider() {
                     sessions.firstOrNull {
                         it.uid == uid && it.lifetime == lifetime &&
                             it.renderer == request.getBinder("renderer")
-                    }?.setContentVisible(request.getBoolean("visible", true))
+                    }?.let { session ->
+                        val eligible = request.getBoolean("unlock_eligible", true)
+                        unlockEligible[session.displayId] = eligible
+                        session.setContentVisible(request.getBoolean("visible", true))
+                    }
                     null
                 }
                 "release" -> {
@@ -206,6 +214,7 @@ class HomeClockProvider : ContentProvider() {
             val screenY = request.getInt("screen_y")
             val viewport = HomeClockViewport(uid, displayId, width, height, screenX, screenY)
             viewports[displayId] = viewport
+            unlockEligible[displayId] = request.getBoolean("unlock_eligible", true)
             root.addView(clock, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
@@ -845,6 +854,7 @@ class HomeClockProvider : ContentProvider() {
 
     companion object {
         const val ENABLED_SETTING = "lock_screen_home_clock_enabled"
+        const val MAIN_PAGE_ONLY_SETTING = "lock_screen_home_clock_main_page_only"
         private const val TAG = "HomeClockProvider"
         private const val LAUNCHER_PACKAGE = "com.android.launcher3"
         private const val APPEARANCE_HANDOFF = 0.3f
@@ -853,6 +863,7 @@ class HomeClockProvider : ContentProvider() {
         private val main = Handler(Looper.getMainLooper())
         private val sessions = mutableSetOf<Session>()
         private val viewports = mutableMapOf<Int, HomeClockViewport>()
+        private val unlockEligible = mutableMapOf<Int, Boolean>()
         private val motion = PathInterpolator(0.2f, 0f, 0f, 1f)
         private var providerContext: Context? = null
         private var keyguardStateController: KeyguardStateController? = null
@@ -921,6 +932,12 @@ class HomeClockProvider : ContentProvider() {
             home?.packageName == LAUNCHER_PACKAGE && Settings.Secure.getIntForUser(
                 userContext.contentResolver, ENABLED_SETTING, 0, user,
             ) != 0 && clockEnabled
+        }.getOrDefault(false)
+
+        private fun isMainPageOnly(context: Context, user: Int): Boolean = runCatching {
+            Settings.Secure.getIntForUser(
+                context.contentResolver, MAIN_PAGE_ONLY_SETTING, 0, user,
+            ) != 0
         }.getOrDefault(false)
 
         private fun isHomeUnderneath(context: Context): Boolean = runCatching {
@@ -1083,17 +1100,20 @@ class HomeClockProvider : ContentProvider() {
             val clocks = ClockStyle.unlockClocks()
             if (clocks.isEmpty()) return@onMain
             val context = providerContext ?: clocks.firstOrNull()?.context ?: return@onMain
+            val user = ActivityManager.getCurrentUser()
             val userContext = context.createContextAsUser(
-                UserHandle.of(ActivityManager.getCurrentUser()), Context.CONTEXT_INCLUDE_CODE,
+                UserHandle.of(user), Context.CONTEXT_INCLUDE_CODE,
             )
             val uid = runCatching { userContext.packageManager.getPackageUid(LAUNCHER_PACKAGE, 0) }
                 .getOrNull() ?: return@onMain
             if (!isEnabled(userContext, uid) || !isHomeUnderneath(userContext)) return@onMain
+            val mainPageOnly = isMainPageOnly(userContext, user)
             if (clocks.any { it.hasGlassEffects }) {
                 InteractionBoost.request(GLASS_UNLOCK_BOOST_DURATION_MS)
             }
             val pictures = clocks.mapNotNull { clock ->
                 val displayId = clock.display?.displayId ?: return@mapNotNull null
+                if (mainPageOnly && unlockEligible[displayId] == false) return@mapNotNull null
                 val source = ClockSnapshot.capture(clock) ?: return@mapNotNull null
                 val picture = source.capturePicture() ?: return@mapNotNull null
                 displayId to ClockTransition(source, picture)
