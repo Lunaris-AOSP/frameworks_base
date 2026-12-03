@@ -210,7 +210,7 @@ constructor(
             if (NowPlayingOverlayState.isOverlayOpen.value) {
                 expandedOverlay.hide()
             } else if (currentSettings.tapToExpand) {
-                expandedOverlay.show()
+                expandedOverlay.show(nowPlayingView.contentCenterOnScreen())
             }
         }
     }

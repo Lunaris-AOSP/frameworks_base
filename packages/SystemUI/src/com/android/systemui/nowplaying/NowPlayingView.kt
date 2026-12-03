@@ -455,6 +455,15 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         cachedMaxWidth = w * MAX_WIDTH_RATIO
     }
 
+    fun contentCenterOnScreen(): android.graphics.PointF {
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        return android.graphics.PointF(
+            location[0] + (contentLeft + contentRight) / 2f,
+            location[1] + (contentTop + contentBottom) / 2f,
+        )
+    }
+
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.action == android.view.MotionEvent.ACTION_DOWN) {
             val x = event.x

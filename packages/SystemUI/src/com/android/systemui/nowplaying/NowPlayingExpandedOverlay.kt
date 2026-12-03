@@ -31,7 +31,10 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.SeekBar
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import android.graphics.PointF
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -187,17 +190,16 @@ class NowPlayingExpandedOverlay(
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun show() {
-        if (overlayView != null) return
+    private var anchor by mutableStateOf(PointF())
+
+    fun show(center: PointF) = ensureMainThread {
+        anchor = center
         NowPlayingOverlayState.setOverlayOpen(true)
-        ensureMainThread { showInternal() }
+        if (overlayView == null) showInternal()
     }
 
-    fun hide() {
+    fun hide() = ensureMainThread {
         NowPlayingOverlayState.setOverlayOpen(false)
-        ensureMainThread {
-            mainHandler.postDelayed({ hideInternal() }, 220L)
-        }
     }
 
     private fun ensureMainThread(action: () -> Unit) {
@@ -215,6 +217,8 @@ class NowPlayingExpandedOverlay(
             setContent {
                 PlatformTheme {
                     NowPlayingExpandedPanel(
+                        anchor = anchor,
+                        onClosed = { if (!NowPlayingOverlayState.isOverlayOpen.value) hideInternal() },
                         onDismiss = { hide() },
                         onTogglePlayPause = { togglePlayPause() },
                         onSkipNext = { skipNext() },
@@ -287,6 +291,8 @@ class NowPlayingExpandedOverlay(
 
 @Composable
 private fun NowPlayingExpandedPanel(
+    anchor: PointF,
+    onClosed: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -296,58 +302,52 @@ private fun NowPlayingExpandedPanel(
 ) {
     val isOpen by NowPlayingOverlayState.isOverlayOpen.collectAsState()
 
-    val visible = remember { MutableTransitionState(false) }
-
+    val progress = remember { Animatable(0f) }
+    val root = LocalView.current
+    val location = remember { IntArray(2) }
     LaunchedEffect(isOpen) {
-        delay(16)
-        visible.targetState = isOpen
+        progress.animateTo(if (isOpen) 1f else 0f, tween(if (isOpen) ANIM_DURATION else 200))
+        if (!isOpen) onClosed()
     }
 
-    val origin = TransformOrigin(0.5f, 1.0f)
-
-    AnimatedVisibility(
-        visibleState = visible,
-        enter = fadeIn(tween(ANIM_DURATION)) + scaleIn(
-            animationSpec = tween(ANIM_DURATION + 70),
-            initialScale = 0.72f,
-            transformOrigin = origin,
-        ),
-        exit = fadeOut(tween(180)) + scaleOut(
-            animationSpec = tween(200),
-            targetScale = 0.72f,
-            transformOrigin = origin,
-        ),
-    ) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize().graphicsLayer { alpha = progress.value }
+                .background(Color.Black.copy(alpha = 0.26f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-            ) {
-                NowPlayingMediaCard(
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipNext = onSkipNext,
-                    onSkipPrev = onSkipPrev,
-                    onSeekTo = onSeekTo,
-                    onOpenApp = onOpenApp,
-                    onDismiss = onDismiss,
                 )
-            }
+        )
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    root.getLocationOnScreen(location)
+                    val remaining = 1f - progress.value
+                    translationX = (anchor.x - location[0] - root.width / 2f) * remaining
+                    translationY = (anchor.y - location[1] - root.height / 2f) * remaining
+                    scaleX = 1f - 0.28f * remaining
+                    scaleY = scaleX
+                    alpha = progress.value
+                }
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            NowPlayingMediaCard(
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrev = onSkipPrev,
+                onSeekTo = onSeekTo,
+                onOpenApp = onOpenApp,
+                onDismiss = onDismiss,
+            )
         }
     }
 }
