@@ -43,6 +43,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -238,8 +239,12 @@ final class EdgeGoPanelWindow {
         root.setFocusableInTouchMode(true);
         root.setOnApplyWindowInsetsListener((view, insets) -> { if (view == root) host.onPanelInsetsChanged(insets); return insets; });
         root.setOnTouchListener((view, event) -> {
+            if (view != root) return false;
             touched();
-            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { outsideTouch(-1, -1); return true; }
+            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                if (!host.keyboardVisible()) outsideTouch(-1, -1);
+                return true;
+            }
             return false;
         });
         Rect area = host.panelBounds();
@@ -614,14 +619,22 @@ final class EdgeGoPanelWindow {
         ItemAdapter adapter = (ItemAdapter) list.getAdapter();
         launcherEmpty = text(context.getString(R.string.edgego_no_apps), 14);
         body.addView(launcherEmpty);
+        Runnable updateResults = () -> {
+            String query = search.getText().toString().toLowerCase(Locale.getDefault());
+            boolean includePackage = config.bool("include_package_in_picker_search");
+            List<EdgeGoPanelItem> filtered = new ArrayList<>();
+            for (EdgeGoPanelItem item : all) {
+                if (item.label.toLowerCase(Locale.getDefault()).contains(query)
+                        || includePackage && item.action.toLowerCase(Locale.ROOT).contains(query)) {
+                    filtered.add(item);
+                }
+            }
+            adapter.replace(filtered);
+        };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                String query = s.toString().toLowerCase(Locale.getDefault());
-                List<EdgeGoPanelItem> filtered = new ArrayList<>();
-                for (EdgeGoPanelItem item : all) if (item.label.toLowerCase(Locale.getDefault()).contains(query)
-                        || config.bool("include_package_in_picker_search") && item.action.toLowerCase(Locale.ROOT).contains(query)) filtered.add(item);
-                adapter.replace(filtered);
+                updateResults.run();
                 touched();
             }
             @Override public void afterTextChanged(Editable e) { }
@@ -629,12 +642,13 @@ final class EdgeGoPanelWindow {
         loadApps(items -> {
             if (config.bool("app_launcher_show_pinned") || config.bool("app_launcher_show_only_pinned")) all.addAll(items("app_launcher_pinned_items"));
             if (!config.bool("app_launcher_show_only_pinned")) all.addAll(items);
-            adapter.replace(all);
+            updateResults.run();
         });
         if (config.bool("app_launcher_open_keyboard_on_show") && !config.bool("app_launcher_disable_search")) search.post(() -> {
-            if (root != null && search.isAttachedToWindow()) {
-                search.requestFocus();
-                context.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(search, 0);
+            if (root != search.getRootView()) return;
+            WindowInsetsController controller = search.getWindowInsetsController();
+            if (controller != null && search.requestFocus()) {
+                controller.show(WindowInsets.Type.ime());
             }
         });
     }
