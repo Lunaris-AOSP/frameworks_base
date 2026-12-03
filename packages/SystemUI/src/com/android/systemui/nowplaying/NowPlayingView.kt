@@ -15,6 +15,8 @@
  */
 package com.android.systemui.nowplaying
 
+import com.android.systemui.statusbar.phone.LyricsFetcher
+
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -135,28 +137,24 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             invalidate()
         }
 
-    var currentLyric: String = ""
-        set(value) {
-            if (lyricsMode && field.isNotEmpty() && value.isNotEmpty() && field != value) {
-                startLyricLineAnimation(field)
-            }
-            field = value
-            invalidate()
-        }
-
-    var prevLyric: String = ""
-        set(value) { field = value; invalidate() }
-
-    var nextLyric: String = ""
-        set(value) { field = value; invalidate() }
-
+    private var lyricLines: List<LyricsFetcher.LyricLine> = emptyList()
+    private var lyricIndex = -1
+    private val currentLyric get() = lyricLines.getOrNull(lyricIndex)?.text.orEmpty()
     private var lyricLineAnimator: ValueAnimator? = null
-    private var lyricAnimProgress: Float = 1f
-    private var outgoingCurrentLyric: String = ""
+    private var lyricAnimProgress = 1f
 
-    private fun startLyricLineAnimation(outgoingText: String) {
-        outgoingCurrentLyric = outgoingText
+    fun setLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int, advance: Boolean) {
+        val animate = advance && lines === lyricLines && index == lyricIndex + 1 &&
+            lyricsMode && isShown
         lyricLineAnimator?.cancel()
+        lyricLines = lines
+        lyricIndex = index
+        lyricAnimProgress = 1f
+        if (animate) startLyricLineAnimation()
+        invalidate()
+    }
+
+    private fun startLyricLineAnimation() {
         lyricAnimProgress = 0f
         lyricLineAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260
@@ -168,7 +166,6 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     lyricAnimProgress = 1f
-                    outgoingCurrentLyric = ""
                     lyricLineAnimator = null
                 }
             })
@@ -518,65 +515,26 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
     private fun drawLyricsStyle(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
         val mainSize = trackPaint.textSize
-        val sideSize = mainSize * 0.72f
-        if (lyricSidePaint.textSize != sideSize) lyricSidePaint.textSize = sideSize
-
-        val lineGap = mainSize * 1.07f
-        val extraTopGap = 1f * resources.displayMetrics.density
-
-        drawAnimatedCurrentLine(canvas, centerX, yPosition, maxWidth, lineGap)
-
-        if (prevLyric.isNotEmpty()) {
-            val prevText = TextUtils.ellipsize(
-                prevLyric, lyricSidePaint, maxWidth, TextUtils.TruncateAt.END
-            ).toString()
-            canvas.drawText(prevText, centerX, yPosition - lineGap - extraTopGap, lyricSidePaint)
+        val gap = mainSize * 1.12f
+        val paint = lyricSidePaint
+        val originalAlpha = paint.alpha
+        for (offset in -2..1) {
+            val line = lyricLines.getOrNull(lyricIndex + offset)?.text ?: continue
+            val row = offset + 1f - lyricAnimProgress
+            val distance = kotlin.math.abs(row)
+            val emphasis = (1f - distance).coerceIn(0f, 1f)
+            val opacity = (2f - distance).coerceIn(0f, 1f)
+            if (opacity == 0f) continue
+            paint.textSize = mainSize * (0.72f + 0.28f * emphasis)
+            paint.alpha = ((originalAlpha + (trackPaint.alpha - originalAlpha) * emphasis) * opacity).toInt()
+            val text = TextUtils.ellipsize(line, paint, maxWidth, TextUtils.TruncateAt.END)
+            canvas.drawText(text, 0, text.length, centerX, yPosition + row * gap, paint)
         }
-
-        if (nextLyric.isNotEmpty()) {
-            val nextText = TextUtils.ellipsize(
-                nextLyric, lyricSidePaint, maxWidth, TextUtils.TruncateAt.END
-            ).toString()
-            canvas.drawText(nextText, centerX, yPosition + lineGap, lyricSidePaint)
-        }
-
-        val halfW = maxWidth / 2f
-        contentLeft = centerX - halfW
-        contentRight = centerX + halfW
-        contentTop = yPosition - lineGap - extraTopGap - sideSize
-        contentBottom = yPosition + lineGap + (sideSize * 0.3f)
-    }
-
-    private fun drawAnimatedCurrentLine(
-        canvas: Canvas,
-        centerX: Float,
-        yPosition: Float,
-        maxWidth: Float,
-        lineGap: Float,
-    ) {
-        val progress = lyricAnimProgress
-        val incomingText = TextUtils.ellipsize(
-            currentLyric, trackPaint, maxWidth, TextUtils.TruncateAt.END
-        ).toString()
-
-        if (progress >= 1f || outgoingCurrentLyric.isEmpty()) {
-            canvas.drawText(incomingText, centerX, yPosition, trackPaint)
-            return
-        }
-
-        val outgoingText = TextUtils.ellipsize(
-            outgoingCurrentLyric, trackPaint, maxWidth, TextUtils.TruncateAt.END
-        ).toString()
-
-        val baseAlpha = trackPaint.alpha
-
-        trackPaint.alpha = (baseAlpha * (1f - progress)).toInt()
-        canvas.drawText(outgoingText, centerX, yPosition - (lineGap * progress), trackPaint)
-
-        trackPaint.alpha = (baseAlpha * progress).toInt()
-        canvas.drawText(incomingText, centerX, yPosition + (lineGap * (1f - progress)), trackPaint)
-
-        trackPaint.alpha = baseAlpha
+        paint.alpha = originalAlpha
+        contentLeft = centerX - maxWidth / 2f
+        contentRight = centerX + maxWidth / 2f
+        contentTop = yPosition - gap - mainSize
+        contentBottom = yPosition + gap + mainSize * 0.3f
     }
 
     private fun drawCompactStyleWithMarquee(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
