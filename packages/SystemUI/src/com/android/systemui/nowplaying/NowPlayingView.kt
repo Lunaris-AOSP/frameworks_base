@@ -147,6 +147,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         val animate = advance && lines === lyricLines && index == lyricIndex + 1 &&
             lyricsMode && isShown
         lyricLineAnimator?.cancel()
+        if (index >= 0 && currentLyric.isEmpty()) resetMarquee()
         lyricLines = lines
         lyricIndex = index
         lyricAnimProgress = 1f
@@ -216,6 +217,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
                 fadeAnimator?.removeAllListeners()
                 fadeAnimator?.cancel()
                 fadeAnimator = null
+                showing = false
                 stopMarquee()
                 visible = false
             }
@@ -246,7 +248,6 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         textColor = 0xFFFFFFFF.toInt()
         updateFontFamily()
         updateIconSize()
-        loadDefaultIcon()
     }
 
     private fun updateFontFamily() {
@@ -338,57 +339,39 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         }
     }
 
-    fun show() {
-        if (suppressed || !hasDisplayContent()) return
+    var showing = false
+        private set
 
-        post {
-            if (suppressed || !hasDisplayContent()) return@post
-            visible = true
-            isVisible = true
-            fadeAnimator?.cancel()
-            
-            fadeAnimator = ValueAnimator.ofFloat(currentAlpha, 1f).apply {
-                duration = 300
-                addUpdateListener { animator ->
-                    currentAlpha = animator.animatedValue as Float
-                    alpha = currentAlpha
-                }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) {
-                        fadeAnimator = null
-                        currentAlpha = 1f
-                        alpha = 1f
-                        startMarqueeIfNeeded()
-                    }
-                })
-                start()
-            }
-        }
+    fun show() {
+        if (showing || suppressed || !hasDisplayContent()) return
+        showing = true
+        visible = true
+        fadeTo(1f)
     }
 
     fun hide() {
-        post {
-            if (suppressed) return@post
-            fadeAnimator?.cancel()
-            stopMarquee()
-            
-            fadeAnimator = ValueAnimator.ofFloat(currentAlpha, 0f).apply {
-                duration = 300
-                addUpdateListener { animator ->
-                    currentAlpha = animator.animatedValue as Float
-                    alpha = currentAlpha
-                }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) {
-                        post {
-                            visible = false
-                            currentAlpha = 0f
-                            fadeAnimator = null
-                        }
-                    }
-                })
-                start()
+        if (!showing && !visible) return
+        if (!showing && fadeAnimator?.isRunning == true) return
+        showing = false
+        stopMarquee()
+        fadeTo(0f)
+    }
+
+    private fun fadeTo(target: Float) {
+        fadeAnimator?.removeAllListeners()
+        fadeAnimator?.cancel()
+        fadeAnimator = ValueAnimator.ofFloat(currentAlpha, target).apply {
+            duration = (300 * kotlin.math.abs(target - currentAlpha)).toLong()
+            addUpdateListener {
+                currentAlpha = it.animatedValue as Float
+                alpha = currentAlpha
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!showing) visible = false
+                }
+            })
+            start()
         }
     }
 
@@ -405,33 +388,16 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         marqueeStartRunnable = null
     }
 
-    private fun startMarqueeIfNeeded() {
-        if (!visible || !needsMarquee || useCompactStyle) return
-        
-        marqueeStartRunnable?.let { mainHandler.removeCallbacks(it) }
-        
+    private fun scheduleMarquee(distance: Float) {
+        if (!showing || !isAttachedToWindow || marqueeStartRunnable != null ||
+            marqueeAnimator?.isRunning == true) return
         marqueeStartRunnable = Runnable {
-            if (visible && needsMarquee && isAttachedToWindow) {
-                startMarqueeAnimation()
-            }
             marqueeStartRunnable = null
-        }
-        
-        mainHandler.postDelayed(marqueeStartRunnable!!, MARQUEE_DELAY_MS)
+            if (showing && needsMarquee && isAttachedToWindow) startMarqueeAnimation(distance)
+        }.also { mainHandler.postDelayed(it, MARQUEE_DELAY_MS) }
     }
 
-    private fun startMarqueeAnimation() {
-        if (marqueeAnimator?.isRunning == true) return
-        
-        val maxWidth = width * MAX_WIDTH_RATIO
-        val separator = if (artistName.isNotEmpty()) " ~ " else ""
-        val fullText = "$trackTitle$separator$artistName"
-        val textWidth = trackPaint.measureText(fullText)
-        
-        if (textWidth <= maxWidth) return
-        
-        val gapWidth = trackPaint.measureText(" ") * MARQUEE_GAP_MULTIPLIER
-        val totalDistance = textWidth + gapWidth
+    private fun startMarqueeAnimation(totalDistance: Float) {
         val duration = ((totalDistance / MARQUEE_SPEED_PX_PER_SEC) * 1000).toLong()
         
         marqueeAnimator = ValueAnimator.ofFloat(0f, totalDistance).apply {
@@ -451,6 +417,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        resetMarquee()
         cachedWidth = w
         cachedMaxWidth = w * MAX_WIDTH_RATIO
     }
@@ -475,6 +442,15 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             if (!inBounds) return false
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (defaultIconBitmap == null) updateIconSize()
+        if (showing) {
+            currentAlpha = 1f
+            alpha = 1f
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -506,7 +482,8 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         val yPosition = height * verticalPosition
 
         if (cachedWidth != width) {
-            cachedWidth = width
+            resetMarquee()
+        cachedWidth = width
             cachedMaxWidth = width * MAX_WIDTH_RATIO
         }
 
@@ -593,16 +570,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
                 canvas.drawText(fullText, textStartX + offset1, yPosition, compactPaint)
                 canvas.drawText(fullText, textStartX + offset2, yPosition, compactPaint)
 
-                if (visible && marqueeAnimator?.isRunning != true && isAttachedToWindow) {
-                    marqueeStartRunnable?.let { mainHandler.removeCallbacks(it) }
-                    marqueeStartRunnable = Runnable {
-                        if (isAttachedToWindow) {
-                            startMarqueeAnimation()
-                        }
-                        marqueeStartRunnable = null
-                    }
-                    mainHandler.postDelayed(marqueeStartRunnable!!, MARQUEE_DELAY_MS)
-                }
+                scheduleMarquee(totalWidth)
             } else {
                 stopMarquee()
                 val totalContentWidth = iconWidth + textWidth
@@ -665,16 +633,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
                 canvas.drawText(trackTitle, offset1, currentY, compactPaint)
                 canvas.drawText(trackTitle, offset2, currentY, compactPaint)
                 
-                if (visible && marqueeAnimator?.isRunning != true && isAttachedToWindow) {
-                    marqueeStartRunnable?.let { mainHandler.removeCallbacks(it) }
-                    marqueeStartRunnable = Runnable {
-                        if (isAttachedToWindow) {
-                            startMarqueeAnimation()
-                        }
-                        marqueeStartRunnable = null
-                    }
-                    mainHandler.postDelayed(marqueeStartRunnable!!, MARQUEE_DELAY_MS)
-                }
+                scheduleMarquee(totalWidth)
             } else {
                 stopMarquee()
                 val truncatedTrack = TextUtils.ellipsize(

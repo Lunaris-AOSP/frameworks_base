@@ -169,6 +169,28 @@ public class LyricsFetcher {
         });
     }
 
+    public void syncSession(MediaController controller, Callback callback) {
+        if (!mCallbacks.contains(callback)) return;
+        if (controller == null) {
+            detachActiveController();
+            return;
+        }
+        if (mActiveController == null
+                || !controller.getSessionToken().equals(mActiveController.getSessionToken())) {
+            attachBestController(Collections.singletonList(controller));
+        } else {
+            maybeFetchForCurrentMetadata();
+            replayCurrentStateTo(callback);
+        }
+    }
+
+    public boolean matchesTrack(MediaController controller, String title, String artist) {
+        return controller != null && mActiveController != null
+                && controller.getSessionToken().equals(mActiveController.getSessionToken())
+                && TextUtils.equals(title, mLastFetchedSong)
+                && TextUtils.equals(artist, mLastFetchedArtist);
+    }
+
     private void replayCurrentStateTo(Callback callback) {
         if (!mCurrentLines.isEmpty()) {
             callback.onLyricPosition(mCurrentLines, mLastActiveIndex, false);
@@ -256,9 +278,7 @@ public class LyricsFetcher {
         mLastPlainLyrics = null;
         mLastActiveIndex = -1;
         mPlainLyricsDelivered = false;
-        mMainHandler.post(() -> {
-            for (Callback cb : mCallbacks) cb.onLyricsCleared();
-        });
+        for (Callback cb : mCallbacks) cb.onLyricsCleared();
     }
 
     private void maybeFetchForCurrentMetadata() {
@@ -269,7 +289,9 @@ public class LyricsFetcher {
             return;
         }
         String song = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
-        String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        String trackArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        String artist = trackArtist != null ? trackArtist
+                : metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
         if (TextUtils.isEmpty(song) || TextUtils.isEmpty(artist)) {
             clearLyrics();
             return;
@@ -453,7 +475,8 @@ public class LyricsFetcher {
         }
         int activeIndex = low - 1;
         if (state.getLastPositionUpdateTime() > 0) {
-            if (speed > 0 && low < mCurrentLines.size()) {
+            if (speed > 0 && low < mCurrentLines.size()
+                    && (mLastDurationMs <= 0 || mCurrentLines.get(low).timestampMs <= mLastDurationMs)) {
                 long delta = mCurrentLines.get(low).timestampMs - positionMs;
                 mMainHandler.postDelayed(mLineUpdate, Math.max(1L, (long) Math.ceil(delta / speed)));
             } else if (speed < 0 && activeIndex >= 0 && positionMs > 0) {
@@ -506,7 +529,7 @@ public class LyricsFetcher {
 
     private static String cleanSongTitle(String title) {
         if (TextUtils.isEmpty(title)) return title;
-        String cleaned = SEPARATOR_REGEX.split(title)[0];
+        String cleaned = SEPARATOR_REGEX.split(title, 2)[0];
         cleaned = PARENTHETICAL_REGEX.matcher(cleaned).replaceAll("");
         cleaned = FEAT_REGEX.matcher(cleaned).replaceAll("");
         return cleaned.trim();
@@ -514,6 +537,6 @@ public class LyricsFetcher {
 
     private static String cleanArtistName(String artist) {
         if (TextUtils.isEmpty(artist)) return artist;
-        return ARTIST_SPLIT_REGEX.split(artist)[0].trim();
+        return ARTIST_SPLIT_REGEX.split(artist, 2)[0].trim();
     }
 }
