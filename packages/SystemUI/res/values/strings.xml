@@ -4618,4 +4618,6 @@
 
     <!-- Description for the Ambient Cue accessibility action label for expanding. [CHAR LIMIT=NONE] -->
     <string name="ambient_cue_expand_action">expand</string>
+    <string name="now_playing_lyrics">Lyrics</string>
+    <string name="now_playing_hide_lyrics">Hide lyrics</string>
 </resources>
