@@ -1698,8 +1698,8 @@ public final class SystemServer implements Dumpable {
 
             t.traceBegin("StartPowerInsightService");
             try {
-                ServiceManager.addService(Context.POWER_INSIGHT_SERVICE,
-                        new com.android.server.powerinsight.PowerInsightService(mSystemContext));
+                mSystemServiceManager.startService(
+                        com.android.server.powerinsight.PowerInsightService.class);
             } catch (Throwable e) {
                 reportWtf("starting PowerInsightService", e);
             }

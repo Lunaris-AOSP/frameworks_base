@@ -39,6 +39,8 @@
     <string name="sleep_mode_disabled_toast">Sleep mode turned off</string>
 
     <!-- PowerInsight Notification -->
+    <string name="power_insight_notif_channel">Power Insight</string>
+    <string name="power_insight_alarm_channel">Battery Alarm</string>
     <string name="power_insight_notif_active">Active: %1$s%%/h</string>
     <string name="power_insight_notif_idle">Idle: %1$s%%/h</string>
     <string name="power_insight_notif_screen_on">Screen on: %1$s • %2$s%%</string>
@@ -47,4 +49,9 @@
     <string name="power_insight_notif_deep_sleep">Deep sleep: %1$s (%2$s%%)</string>
     <string name="power_insight_notif_charging">Charging</string>
     <string name="power_insight_notif_discharging">Discharging</string>
+    <string name="power_insight_alarm_full_title">Battery fully charged</string>
+    <string name="power_insight_alarm_full_text">Your device is 100% charged</string>
+    <string name="power_insight_alarm_low_title">Low Battery Alarm</string>
+    <string name="power_insight_alarm_high_title">Battery Level Alert</string>
+    <string name="power_insight_alarm_level_text">Battery reached %1$d%%</string>
 </resources>
