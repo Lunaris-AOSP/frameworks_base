@@ -16,13 +16,17 @@
 package com.android.systemui.nowplaying
 
 import android.graphics.Bitmap
+import android.media.session.MediaController
+import com.android.systemui.statusbar.phone.LyricsFetcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 
 data class NowPlayingMediaState(
-    val syncedLyrics: List<com.android.systemui.statusbar.phone.LyricsFetcher.LyricLine> = emptyList(),
+    val controller: MediaController? = null,
+    val actions: Long = 0L,
+    val syncedLyrics: List<LyricsFetcher.LyricLine> = emptyList(),
     val lyricIndex: Int = -1,
     val plainLyrics: String = "",
     val track: String = "",

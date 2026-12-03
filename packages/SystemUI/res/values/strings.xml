@@ -4620,4 +4620,10 @@
     <string name="ambient_cue_expand_action">expand</string>
     <string name="now_playing_lyrics">Lyrics</string>
     <string name="now_playing_hide_lyrics">Hide lyrics</string>
+    <string name="now_playing_previous">Previous track</string>
+    <string name="now_playing_next">Next track</string>
+    <string name="now_playing_pause">Pause</string>
+    <string name="now_playing_play">Play</string>
+    <string name="now_playing_show_volume">Show volume</string>
+    <string name="now_playing_hide_volume">Hide volume</string>
 </resources>

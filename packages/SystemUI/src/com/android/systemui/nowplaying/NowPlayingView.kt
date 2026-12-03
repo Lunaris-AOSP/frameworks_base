@@ -511,7 +511,11 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         }
 
         if (lyricsMode && currentLyric.isNotEmpty()) {
-            drawLyricsStyle(canvas, centerX, yPosition, cachedMaxWidth)
+            val gap = trackPaint.textSize * 1.12f
+            val top = gap - trackPaint.ascent()
+            val bottom = height - gap - trackPaint.descent()
+            val baseline = if (bottom >= top) yPosition.coerceIn(top, bottom) else height / 2f
+            drawLyricsStyle(canvas, centerX, baseline, cachedMaxWidth)
         } else if (useCompactStyle) {
             drawCompactStyleWithMarquee(canvas, centerX, yPosition, cachedMaxWidth)
         } else {
