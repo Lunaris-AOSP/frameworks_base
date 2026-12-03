@@ -167,7 +167,7 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
     private EdgeGoMacroRunner macros;
     private Region exclusions = new Region();
     private WindowInsets latestInsets;
-    private WindowInsets panelInsets;
+    private volatile WindowInsets panelInsets;
     private volatile boolean imeBoundsKnown = true;
     private volatile boolean started, gestural;
     private volatile boolean statusBarHidden;
@@ -313,7 +313,7 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
                         | SYSUI_STATE_DIALOG_SHOWING)) != 0) {
                     systemBarsChanged();
                 } else if ((changed & SYSUI_STATE_IME_VISIBLE) != 0) {
-                    imeBoundsKnown = (newFlags & SYSUI_STATE_IME_VISIBLE) == 0;
+                    imeBoundsKnown = !keyboardVisible();
                     recognizer.cancel(true);
                     cancelNativeBack();
                     scheduleRefresh();
@@ -489,16 +489,16 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
         int navigationInset = Math.max(bars.bottom, mandatory.bottom);
         if (gestural) navigationInset = Math.max(navigationInset, context.getResources().getDimensionPixelSize(
                 com.android.internal.R.dimen.navigation_bar_gesture_height));
-        boolean keyboard = (flags & SYSUI_STATE_IME_VISIBLE) != 0;
+        boolean keyboard = keyboardVisible();
         Insets visible = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
         if (latestInsets != null) ime = Math.max(ime, latestInsets.getInsets(WindowInsets.Type.ime()).bottom);
         if (panelInsets != null) ime = Math.max(ime, panelInsets.getInsets(WindowInsets.Type.ime()).bottom);
-        imeBoundsKnown = !keyboard || ime > navigationInset;
         int appTop = Math.max(visible.top, (int) (24 * density));
         if (oneHandedBounds != null) appTop = Math.max(appTop, oneHandedBounds.top);
         appTouchBounds = new Rect(visible.left, appTop, screen.width() - visible.right,
                 screen.height() - Math.max(Math.max(navigationInset, (int) (24 * density)), keyboard ? ime : 0));
+        imeBoundsKnown = !keyboard || ime > navigationInset;
         replayBounds = new Rect(appTouchBounds);
         replayBounds.bottom = screen.height() - Math.max(navigationInset, (int) (24 * density));
         if (keyboard && !config.bool("keep_edges_over_keyboard")) return result;
@@ -570,13 +570,17 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
                 || !event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
                 || event.getDeviceId() == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD
                 || event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return false;
-        if (event.getDownTime() == decisionTime && event.getDeviceId() == decisionDevice) return decision != null || decisionConsumesOutside;
+        int x = (int) event.getX(), y = (int) event.getY();
+        boolean keyboardTouch = mayTargetKeyboard(y);
+        if (event.getDownTime() == decisionTime && event.getDeviceId() == decisionDevice) {
+            return !keyboardTouch && (decision != null || decisionConsumesOutside);
+        }
         decisionTime = event.getDownTime();
         gestureOwned = false;
         decisionDevice = event.getDeviceId();
         decision = null;
         decisionConsumesOutside = false;
-        int x = (int) event.getX(), y = (int) event.getY();
+        if (keyboardTouch) return false;
         if (panels != null && panels.ownsTouch(x, y)) return false;
         if (config.bool("respect_app_exclusion") && runtime.exclusions.contains(x, y)) return false;
         for (Zone zone : runtime.zones) if (zone.bounds.contains(x, y)) {
@@ -620,7 +624,9 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
             if (!shouldIntercept(event)) {
                 recognizer.cancel(true);
                 if (!panels.ownsTouch((int) event.getX(), (int) event.getY())) {
-                    panels.outsideTouch(event.getX(), event.getY());
+                    if (!mayTargetKeyboard((int) event.getY())) {
+                        panels.outsideTouch(event.getX(), event.getY());
+                    }
                     actions.onOutsideTouch();
                 }
                 return;
@@ -799,8 +805,18 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
         return bounds;
     }
     Rect panelBounds() { return new Rect(appTouchBounds); }
-    boolean keyboardVisible() { return (flags & SYSUI_STATE_IME_VISIBLE) != 0; }
+    boolean keyboardVisible() {
+        return (flags & SYSUI_STATE_IME_VISIBLE) != 0 || isImeVisible(panelInsets);
+    }
     boolean hasKeyboardBounds() { return imeBoundsKnown; }
+
+    private boolean mayTargetKeyboard(int y) {
+        return keyboardVisible() && (!imeBoundsKnown || y >= appTouchBounds.bottom);
+    }
+
+    private static boolean isImeVisible(WindowInsets insets) {
+        return insets != null && insets.isVisible(WindowInsets.Type.ime());
+    }
     @Override public void markInjectedGesture(long downTime) {
         long[] previous = injectedDownTimes;
         long[] next = new long[Math.min(previous.length + 1, 4)];
@@ -867,7 +883,16 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
     EdgeGoMacroRunner macros() { return macros; }
     void refreshForMacroState() { scheduleRefresh(); }
     void refreshForPanelState() { if (panels != null && panels.isClosed()) panelInsets = null; scheduleRefresh(); }
-    void onPanelInsetsChanged(WindowInsets insets) { panelInsets = insets; scheduleRefresh(); }
+    void onPanelInsetsChanged(WindowInsets insets) {
+        WindowInsets previous = panelInsets;
+        if (isImeVisible(insets) && (!isImeVisible(previous)
+                || insets.getInsets(WindowInsets.Type.ime()).bottom
+                        != previous.getInsets(WindowInsets.Type.ime()).bottom)) {
+            imeBoundsKnown = false;
+        }
+        panelInsets = insets;
+        scheduleRefresh();
+    }
     boolean panelOwnsTouch(int x, int y) { return panels.ownsTouch(x, y); }
     Region reservedZoneRegion() {
         Region region = new Region();
