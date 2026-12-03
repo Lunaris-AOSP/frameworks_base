@@ -18,7 +18,6 @@ package com.android.systemui.nowplaying
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.media.session.PlaybackState
@@ -27,7 +26,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.SeekBar
 import androidx.compose.animation.AnimatedVisibility
 import android.graphics.PointF
 import androidx.compose.animation.core.Animatable
@@ -83,10 +81,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,7 +103,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -112,10 +111,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.android.compose.theme.PlatformTheme
-import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
-import com.android.systemui.media.controls.shared.MediaSeekBarStyle
-import com.android.systemui.media.controls.ui.view.WaveformSeekBar
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 
@@ -129,7 +125,6 @@ private val ShapeCard = RoundedCornerShape(28.dp)
 private val ShapeLg = RoundedCornerShape(24.dp)
 private val ShapeIcon = RoundedCornerShape(14.dp)
 
-private val SizeSeekHeight = 26.dp
 private val SizeAlbumArt = 80.dp
 
 private const val AlphaFaint = 0.10f
@@ -187,11 +182,22 @@ class NowPlayingExpandedOverlay(
     fun show(center: PointF) = ensureMainThread {
         anchor = center
         NowPlayingOverlayState.setOverlayOpen(true)
-        if (overlayView == null) showInternal()
+        if (overlayView == null) showInternal() else setTouchable(true)
     }
 
     fun hide() = ensureMainThread {
+        setTouchable(false)
         NowPlayingOverlayState.setOverlayOpen(false)
+    }
+
+    private fun setTouchable(touchable: Boolean) {
+        val view = overlayView ?: return
+        val params = view.layoutParams as WindowManager.LayoutParams
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val flags = if (touchable) params.flags and flag.inv() else params.flags or flag
+        if (params.flags == flags) return
+        params.flags = flags
+        windowManager.updateViewLayout(view, params)
     }
 
     private fun ensureMainThread(action: () -> Unit) {
@@ -320,7 +326,7 @@ private fun NowPlayingMediaCard(
     onOpenApp: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val state by NowPlayingOverlayState.state.collectAsState()
+    val state = NowPlayingOverlayState.state.collectAsState().value
     val accent = AccentColor
     val onAccent = OnAccentColor
     val tonalBg = TonalSurface
@@ -446,12 +452,14 @@ private fun NowPlayingMediaCard(
                 verticalArrangement = Arrangement.spacedBy(SpaceLg),
             ) {
                 if (state.duration > 0L) {
-                    NowPlayingSeekBar(
-                        state = state,
-                        accent = accent,
-                        onTonal = onTonal,
-                        onSeekTo = { state.controller?.transportControls?.seekTo(it) },
-                    )
+                    key(state.controller?.sessionToken, state.track, state.artist, state.seekBarStyle, state.actions and PlaybackState.ACTION_SEEK_TO) {
+                        NowPlayingSeekBar(
+                            state = state,
+                            accent = accent,
+                            onTonal = onTonal,
+                            onSeekTo = { state.controller?.transportControls?.seekTo(it) },
+                        )
+                    }
                 }
 
                 AnimatedVisibility(
@@ -694,11 +702,8 @@ private fun NowPlayingSeekBar(
 
     var displayFraction by remember { mutableFloatStateOf(serverFraction) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var pendingSeek by remember { mutableLongStateOf(-1L) }
     val onSeekRef = rememberUpdatedState(onSeekTo)
-
-    DisposableEffect(state.seekBarStyle) {
-        onDispose { isScrubbing = false }
-    }
 
     LaunchedEffect(
         state.position, state.positionUpdateTime, state.playbackSpeed, durationMs, state.isPlaying, isScrubbing
@@ -755,12 +760,7 @@ private fun NowPlayingSeekBar(
                 modifier = Modifier.fillMaxWidth(),
                 color = accent,
             )
-        } else if (
-            state.seekBarStyle == MediaSeekBarStyle.GLOWING ||
-                state.seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
-                state.seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
-                state.seekBarStyle == MediaSeekBarStyle.COS
-        ) {
+        } else {
             StyledMediaSeekBar(
                 style = state.seekBarStyle,
                 artwork = artwork,
@@ -770,157 +770,19 @@ private fun NowPlayingSeekBar(
                 isScrubbing = isScrubbing,
                 interactive = true,
                 onScrubStart = { isScrubbing = true },
-                onScrubStop = { isScrubbing = false },
+                onScrubStop = {
+                    isScrubbing = false
+                    if (pendingSeek >= 0L) onSeekRef.value(pendingSeek)
+                    pendingSeek = -1L
+                },
                 onSeek = { position ->
-                    displayFraction = if (durationMs > 0L) position.toFloat() / durationMs else 0f
-                    onSeekRef.value(position)
+                    displayFraction = (position.toFloat() / durationMs).coerceIn(0f, 1f)
+                    if (isScrubbing) pendingSeek = position else onSeekRef.value(position)
                 },
                 modifier = Modifier.fillMaxWidth().height(34.dp),
             )
-        } else if (state.seekBarStyle == MediaSeekBarStyle.WAVEFORM) {
-            NowPlayingWaveformBar(
-                displayFraction = displayFraction,
-                durationMs = durationMs,
-                isPlaying = state.isPlaying,
-                isScrubbing = isScrubbing,
-                onScrubStart = { isScrubbing = true },
-                onScrubStop = { isScrubbing = false },
-                onSeek = { f -> onSeekRef.value((f * durationMs).toLong()) },
-            )
-        } else {
-            NowPlayingSquigglyBar(
-                displayFraction = displayFraction,
-                durationMs = durationMs,
-                isPlaying = state.isPlaying,
-                isScrubbing = isScrubbing,
-                onScrubStart = { isScrubbing = true },
-                onScrubStop = { isScrubbing = false },
-                onSeek = { f -> onSeekRef.value((f * durationMs).toLong()) },
-            )
         }
     }
-}
-
-@Composable
-private fun NowPlayingSquigglyBar(
-    displayFraction: Float,
-    durationMs: Long,
-    isPlaying: Boolean,
-    isScrubbing: Boolean,
-    onScrubStart: () -> Unit,
-    onScrubStop: () -> Unit,
-    onSeek: (Float) -> Unit,
-) {
-    val onSeekRef = rememberUpdatedState(onSeek)
-
-    AndroidView(
-        factory = { ctx ->
-            SeekBar(ctx).apply {
-                max = 10_000
-                splitTrack = false
-
-                val layer = progressDrawable?.mutate() as? LayerDrawable
-                if (layer != null) {
-                    layer.findDrawableByLayerId(android.R.id.background)
-                        ?.mutate()
-                        ?.setTint(
-                            com.android.internal.graphics.ColorUtils
-                                .setAlphaComponent(android.graphics.Color.WHITE, 70)
-                        )
-                    val squiggle = SquigglyProgress().apply {
-                        waveLength = ctx.resources.getDimensionPixelSize(
-                            R.dimen.qs_media_seekbar_progress_wavelength
-                        ).toFloat()
-                        lineAmplitude = ctx.resources.getDimensionPixelSize(
-                            R.dimen.qs_media_seekbar_progress_amplitude
-                        ).toFloat()
-                        phaseSpeed = ctx.resources.getDimensionPixelSize(
-                            R.dimen.qs_media_seekbar_progress_phase
-                        ).toFloat()
-                        strokeWidth = ctx.resources.getDimensionPixelSize(
-                            R.dimen.qs_media_seekbar_progress_stroke_width
-                        ).toFloat()
-                        setTint(android.graphics.Color.WHITE)
-                        drawRemainingLine = false
-                        transitionEnabled = false
-                        animate = false
-                    }
-                    layer.setDrawableByLayerId(android.R.id.progress, squiggle)
-                    progressDrawable = layer
-                }
-
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
-                        if (fromUser) onSeekRef.value(v / 10_000f)
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) { onScrubStart() }
-                    override fun onStopTrackingTouch(sb: SeekBar?)  { onScrubStop() }
-                })
-            }
-        },
-        update = { bar ->
-            val target = (displayFraction * 10_000f).toInt().coerceIn(0, 10_000)
-            if (!isScrubbing && bar.progress != target) bar.progress = target
-
-            val alpha = if (isPlaying) 255 else (255 * 0.55f).toInt()
-            bar.thumb?.alpha = alpha
-
-            val squiggle = (bar.progressDrawable as? LayerDrawable)
-                ?.findDrawableByLayerId(android.R.id.progress) as? SquigglyProgress
-            squiggle?.apply {
-                setTint(android.graphics.Color.WHITE)
-                setAlpha(alpha)
-                animate = isPlaying && !isScrubbing
-            }
-            (bar.progressDrawable as? LayerDrawable)?.alpha = alpha
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(SizeSeekHeight),
-    )
-}
-
-@Composable
-private fun NowPlayingWaveformBar(
-    displayFraction: Float,
-    durationMs: Long,
-    isPlaying: Boolean,
-    isScrubbing: Boolean,
-    onScrubStart: () -> Unit,
-    onScrubStop: () -> Unit,
-    onSeek: (Float) -> Unit,
-) {
-    val onSeekRef = rememberUpdatedState(onSeek)
-
-    AndroidView(
-        factory = { ctx ->
-            WaveformSeekBar(ctx).apply {
-                max = 10_000
-                setWaveformColor(android.graphics.Color.WHITE)
-                setThumbColor(android.graphics.Color.WHITE)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
-                        if (fromUser) onSeekRef.value(v / 10_000f)
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) { onScrubStart() }
-                    override fun onStopTrackingTouch(sb: SeekBar?) { onScrubStop() }
-                })
-            }
-        },
-        update = { bar ->
-            if (!isScrubbing) {
-                val target = (displayFraction * 10_000f).toInt().coerceIn(0, 10_000)
-                if (bar.progress != target) bar.progress = target
-            }
-            when {
-                isPlaying && !bar.isPlaying -> bar.startWaveAnimation()
-                !isPlaying && bar.isPlaying -> bar.stopWaveAnimation()
-            }
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(SizeSeekHeight),
-    )
 }
 
 private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
