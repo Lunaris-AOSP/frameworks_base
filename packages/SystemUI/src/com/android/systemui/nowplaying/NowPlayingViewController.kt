@@ -75,9 +75,6 @@ constructor(
     private val lyricsFetcher: LyricsFetcher by lazy { LyricsFetcher.getInstance(context) }
 
     private val lyricsCallback = object : LyricsFetcher.Callback {
-        override fun onSyncedLineChanged(prevLine: String?, currentLine: String?, nextLine: String?) {
-        }
-
         override fun onLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int, advance: Boolean) {
             NowPlayingOverlayState.update { copy(syncedLyrics = lines, lyricIndex = index, plainLyrics = "") }
             nowPlayingView.setLyricPosition(lines, index, advance)
@@ -128,7 +125,6 @@ constructor(
         NowPlayingExpandedOverlay(
             context = context,
             windowManager = context.getSystemService(WindowManager::class.java)!!,
-            mediaSessionManager = mediaSessionManager,
         )
     }
 
@@ -289,7 +285,8 @@ constructor(
     }
 
     private fun updateActiveController(controllers: List<MediaController>?) {
-        val newController = controllers?.firstOrNull()
+        val newController = controllers?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: controllers?.firstOrNull { it.playbackState != null }
         val isSameController = activeController != null && newController != null
                 && activeController?.packageName == newController.packageName
                 && activeController?.sessionToken == newController.sessionToken
@@ -344,6 +341,8 @@ constructor(
 
         NowPlayingOverlayState.update {
             copy(
+                controller = activeController,
+                duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
                 track = currentTrackTitle,
                 artist = currentArtist,
                 packageName = currentPackageName,
@@ -401,7 +400,8 @@ constructor(
                 duration = duration,
                 position = pos,
                 progress = progress,
-                playbackSpeed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+                actions = state?.actions ?: 0L,
+                playbackSpeed = state?.playbackSpeed ?: 1f,
                 positionUpdateTime = state?.lastPositionUpdateTime ?: 0L,
                 packageName = currentPackageName,
             )
@@ -563,6 +563,7 @@ constructor(
             Log.e(TAG, "Error during cleanup", e)
         }
         cancelDebounceJobs()
+        setLyricsFetcherEnabled(false)
         expandedOverlay.hide()
         settingsJob?.cancel()
         scope.cancel()
