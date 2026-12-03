@@ -76,21 +76,18 @@ constructor(
 
     private val lyricsCallback = object : LyricsFetcher.Callback {
         override fun onSyncedLineChanged(prevLine: String?, currentLine: String?, nextLine: String?) {
-            nowPlayingView.prevLyric = prevLine ?: ""
-            nowPlayingView.currentLyric = currentLine ?: ""
-            nowPlayingView.nextLyric = nextLine ?: ""
+        }
+
+        override fun onLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int, advance: Boolean) {
+            nowPlayingView.setLyricPosition(lines, index, advance)
         }
 
         override fun onPlainLyricsAvailable(plainLyrics: String) {
-            nowPlayingView.prevLyric = ""
-            nowPlayingView.currentLyric = plainLyrics
-            nowPlayingView.nextLyric = ""
+            nowPlayingView.setLyricPosition(emptyList(), -1, false)
         }
 
         override fun onLyricsCleared() {
-            nowPlayingView.prevLyric = ""
-            nowPlayingView.currentLyric = ""
-            nowPlayingView.nextLyric = ""
+            nowPlayingView.setLyricPosition(emptyList(), -1, false)
         }
     }
 
@@ -269,9 +266,7 @@ constructor(
         } else if (!enabled && lyricsCallbackRegistered) {
             lyricsCallbackRegistered = false
             lyricsFetcher.removeCallback(lyricsCallback)
-            nowPlayingView.prevLyric = ""
-            nowPlayingView.currentLyric = ""
-            nowPlayingView.nextLyric = ""
+            nowPlayingView.setLyricPosition(emptyList(), -1, false)
         }
     }
 

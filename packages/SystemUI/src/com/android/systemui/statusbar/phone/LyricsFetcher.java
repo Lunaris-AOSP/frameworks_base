@@ -92,6 +92,7 @@ public class LyricsFetcher {
 
     public interface Callback {
         void onSyncedLineChanged(String prevLine, String currentLine, String nextLine);
+        default void onLyricPosition(List<LyricLine> lines, int index, boolean advance) {}
         void onPlainLyricsAvailable(String plainLyrics);
         void onLyricsCleared();
     }
@@ -139,7 +140,7 @@ public class LyricsFetcher {
     private final Runnable mPollRunnable = new Runnable() {
         @Override
         public void run() {
-            dispatchPlaybackUpdate();
+            dispatchPlaybackUpdate(true);
             if (mPolling) {
                 mMainHandler.postDelayed(this, POSITION_POLL_INTERVAL_MS);
             }
@@ -179,6 +180,7 @@ public class LyricsFetcher {
 
     private void replayCurrentStateTo(Callback callback) {
         if (!mCurrentLines.isEmpty()) {
+            callback.onLyricPosition(mCurrentLines, mLastActiveIndex, false);
             if (mLastActiveIndex >= 0) {
                 String prev = mLastActiveIndex > 0
                         ? mCurrentLines.get(mLastActiveIndex - 1).text : null;
@@ -361,7 +363,7 @@ public class LyricsFetcher {
             mCurrentLines = resultSynced;
 
             if (!mCurrentLines.isEmpty()) {
-                startPolling();
+                for (Callback cb : mCallbacks) cb.onLyricPosition(mCurrentLines, -1, false);
                 dispatchPlaybackUpdate();
             } else if (!TextUtils.isEmpty(resultPlain)) {
                 stopPolling();
@@ -427,6 +429,10 @@ public class LyricsFetcher {
     }
 
     private void dispatchPlaybackUpdate() {
+        dispatchPlaybackUpdate(false);
+    }
+
+    private void dispatchPlaybackUpdate(boolean tick) {
         if (mActiveController == null || mCurrentLines.isEmpty()) return;
         PlaybackState state = mActiveController.getPlaybackState();
         if (state == null) return;
@@ -437,24 +443,24 @@ public class LyricsFetcher {
                 || playbackState == PlaybackState.STATE_NONE
                 || playbackState == PlaybackState.STATE_ERROR;
 
-        if (!isPlaying) {
+        if (isStoppedOrIdle) {
             if (mLastActiveIndex != -1) {
                 mLastActiveIndex = -1;
-                for (Callback cb : mCallbacks) cb.onSyncedLineChanged(null, null, null);
+                for (Callback cb : mCallbacks) {
+                    cb.onLyricPosition(mCurrentLines, -1, false);
+                    cb.onSyncedLineChanged(null, null, null);
+                }
             }
-            if (isStoppedOrIdle) {
-                stopPolling();
-            }
+            stopPolling();
             return;
         }
 
-        if (!mPolling) {
-            startPolling();
-        }
+        if (isPlaying && !mPolling) startPolling();
+        if (!isPlaying) stopPolling();
 
         long positionMs = state.getPosition();
         long elapsed = SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime();
-        positionMs += (long) (elapsed * state.getPlaybackSpeed());
+        if (isPlaying && state.getLastPositionUpdateTime() > 0) positionMs += (long) (elapsed * state.getPlaybackSpeed());
         positionMs = Math.max(0, positionMs);
 
         int activeIndex = -1;
@@ -467,6 +473,7 @@ public class LyricsFetcher {
         }
 
         if (activeIndex != mLastActiveIndex) {
+            boolean advance = tick && mLastActiveIndex >= 0 && activeIndex == mLastActiveIndex + 1;
             mLastActiveIndex = activeIndex;
             String prev = activeIndex > 0
                     ? mCurrentLines.get(activeIndex - 1).text : null;
@@ -478,6 +485,7 @@ public class LyricsFetcher {
             String currentOut = TextUtils.isEmpty(current) ? null : current;
             String nextOut = TextUtils.isEmpty(next) ? null : next;
             for (Callback cb : mCallbacks) {
+                cb.onLyricPosition(mCurrentLines, activeIndex, advance);
                 cb.onSyncedLineChanged(prevOut, currentOut, nextOut);
             }
         }
