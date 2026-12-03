@@ -243,6 +243,12 @@ data class ClockDesign(
     val fillX: Int = 0,
     val fillY: Int = 0,
 ) {
+    fun toSetting(): String {
+        val json = toJson().toString()
+        require(json.length <= MAX_JSON_LENGTH)
+        return DynamicClockSettings.encodeJson(json)
+    }
+
     fun prepareAod(): ClockDesign = copy(elements = elements.map { it.configureAod() })
 
     fun toJson() = JSONObject().put("version", VERSION).put("id", id).put("name", name)
@@ -256,9 +262,10 @@ data class ClockDesign(
         const val VERSION = 2
         const val MAX_JSON_LENGTH = 65536
 
-        fun parse(value: String?): ClockDesign? = value?.takeIf { it.length <= MAX_JSON_LENGTH }?.let {
-            runCatching { fromJson(JSONObject(it)) }.getOrNull()
-        }
+        fun parse(value: String?): ClockDesign? =
+            DynamicClockSettings.decodedJson(value, MAX_JSON_LENGTH, MAX_JSON_LENGTH * 4)
+                ?.takeIf { it.length <= MAX_JSON_LENGTH }
+                ?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() }
 
         fun fromJson(j: JSONObject): ClockDesign {
             require(j.optInt("version", 1) in 1..VERSION)
