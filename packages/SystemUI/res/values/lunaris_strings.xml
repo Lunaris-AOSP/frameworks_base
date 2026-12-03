@@ -107,6 +107,27 @@
 
     <!-- Button to restart SystemUI, within the Restart Options dialog -->
     <string name="global_action_restart_systemui">SystemUI</string>
+    <string name="power_menu_options">Power options</string>
+    <string name="power_menu_choice_systemui">Restart SystemUI</string>
+    <string name="power_menu_choice_systemui_description">Quick — restarts the UI only</string>
+    <string name="power_menu_choice_system">Restart Device</string>
+    <string name="power_menu_choice_system_description">Full reboot</string>
+    <string name="power_menu_choice_recovery">Reboot to Recovery</string>
+    <string name="power_menu_choice_recovery_description">Boots straight into recovery mode</string>
+    <string name="power_menu_choice_bootloader">Reboot to Bootloader</string>
+    <string name="power_menu_choice_bootloader_description">Boots into bootloader mode</string>
+    <string name="power_menu_choice_fastboot">Reboot to Fastbootd</string>
+    <string name="power_menu_choice_fastboot_description">Boots into fastbootd mode</string>
+    <string name="power_menu_choice_download">Reboot to Download</string>
+    <string name="power_menu_choice_download_description">Boots into download mode</string>
+    <string name="power_menu_restart_options">Restart options</string>
+    <string name="power_menu_more_actions">More actions</string>
+    <string name="power_menu_slide_to_power_off">Slide to power off</string>
+    <string name="power_menu_slide_to_recovery">Slide to recovery</string>
+    <string name="power_menu_slide_to_bootloader">Slide to bootloader</string>
+    <string name="power_menu_slide_to_restart">Slide to restart</string>
+    <string name="power_menu_slide_up">Slide up: %1$s</string>
+    <string name="power_menu_slide_down">Slide down: %1$s</string>
 
     <!-- On The Go -->
     <string name="onthego_notif_ticker">On-The-Go activated</string>

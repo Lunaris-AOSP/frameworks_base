@@ -14,44 +14,48 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.android.systemui.globalactions
 
 import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.os.Bundle
-import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.WindowManager
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.setViewTreeLifecycleOwner
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,57 +66,56 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.platform.LocalWindowInfo
-import com.android.systemui.globalactions.GlobalActionsDialogLite
-import com.android.systemui.statusbar.BlurUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import android.provider.Settings
-import android.os.UserHandle
-import android.database.ContentObserver
-import android.net.Uri
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import com.android.systemui.globalactions.GlobalActionsDialogLite.Action
+import com.android.systemui.globalactions.GlobalActionsDialogLite.EmergencyAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.LockAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.LockDownAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.LongPressAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartBootloaderAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartRecoveryAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartSystemAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartSystemUIAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.ShutDownAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.SilentModeTriStateAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.UsersAction
+import com.android.systemui.res.R
+import com.android.systemui.statusbar.BlurUtils
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import kotlin.math.roundToInt
+import lineageos.providers.LineageSettings
 
-import lineageos.providers.LineageSettings;
-
-data class TileConfig(
-    val action: GlobalActionsDialogLite.Action,
-    val id: String,
-    val isEmergency: Boolean
-)
-
-data class RestartOption(
-    val label: String,
-    val reason: String?,
-    val icon: ImageVector,
-    val description: String
-)
-
-enum class GlobalActionsView {
-    GRID,
-    RESTART_CHOICE,
+private enum class GlobalActionsView {
+    MAIN,
+    EXTRA_ACTIONS,
     RESTART_OPTIONS,
+    USERS,
     CONFIRMATION
 }
 
 private val VividRed = Color(0xFFFA4141)
-private const val BLUR_RADIUS_MULTIPLIER = 5.8f
 
 @Composable
 private fun rememberHapticClick(): () -> Unit {
@@ -133,7 +136,7 @@ private fun rememberWindowBlursEnabled(blurUtils: BlurUtils): Boolean {
     }
     DisposableEffect(context) {
         val uri = Settings.Global.getUriFor(Settings.Global.DISABLE_WINDOW_BLURS)
-        val observer = object : ContentObserver(null) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 disabled = Settings.Global.getInt(
                     context.contentResolver, Settings.Global.DISABLE_WINDOW_BLURS, 0
@@ -146,83 +149,46 @@ private fun rememberWindowBlursEnabled(blurUtils: BlurUtils): Boolean {
     return !disabled && blurUtils.supportsBlursOnWindows()
 }
 
-fun isAdvancedRestartPossible(context: Context): Boolean {
-    val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-    return try {
-        val advRestart = LineageSettings.Secure.getInt(
-            context.contentResolver,
-            LineageSettings.Secure.ADVANCED_REBOOT,
-            0
-        ) == 1
-
-        advRestart && keyguardManager?.isKeyguardLocked != true
-    } catch (e: Exception) {
-        false
+private fun getActionLabel(
+    action: Action,
+    context: Context,
+    confirmation: Boolean = false
+): String {
+    if (confirmation && (action is RestartAction || action is RestartSystemAction)) {
+        return context.getString(com.android.internal.R.string.global_action_restart)
     }
+    return action.getMessage()?.toString()
+        ?: context.getString(action.getMessageResId())
 }
 
-fun getActionLabel(action: GlobalActionsDialogLite.Action, context: Context): String {
-    val msg = action.getMessage()
-    if (msg != null) {
-        val str = msg.toString()
-        if (str.all { it.isDigit() }) {
-            return try {
-                context.getString(str.toInt())
-            } catch (e: Exception) {
-                cleanClassName(action.javaClass.simpleName)
-            }
-        }
-        return str
-    }
-
-    return cleanClassName(action.javaClass.simpleName)
-}
-
-private val CAMEL_CASE_REGEX = Regex("([a-z])([A-Z])")
-
-fun cleanClassName(name: String): String {
-    return name
-        .replace("GlobalActions", "")
-        .replace("Action", "")
-        .replace("DialogLite", "")
-        .replace("$", "")
-        .replace("6", "Device Controls")
-        .replace(CAMEL_CASE_REGEX, "$1 $2")
-        .trim()
-}
-
-private fun isGridAction(action: GlobalActionsDialogLite.Action): Boolean {
-    val name = action.javaClass.simpleName
-    return name.contains("Emergency") ||
-            name.contains("Lockdown") ||
-            name.contains("LockDown") ||
-            (name.contains("Lock") && !name.contains("Unlock")) ||
-            name.contains("ShutDown") ||
-            name.contains("Power") ||
-            name.contains("Restart")
-}
+private fun isGridAction(action: Action): Boolean =
+    action is EmergencyAction || action is LockDownAction || action is LockAction ||
+        action is ShutDownAction || action is RestartAction
 
 class GlobalActionsComposeUI(
     context: Context,
-    private val actions: List<GlobalActionsDialogLite.Action>,
-    private val restartActions: List<GlobalActionsDialogLite.Action> = emptyList(),
-    private val onActionClick: (GlobalActionsDialogLite.Action) -> Unit,
-    private val onActionLongClick: ((GlobalActionsDialogLite.Action) -> Boolean)? = null,
-    private val onUserInteraction: () -> Unit,
-    private val onDismissed: () -> Unit,
+    private val actions: List<Action>,
+    private val restartActions: List<Action>,
+    private val userActions: List<Action>,
+    private val userContext: Context,
+    private val keyguardStateController: KeyguardStateController,
+    private val canShowAdvancedRestart: () -> Boolean,
+    private val onActionClick: (Action) -> Boolean,
+    private val onActionLongClick: (Action) -> Boolean,
+    private val onUserInteraction: Runnable,
     private val blurUtils: BlurUtils,
-    private val sliderStyle: Boolean = false
-) : Dialog(context, com.android.systemui.res.R.style.Theme_SystemUI_Dialog_GlobalActionsLite),
+    private val sliderStyle: Boolean
+) : Dialog(context, R.style.Theme_SystemUI_Dialog_GlobalActionsLite),
     LifecycleOwner,
     SavedStateRegistryOwner {
+
+    private var backHandler: () -> Unit = { dismiss() }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry get() = savedStateRegistryController.savedStateRegistry
-
-    private lateinit var composeView: ComposeView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -231,22 +197,10 @@ class GlobalActionsComposeUI(
             setType(WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY)
             addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
             WindowCompat.setDecorFitsSystemWindows(this, false)
 
-            if (blurUtils.supportsBlursOnWindows()) {
-                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                attributes = attributes.apply {
-                    val baseRadius = context.resources.getDimensionPixelSize(
-                        com.android.systemui.res.R.dimen.max_window_blur_radius
-                    )
-                    blurBehindRadius = (baseRadius * BLUR_RADIUS_MULTIPLIER).toInt()
-                }
-                setDimAmount(0.5f)
-            } else {
-                setDimAmount(0.7f)
-            }
+            setDimAmount(if (blurUtils.supportsBlursOnWindows()) 0.5f else 0.7f)
 
             setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -254,7 +208,7 @@ class GlobalActionsComposeUI(
             )
         }
 
-        composeView = ComposeView(context).apply {
+        val composeView = ComposeView(context).apply {
             setViewTreeLifecycleOwner(this@GlobalActionsComposeUI)
             setViewTreeSavedStateRegistryOwner(this@GlobalActionsComposeUI)
             setWindowInsetsAnimationCallback(null)
@@ -262,9 +216,13 @@ class GlobalActionsComposeUI(
 
             setContent {
                 MaterialExpressiveTheme {
+                    val advancedRestartAvailable = rememberAdvancedRestartAvailable()
                     GlobalActionsScreen(
                         actions = actions,
                         restartActions = restartActions,
+                        userActions = userActions,
+                        advancedRestartAvailable = advancedRestartAvailable,
+                        registerBackHandler = { backHandler = it },
                         sliderStyle = sliderStyle,
                         onActionClick = onActionClick,
                         onActionLongClick = onActionLongClick,
@@ -279,35 +237,70 @@ class GlobalActionsComposeUI(
 
         savedStateRegistryController.performRestore(null)
         setContentView(composeView)
-        setOnDismissListener { onDismissed() }
 
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
+    @Composable
+    private fun rememberAdvancedRestartAvailable(): Boolean {
+        var available by remember { mutableStateOf(canShowAdvancedRestart()) }
+        DisposableEffect(Unit) {
+            val resolver = userContext.contentResolver
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    available = canShowAdvancedRestart()
+                }
+            }
+            val keyguardCallback = object : KeyguardStateController.Callback {
+                override fun onKeyguardShowingChanged() {
+                    available = canShowAdvancedRestart()
+                }
+
+                override fun onUnlockedChanged() {
+                    available = canShowAdvancedRestart()
+                }
+            }
+            resolver.registerContentObserver(
+                LineageSettings.Secure.getUriFor(LineageSettings.Secure.ADVANCED_REBOOT),
+                false,
+                observer
+            )
+            resolver.registerContentObserver(
+                LineageSettings.Secure.getUriFor(LineageSettings.Secure.ADVANCED_REBOOT_SECURED),
+                false,
+                observer
+            )
+            keyguardStateController.addCallback(keyguardCallback)
+            available = canShowAdvancedRestart()
+            onDispose {
+                keyguardStateController.removeCallback(keyguardCallback)
+                resolver.unregisterContentObserver(observer)
+            }
+        }
+        return available
+    }
+
+    private val backCallback = OnBackInvokedCallback { backHandler() }
+
     override fun onStart() {
         super.onStart()
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback
+        )
         if (lifecycleRegistry.currentState != Lifecycle.State.STARTED) {
             lifecycleRegistry.currentState = Lifecycle.State.STARTED
         }
     }
 
     override fun onStop() {
-        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
-            lifecycleRegistry.currentState = Lifecycle.State.CREATED
-        }
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onStop()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        onUserInteraction()
+        onUserInteraction.run()
         return super.dispatchTouchEvent(ev)
-    }
-
-    override fun dismiss() {
-        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
-            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
-        }
-        super.dismiss()
     }
 }
 
@@ -365,311 +358,224 @@ private fun MaterialExpressiveTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun GlobalActionsScreen(
-    actions: List<GlobalActionsDialogLite.Action>,
-    restartActions: List<GlobalActionsDialogLite.Action> = emptyList(),
-    sliderStyle: Boolean = false,
-    onActionClick: (GlobalActionsDialogLite.Action) -> Unit,
-    onActionLongClick: ((GlobalActionsDialogLite.Action) -> Boolean)?,
+private fun GlobalActionsScreen(
+    actions: List<Action>,
+    restartActions: List<Action>,
+    userActions: List<Action>,
+    sliderStyle: Boolean,
+    advancedRestartAvailable: Boolean,
+    onActionClick: (Action) -> Boolean,
+    onActionLongClick: (Action) -> Boolean,
+    registerBackHandler: (() -> Unit) -> Unit,
     blurUtils: BlurUtils,
     realDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val blurEnabled = rememberWindowBlursEnabled(blurUtils)
-    var currentView by remember { mutableStateOf(GlobalActionsView.GRID) }
-    var pendingConfirmationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var confirmationTitle by remember { mutableStateOf("") }
-    var confirmationMessage by remember { mutableStateOf("") }
-    var confirmationIcon by remember { mutableStateOf(Icons.Rounded.PowerSettingsNew) }
-    var confirmationColor by remember { mutableStateOf(Color.Red) }
-    var confirmationReturnsToGrid by remember { mutableStateOf(false) }
-
-    val visibleState = remember { MutableTransitionState(false) }
-
-    LaunchedEffect(Unit) {
-        visibleState.targetState = true
+    var currentView by remember { mutableStateOf(GlobalActionsView.MAIN) }
+    var confirmation by remember { mutableStateOf<Action?>(null) }
+    var exiting by remember { mutableStateOf(false) }
+    val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+    val context = LocalContext.current
+    val restart = actions.filterIsInstance<RestartAction>().firstOrNull()
+    val shutdown = actions.filterIsInstance<ShutDownAction>().firstOrNull()
+    val emergency = actions.filterIsInstance<EmergencyAction>().firstOrNull()
+    val extraActions = remember(actions) {
+        actions.filter { it != restart && it != shutdown && it != emergency }
+    }
+    val availableRestartActions = if (advancedRestartAvailable && restart != null) {
+        restartActions
+    } else {
+        emptyList()
+    }
+    val systemUi = availableRestartActions.filterIsInstance<RestartSystemUIAction>().firstOrNull()
+    val recovery = availableRestartActions.filterIsInstance<RestartRecoveryAction>().firstOrNull()
+    val extraRestartActions = availableRestartActions.filter {
+        it !is RestartSystemAction && it != systemUi && it != recovery
     }
 
-    LaunchedEffect(visibleState.currentState, visibleState.targetState) {
-        if (!visibleState.currentState && !visibleState.targetState) {
-            realDismiss()
-        }
+    LaunchedEffect(visibleState.isIdle, exiting) {
+        if (exiting && visibleState.isIdle) realDismiss()
     }
 
-    val startExit: () -> Unit = {
+    fun startExit() {
+        exiting = true
         visibleState.targetState = false
     }
 
-    val gridTiles = remember(actions) {
-        actions.filter { isGridAction(it) }
-            .map { TileConfig(it, it.javaClass.simpleName, it.javaClass.simpleName.contains("Emergency")) }
-    }
-    val pillTiles = remember(actions) {
-        actions.filterNot { isGridAction(it) }
-            .map { TileConfig(it, it.javaClass.simpleName, false) }
+    fun performAction(action: Action) {
+        if (!exiting && onActionClick(action)) startExit()
     }
 
-    val performReboot = { reason: String? ->
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        try {
-            powerManager.reboot(reason)
-        } catch (e: Exception) {
+    val hasRestartOptions = if (sliderStyle) {
+        extraRestartActions.isNotEmpty()
+    } else {
+        availableRestartActions.any { it !is RestartSystemAction }
+    }
+    LaunchedEffect(hasRestartOptions, currentView) {
+        if (!hasRestartOptions && currentView == GlobalActionsView.RESTART_OPTIONS) {
+            currentView = GlobalActionsView.MAIN
+            confirmation = null
         }
     }
 
-    val errorColor = MaterialTheme.colorScheme.error
-
-    val handleTileClick: (TileConfig) -> Unit = { tile ->
-        val className = tile.action.javaClass.simpleName
-        when {
-            className.contains("Power") || className.contains("ShutDown") -> {
-                confirmationTitle = "Power Off"
-                confirmationMessage = "Slide to power off"
-                confirmationIcon = Icons.Rounded.PowerSettingsNew
-                confirmationColor = VividRed
-                pendingConfirmationAction = { onActionClick(tile.action) }
-                currentView = GlobalActionsView.CONFIRMATION
+    val dismissOrGoBack: () -> Unit = {
+        if (!exiting) {
+            when {
+                confirmation != null -> confirmation = null
+                currentView != GlobalActionsView.MAIN -> {
+                    currentView = if (currentView == GlobalActionsView.USERS && sliderStyle) {
+                        GlobalActionsView.EXTRA_ACTIONS
+                    } else {
+                        GlobalActionsView.MAIN
+                    }
+                }
+                else -> startExit()
             }
+        }
+    }
+    SideEffect { registerBackHandler(dismissOrGoBack) }
 
-            className.contains("Restart") -> {
-                if (isAdvancedRestartPossible(context)) {
-                    currentView = GlobalActionsView.RESTART_CHOICE
+    fun isActive(view: GlobalActionsView): Boolean =
+        !exiting && confirmation == null && currentView == view
+
+    fun selectAction(action: Action, view: GlobalActionsView) {
+        if (!isActive(view)) return
+        when (action) {
+            is ShutDownAction -> confirmation = action
+            is RestartAction -> {
+                if (!hasRestartOptions) {
+                    confirmation = action
                 } else {
-                    confirmationTitle = "Restart Direct"
-                    confirmationMessage = "Slide to restart"
-                    confirmationIcon = Icons.Rounded.Refresh
-                    confirmationColor = VividRed
-                    confirmationReturnsToGrid = true
-                    pendingConfirmationAction = { onActionClick(tile.action) }
-                    currentView = GlobalActionsView.CONFIRMATION
+                    currentView = GlobalActionsView.RESTART_OPTIONS
                 }
             }
-
-            className.contains("Users") -> {
-                onActionClick(tile.action)
-            }
-
-            else -> {
-                onActionClick(tile.action)
-                startExit()
-            }
+            is UsersAction -> currentView = GlobalActionsView.USERS
+            else -> performAction(action)
         }
     }
 
-    val handleRestartSystemUiChosen: () -> Unit = {
-        val sysUiAction = restartActions.firstOrNull {
-            it is GlobalActionsDialogLite.RestartSystemUIAction
-        }
-        confirmationTitle = "Restart SystemUI"
-        confirmationMessage = "Slide to restart"
-        confirmationIcon = Icons.Rounded.Refresh
-        confirmationColor = VividRed
-        pendingConfirmationAction = {
-            if (sysUiAction != null) onActionClick(sysUiAction)
-        }
-        currentView = GlobalActionsView.CONFIRMATION
+    fun longPressAction(action: Action, view: GlobalActionsView) {
+        if (isActive(view) && onActionLongClick(action)) startExit()
     }
 
-    val handleRestartDeviceChosen: () -> Unit = {
-        val restartAction = actions.firstOrNull { it is GlobalActionsDialogLite.RestartAction }
-        confirmationTitle = "Restart"
-        confirmationMessage = "Slide to restart"
-        confirmationIcon = Icons.Rounded.Refresh
-        confirmationColor = VividRed
-        pendingConfirmationAction = {
-            if (restartAction != null) onActionClick(restartAction) else performReboot(null)
-         }
-        currentView = GlobalActionsView.CONFIRMATION
-    }
-
-    val handleRestartRecoveryChosen: () -> Unit = {
-        val restartAction = restartActions.firstOrNull {
-            it is GlobalActionsDialogLite.RestartRecoveryAction
-        }
-        confirmationTitle = "Recovery"
-        confirmationMessage = "Slide to recovery"
-        confirmationIcon = Icons.Rounded.MedicalServices
-        confirmationColor = VividRed
-        pendingConfirmationAction = {
-            if (restartAction != null) onActionClick(restartAction) else performReboot("recovery")
-        }
-        currentView = GlobalActionsView.CONFIRMATION
-    }
-
-    val handleRestartBootloaderChosen: () -> Unit = {
-        val restartAction = restartActions.firstOrNull {
-            it is GlobalActionsDialogLite.RestartBootloaderAction
-        }
-        confirmationTitle = "Bootloader"
-        confirmationMessage = "Slide to bootloader"
-        confirmationIcon = Icons.Rounded.Settings
-        confirmationColor = VividRed
-        pendingConfirmationAction = {
-            if (restartAction != null) onActionClick(restartAction) else performReboot(PowerManager.REBOOT_BOOTLOADER)
-        }
-        currentView = GlobalActionsView.CONFIRMATION
-    }
-
-    val handleRestartOptionClick: (RestartOption) -> Unit = { option ->
-        confirmationTitle = option.label
-        confirmationMessage = option.description
-        confirmationIcon = option.icon
-        confirmationColor = VividRed
-        pendingConfirmationAction = { performReboot(option.reason) }
-        currentView = GlobalActionsView.CONFIRMATION
-    }
-
-    val handleDismiss: () -> Unit = {
-        when (currentView) {
-            GlobalActionsView.CONFIRMATION -> {
-                currentView = when {
-                    confirmationReturnsToGrid -> GlobalActionsView.GRID
-                    confirmationTitle == "Power Off" -> GlobalActionsView.GRID
-                    confirmationTitle == "Restart Direct" -> GlobalActionsView.GRID
-                    confirmationTitle == "Restart SystemUI" -> GlobalActionsView.RESTART_CHOICE
-                    confirmationTitle == "Recovery" -> GlobalActionsView.RESTART_CHOICE
-                    confirmationTitle == "Restart" -> GlobalActionsView.RESTART_CHOICE
-                    isAdvancedRestartPossible(context) -> GlobalActionsView.RESTART_OPTIONS
-                    else -> GlobalActionsView.GRID
-                 }
-             }
-            GlobalActionsView.RESTART_OPTIONS -> currentView = GlobalActionsView.RESTART_CHOICE
-            GlobalActionsView.RESTART_CHOICE -> currentView = GlobalActionsView.GRID
-            GlobalActionsView.GRID -> startExit()
-        }
-    }
-
-    if (sliderStyle) {
-        val restartAction = actions.firstOrNull { it is GlobalActionsDialogLite.RestartAction }
-        val shutdownAction = actions.firstOrNull { it is GlobalActionsDialogLite.ShutDownAction }
-        val sysuiAction = restartActions.firstOrNull {
-            it is GlobalActionsDialogLite.RestartSystemUIAction
-        }
-        val recoveryAction = restartActions.firstOrNull {
-            it is GlobalActionsDialogLite.RestartRecoveryAction
-        }
-        val emergencyAction = actions.firstOrNull {
-            it.javaClass.simpleName.contains("Emergency")
-        }
-
+    Box(Modifier.fillMaxSize()) {
+        val onBackdropTap by rememberUpdatedState(dismissOrGoBack)
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures { onBackdropTap() }
+        })
         Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            startExit()
-                        }
-                    }
-            )
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedVisibility(
-                    visibleState = visibleState,
-                    enter = fadeIn(animationSpec = tween(300)) + scaleIn(
-                        initialScale = 0.95f,
-                        animationSpec = tween(300)
-                    ),
-                    exit = fadeOut(animationSpec = tween(250)) + scaleOut(
-                        targetScale = 0.95f,
-                        animationSpec = tween(250)
-                    )
-                ) {
-                    SliderPowerMenu(
-                        onRestart = { restartAction?.let { onActionClick(it) } },
-                        onShutdown = { shutdownAction?.let { onActionClick(it) } },
-                        onRestartSystemUi = { sysuiAction?.let { onActionClick(it) } },
-                        onRestartRecovery = { recoveryAction?.let { onActionClick(it) } },
-                        onEmergency = emergencyAction?.let { action ->
-                            { onActionClick(action) }
-                        }
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets(0, 0, 0, 0))
-            .background(Color.Transparent)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures {
-                        handleDismiss()
-                    }
-                }
-        )
-
-        Box(
-            modifier = Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
-            AnimatedContent(
-                targetState = currentView,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.9f))
-                        .togetherWith(fadeOut(animationSpec = tween(200)))
-                },
-                label = "view_transition"
-            ) { state ->
-                when (state) {
-                    GlobalActionsView.CONFIRMATION -> {
-                        ConfirmationSliderView(
-                            title = confirmationTitle,
-                            message = confirmationMessage,
-                            icon = confirmationIcon,
-                            color = confirmationColor,
-                            onConfirm = {
-                                pendingConfirmationAction?.invoke()
-                                startExit()
-                            },
-                            onCancel = { handleDismiss() },
-                            blurEnabled = blurEnabled
-                        )
-                    }
-                    GlobalActionsView.RESTART_CHOICE -> {
-                        RestartChoiceMenu(
-                            onRestartSystemUi = handleRestartSystemUiChosen,
-                            onRestartDevice = handleRestartDeviceChosen,
-                            onRestartRecovery = handleRestartRecoveryChosen,
-                            onRestartBootloader = handleRestartBootloaderChosen,
-                            onBack = { currentView = GlobalActionsView.GRID },
-                            blurEnabled = blurEnabled
-                        )
-                    }
-                    GlobalActionsView.RESTART_OPTIONS -> {
-                        RestartOptionsMenu(
-                            onOptionSelected = handleRestartOptionClick,
-                            onBack = { currentView = GlobalActionsView.RESTART_CHOICE },
-                            blurEnabled = blurEnabled
-                        )
-                    }
-                    GlobalActionsView.GRID -> {
-                        AnimatedVisibility(
-                            visibleState = visibleState,
-                            enter = fadeIn(animationSpec = tween(300)) + scaleIn(
-                                initialScale = 0.95f,
-                                animationSpec = tween(300)
-                            ),
-                            exit = fadeOut(animationSpec = tween(250)) + scaleOut(
-                                targetScale = 0.95f,
-                                animationSpec = tween(250)
+            AnimatedVisibility(
+                visibleState = visibleState,
+                enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
+                exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
+            ) {
+                AnimatedContent(
+                    targetState = if (confirmation != null) GlobalActionsView.CONFIRMATION
+                        else currentView,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
+                            .togetherWith(fadeOut(tween(200)))
+                    },
+                    label = "power_menu_screen"
+                ) { screen ->
+                    when (screen) {
+                        GlobalActionsView.CONFIRMATION -> confirmation?.let { action ->
+                            ConfirmationSliderView(
+                                title = if (action is RestartSystemUIAction) {
+                                    stringResource(R.string.power_menu_choice_systemui)
+                                } else {
+                                    getActionLabel(action, context, confirmation = true)
+                                },
+                                message = stringResource(when (action) {
+                                    is ShutDownAction -> R.string.power_menu_slide_to_power_off
+                                    is RestartRecoveryAction -> R.string.power_menu_slide_to_recovery
+                                    is RestartBootloaderAction -> R.string.power_menu_slide_to_bootloader
+                                    else -> R.string.power_menu_slide_to_restart
+                                }),
+                                icon = when (action) {
+                                    is ShutDownAction -> Icons.Rounded.PowerSettingsNew
+                                    is RestartRecoveryAction -> Icons.Rounded.MedicalServices
+                                    is RestartBootloaderAction -> Icons.Rounded.Settings
+                                    else -> Icons.Rounded.Refresh
+                                },
+                                color = VividRed,
+                                onConfirm = {
+                                    if (confirmation == action) performAction(action)
+                                },
+                                onCancel = dismissOrGoBack,
+                                blurEnabled = blurEnabled
                             )
-                        ) {
+                        }
+                        GlobalActionsView.RESTART_OPTIONS -> {
+                            val rebootChoices = when {
+                                sliderStyle -> extraRestartActions
+                                availableRestartActions.any { it is RestartSystemAction } ->
+                                    availableRestartActions
+                                else -> listOfNotNull(restart) + availableRestartActions
+                            }
+                            RestartChoiceMenu(
+                                actions = rebootChoices,
+                                onActionClick = { action ->
+                                    if (isActive(screen) && action in rebootChoices) {
+                                        confirmation = action
+                                    }
+                                },
+                                onBack = dismissOrGoBack,
+                                blurEnabled = blurEnabled
+                            )
+                        }
+                        GlobalActionsView.USERS -> ActionMenu(
+                            title = stringResource(R.string.global_action_users),
+                            actions = userActions,
+                            onActionClick = { if (isActive(screen)) performAction(it) },
+                            onBack = dismissOrGoBack,
+                            blurEnabled = blurEnabled
+                        )
+                        GlobalActionsView.EXTRA_ACTIONS -> PowerMenuCard(
+                            actions = extraActions,
+                            onActionClick = { selectAction(it, screen) },
+                            onActionLongClick = { longPressAction(it, screen) },
+                            onRingerModeChanged = { if (isActive(screen)) startExit() },
+                            onBack = dismissOrGoBack,
+                            blurEnabled = blurEnabled
+                        )
+                        GlobalActionsView.MAIN -> if (sliderStyle) {
+                            SliderPowerMenu(
+                                restart = restart,
+                                shutdown = shutdown,
+                                systemUi = systemUi,
+                                recovery = recovery,
+                                emergency = emergency,
+                                onActionClick = { if (isActive(screen)) performAction(it) },
+                                onRestartOptions = if (hasRestartOptions) {
+                                    {
+                                        if (isActive(screen)) {
+                                            currentView = GlobalActionsView.RESTART_OPTIONS
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onMoreActions = if (extraActions.isNotEmpty()) {
+                                    {
+                                        if (isActive(screen)) {
+                                            currentView = GlobalActionsView.EXTRA_ACTIONS
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        } else {
                             PowerMenuCard(
-                                gridTiles = gridTiles,
-                                pillTiles = pillTiles,
-                                onTileClick = handleTileClick,
+                                actions = actions,
+                                showRestartOptions = hasRestartOptions,
+                                onActionClick = { selectAction(it, screen) },
+                                onActionLongClick = { longPressAction(it, screen) },
+                                onRingerModeChanged = { if (isActive(screen)) startExit() },
                                 blurEnabled = blurEnabled
                             )
                         }
@@ -680,366 +586,39 @@ fun GlobalActionsScreen(
     }
 }
 
-@Composable
-private fun RestartOptionsMenu(
-    onOptionSelected: (RestartOption) -> Unit,
-    onBack: () -> Unit,
-    blurEnabled: Boolean = false
-) {
-    val backHaptic = rememberHapticClick()
-    val restartOptions = listOf(
-        RestartOption("System", null, Icons.Rounded.Refresh, "> > Restart system > >"),
-        RestartOption("Recovery", "recovery", Icons.Rounded.MedicalServices, "> > Restart to recovery > >"),
-        RestartOption("Bootloader", "bootloader", Icons.Rounded.Settings, "> > Restart to bootloader > >"),
-        RestartOption("Fastboot", "fastboot", Icons.Rounded.Adb, "> > Restart to fastboot > >")
+private data class RestartChoice(val icon: ImageVector, val label: Int, val description: Int)
+
+private fun restartChoice(action: Action): RestartChoice = when (action.getMessageResId()) {
+    R.string.global_action_restart_systemui -> RestartChoice(
+        Icons.Rounded.Refresh, R.string.power_menu_choice_systemui,
+        R.string.power_menu_choice_systemui_description
     )
-
-    Surface(
-        modifier = Modifier
-            .width(340.dp)
-            .padding(16.dp)
-            .clip(RoundedCornerShape(32.dp))
-            .pointerInput(Unit) { detectTapGestures { } },
-        shape = RoundedCornerShape(32.dp),
-        color = menuCardColor(blurEnabled),
-        tonalElevation = if (blurEnabled) 0.dp else 6.dp,
-        shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Restart Options",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            restartOptions.chunked(2).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    rowItems.forEach { option ->
-                        RestartOptionTile(
-                            option = option,
-                            onClick = { onOptionSelected(option) },
-                            modifier = Modifier.weight(1f),
-                            blurEnabled = blurEnabled
-                        )
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            TextButton(
-                onClick = {
-                    backHaptic()
-                    onBack()
-                },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = menuRowColor(blurEnabled)
-                ),
-                modifier = Modifier.height(44.dp)
-            ) {
-                Text("Back")
-            }
-        }
-    }
+    R.string.global_action_restart_recovery -> RestartChoice(
+        Icons.Rounded.MedicalServices, R.string.power_menu_choice_recovery,
+        R.string.power_menu_choice_recovery_description
+    )
+    R.string.global_action_restart_bootloader -> RestartChoice(
+        Icons.Rounded.Settings, R.string.power_menu_choice_bootloader,
+        R.string.power_menu_choice_bootloader_description
+    )
+    R.string.global_action_restart_fastboot -> RestartChoice(
+        Icons.Rounded.Adb, R.string.power_menu_choice_fastboot,
+        R.string.power_menu_choice_fastboot_description
+    )
+    R.string.global_action_restart_download -> RestartChoice(
+        Icons.Rounded.Settings, R.string.power_menu_choice_download,
+        R.string.power_menu_choice_download_description
+    )
+    else -> RestartChoice(
+        Icons.Rounded.PowerSettingsNew, R.string.power_menu_choice_system,
+        R.string.power_menu_choice_system_description
+    )
 }
-
-@Composable
-private fun RestartOptionTile(
-    option: RestartOption,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    blurEnabled: Boolean = false
-) {
-    val haptic = rememberHapticClick()
-    Surface(
-        onClick = {
-            haptic()
-            onClick()
-        },
-        shape = RoundedCornerShape(24.dp),
-        color = menuRowColor(blurEnabled),
-        modifier = modifier.height(100.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = option.icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = option.label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun PowerMenuCard(
-    gridTiles: List<TileConfig>,
-    pillTiles: List<TileConfig>,
-    onTileClick: (TileConfig) -> Unit,
-    blurEnabled: Boolean
-) {
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    val cardColor = if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.58f)
-    } else {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.92f)
-    }
-    val cardBorder = if (blurEnabled) {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-        )
-    } else {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-    }
-
-    Surface(
-        modifier = Modifier
-            .widthIn(max = 300.dp)
-            .padding(16.dp)
-            .clip(RoundedCornerShape(32.dp))
-            .pointerInput(Unit) { detectTapGestures { } },
-        shape = RoundedCornerShape(32.dp),
-        color = cardColor,
-        tonalElevation = if (blurEnabled) 0.dp else 6.dp,
-        shadowElevation = if (blurEnabled) 0.dp else 10.dp,
-        border = cardBorder
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .then(if (isLandscape) Modifier.width(420.dp) else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val columns = if (isLandscape) 4 else 2
-            gridTiles.chunked(columns).forEach { rowTiles ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    rowTiles.forEach { tile ->
-                        SquareActionTile(
-                            tile = tile,
-                            onClick = { onTileClick(tile) },
-                            modifier = Modifier.weight(1f),
-                            blurEnabled = blurEnabled
-                        )
-                    }
-                    repeat(columns - rowTiles.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-
-            if (gridTiles.isNotEmpty() && pillTiles.isNotEmpty()) {
-                Divider(
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-            }
-
-            pillTiles.forEachIndexed { index, tile ->
-                PillActionRow(
-                    tile = tile,
-                    onClick = { onTileClick(tile) },
-                    blurEnabled = blurEnabled
-                )
-                if (index != pillTiles.lastIndex) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquareActionTile(
-    tile: TileConfig,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    blurEnabled: Boolean = false
-) {
-    val context = LocalContext.current
-    val label = remember(tile.id) { getActionLabel(tile.action, context) }
-    val iconBitmap = remember(tile.id) {
-        tile.action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
-    }
-
-    val haptic = rememberHapticClick()
-
-    val backgroundColor = if (tile.isEmergency) {
-        VividRed
-    } else if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (tile.isEmergency) {
-        VividRed
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            onClick = {
-                haptic()
-                onClick()
-            },
-            modifier = Modifier
-                .aspectRatio(1f)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = backgroundColor
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (tile.isEmergency) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White,
-                        modifier = Modifier.size(52.dp)
-                    ) {}
-                }
-                if (iconBitmap != null) {
-                    Icon(
-                        bitmap = iconBitmap,
-                        contentDescription = label,
-                        modifier = Modifier.size(30.dp),
-                        tint = if (tile.isEmergency) backgroundColor else contentColor
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun PillActionRow(
-    tile: TileConfig,
-    onClick: () -> Unit,
-    blurEnabled: Boolean = false
-) {
-    val context = LocalContext.current
-    val label = remember(tile.id) { getActionLabel(tile.action, context) }
-    val iconBitmap = remember(tile.id) {
-        tile.action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
-    }
-    val haptic = rememberHapticClick()
-
-    Surface(
-        onClick = {
-            haptic()
-            onClick()
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp),
-        shape = RoundedCornerShape(32.dp),
-        color = if (blurEnabled) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (iconBitmap != null) {
-                    Icon(
-                        bitmap = iconBitmap,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun menuCardColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.58f)
-    } else {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.92f)
-    }
-
-@Composable
-private fun menuCardBorder(blurEnabled: Boolean) =
-    if (blurEnabled) {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.37f)
-        )
-    } else {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-    }
-
-@Composable
-private fun menuRowColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
 
 @Composable
 private fun RestartChoiceMenu(
-    onRestartSystemUi: () -> Unit,
-    onRestartDevice: () -> Unit,
-    onRestartRecovery: () -> Unit,
-    onRestartBootloader: () -> Unit,
+    actions: List<Action>,
+    onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
     blurEnabled: Boolean = false
 ) {
@@ -1060,7 +639,7 @@ private fun RestartChoiceMenu(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Restart",
+                text = stringResource(com.android.internal.R.string.global_action_restart),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1068,43 +647,18 @@ private fun RestartChoiceMenu(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            RestartChoiceRow(
-                icon = Icons.Rounded.Refresh,
-                label = "Restart SystemUI",
-                description = "Quick — restarts the UI only",
-                onClick = onRestartSystemUi,
-                blurEnabled = blurEnabled
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            RestartChoiceRow(
-                icon = Icons.Rounded.PowerSettingsNew,
-                label = "Restart Device",
-                description = "Full reboot",
-                onClick = onRestartDevice,
-                blurEnabled = blurEnabled
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            RestartChoiceRow(
-                icon = Icons.Rounded.MedicalServices,
-                label = "Reboot to Recovery",
-                description = "Boots straight into recovery mode",
-                onClick = onRestartRecovery,
-                blurEnabled = blurEnabled
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            RestartChoiceRow(
-                icon = Icons.Rounded.Settings,
-                label = "Reboot to Bootloader",
-                description = "Boots into bootloader mode",
-                onClick = onRestartBootloader,
-                blurEnabled = blurEnabled
-            )
+            actions.forEachIndexed { index, action ->
+                if (index > 0) Spacer(Modifier.height(12.dp))
+                val choice = restartChoice(action)
+                RestartChoiceRow(
+                    icon = choice.icon,
+                    label = stringResource(choice.label),
+                    description = stringResource(choice.description),
+                    enabled = action.isEnabled(),
+                    onClick = { onActionClick(action) },
+                    blurEnabled = blurEnabled
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -1116,7 +670,7 @@ private fun RestartChoiceMenu(
                 ),
                 modifier = Modifier.height(44.dp)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         }
     }
@@ -1127,11 +681,13 @@ private fun RestartChoiceRow(
     icon: ImageVector,
     label: String,
     description: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     blurEnabled: Boolean = false
 ) {
     val haptic = rememberHapticClick()
     Surface(
+        enabled = enabled,
         onClick = {
             haptic()
             onClick()
@@ -1173,6 +729,288 @@ private fun RestartChoiceRow(
 }
 
 @Composable
+private fun ActionMenu(
+    title: String,
+    actions: List<Action>,
+    onActionClick: (Action) -> Unit,
+    onBack: () -> Unit,
+    blurEnabled: Boolean
+) {
+    Surface(
+        modifier = Modifier
+            .width(320.dp)
+            .padding(16.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .pointerInput(Unit) { detectTapGestures { } },
+        shape = RoundedCornerShape(32.dp),
+        color = menuCardColor(blurEnabled),
+        tonalElevation = if (blurEnabled) 0.dp else 6.dp,
+        shadowElevation = if (blurEnabled) 0.dp else 8.dp,
+        border = menuCardBorder(blurEnabled)
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            actions.forEach { action ->
+                PillActionRow(action, { onActionClick(action) }, blurEnabled = blurEnabled)
+            }
+            TextButton(onClick = onBack) { Text(stringResource(R.string.cancel)) }
+        }
+    }
+}
+
+@Composable
+private fun PowerMenuCard(
+    actions: List<Action>,
+    onActionClick: (Action) -> Unit,
+    onActionLongClick: (Action) -> Unit,
+    onRingerModeChanged: () -> Unit,
+    blurEnabled: Boolean,
+    showRestartOptions: Boolean = false,
+    onBack: (() -> Unit)? = null
+) {
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val (gridActions, rowActions) = remember(actions) { actions.partition(::isGridAction) }
+    val columns = if (isLandscape) 4 else 2
+    val haptic = rememberHapticClick()
+
+    Surface(
+        modifier = Modifier
+            .widthIn(max = 300.dp)
+            .padding(16.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .pointerInput(Unit) { detectTapGestures { } },
+        shape = RoundedCornerShape(32.dp),
+        color = menuCardColor(blurEnabled),
+        tonalElevation = if (blurEnabled) 0.dp else 6.dp,
+        shadowElevation = if (blurEnabled) 0.dp else 10.dp,
+        border = if (blurEnabled) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
+        } else {
+            menuCardBorder(false)
+        }
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .then(if (isLandscape) Modifier.width(420.dp) else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            gridActions.chunked(columns).forEach { gridRow ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    gridRow.forEach { action ->
+                        SquareActionTile(
+                            action = action,
+                            showRestartOptions = showRestartOptions,
+                            onClick = {
+                                haptic()
+                                onActionClick(action)
+                            },
+                            onLongClick = if (action is LongPressAction) {
+                                { onActionLongClick(action) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.weight(1f),
+                            blurEnabled = blurEnabled
+                        )
+                    }
+                    repeat(columns - gridRow.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (gridActions.isNotEmpty() && rowActions.isNotEmpty()) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(bottom = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                )
+            }
+
+            rowActions.forEachIndexed { index, action ->
+                if (index > 0) Spacer(Modifier.height(12.dp))
+                if (action is SilentModeTriStateAction) {
+                    val onModeChanged by rememberUpdatedState(onRingerModeChanged)
+                    AndroidView(factory = { context ->
+                        action.createView(null, LayoutInflater.from(context)) { onModeChanged() }
+                    })
+                } else {
+                    PillActionRow(
+                        action = action,
+                        onClick = { onActionClick(action) },
+                        onLongClick = if (action is LongPressAction) {
+                            { onActionLongClick(action) }
+                        } else {
+                            null
+                        },
+                        blurEnabled = blurEnabled
+                    )
+                }
+            }
+
+            if (onBack != null) {
+                TextButton(onClick = onBack) { Text(stringResource(R.string.cancel)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SquareActionTile(
+    action: Action,
+    showRestartOptions: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    blurEnabled: Boolean = false
+) {
+    val context = LocalContext.current
+    val label = if (action is RestartAction) {
+        stringResource(
+            if (showRestartOptions) R.string.global_action_restart_more
+            else com.android.internal.R.string.global_action_restart
+        )
+    } else {
+        getActionLabel(action, context)
+    }
+    val iconBitmap = action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
+    val emergency = action is EmergencyAction
+    val background = if (emergency) VividRed else menuRowColor(blurEnabled)
+    val shape = RoundedCornerShape(28.dp)
+
+    Column(
+        modifier = modifier.combinedClickable(
+            enabled = action.isEnabled(),
+            role = Role.Button,
+            onClick = onClick,
+            onLongClick = onLongClick
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+            shape = shape,
+            color = background
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (emergency) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White,
+                        modifier = Modifier.size(52.dp)
+                    ) {}
+                }
+                if (iconBitmap != null) {
+                    Icon(
+                        bitmap = iconBitmap,
+                        contentDescription = null,
+                        modifier = Modifier.size(30.dp),
+                        tint = if (emergency) VividRed else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun PillActionRow(
+    action: Action,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    blurEnabled: Boolean = false
+) {
+    val context = LocalContext.current
+    val label = getActionLabel(action, context, confirmation = true)
+    val iconBitmap = action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
+    val haptic = rememberHapticClick()
+
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = if (blurEnabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).combinedClickable(
+                enabled = action.isEnabled(),
+                role = Role.Button,
+                onClick = {
+                    haptic()
+                    onClick()
+                },
+                onLongClick = onLongClick
+            ).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (iconBitmap != null) {
+                Icon(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun menuCardColor(blurEnabled: Boolean): Color =
+    if (blurEnabled) {
+        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.58f)
+    } else {
+        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.92f)
+    }
+
+@Composable
+private fun menuCardBorder(blurEnabled: Boolean) =
+    if (blurEnabled) {
+        BorderStroke(
+            1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.37f)
+        )
+    } else {
+        BorderStroke(
+            1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        )
+    }
+
+@Composable
+private fun menuRowColor(blurEnabled: Boolean): Color =
+    if (blurEnabled) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+
+@Composable
 private fun sliderTrackColor(blurEnabled: Boolean): Color =
     if (blurEnabled) {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
@@ -1196,27 +1034,26 @@ private fun ConfirmationSliderView(
     var hasFiredThresholdHaptic by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val thumbInset = 10.dp
+    val thumbSize = 56.dp
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val view = LocalView.current
     val cancelHaptic = rememberHapticClick()
+    val confirm by rememberUpdatedState(onConfirm)
 
-    val isDark = isSystemInDarkTheme()
-    val textColor = if (isDark) Color.White else Color.Black
-
+    val titleColor = if (isSystemInDarkTheme()) Color.White else Color.Black
     Column(
-        modifier = Modifier
-            .width(320.dp)
-            .padding(16.dp)
-            .pointerInput(Unit) { detectTapGestures { } },
+        modifier = Modifier.width(320.dp).padding(16.dp)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-
-        Spacer(modifier = Modifier.height(32.dp))
-
+        Spacer(Modifier.height(32.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            color = textColor
+            color = titleColor,
+            textAlign = TextAlign.Center
         )
 
         Box(
@@ -1236,7 +1073,14 @@ private fun ConfirmationSliderView(
                 )
                 .padding(thumbInset)
                 .onGloballyPositioned { coordinates ->
-                    maxOffsetPx = coordinates.size.width - with(density) { 56.dp.toPx() }
+                    maxOffsetPx = (coordinates.size.width - with(density) { thumbSize.toPx() })
+                        .coerceAtLeast(0f)
+                }
+                .semantics(mergeDescendants = true) {
+                    customActions = listOf(CustomAccessibilityAction(title) {
+                        confirm()
+                        true
+                    })
                 },
             contentAlignment = Alignment.CenterStart
         ) {
@@ -1254,23 +1098,28 @@ private fun ConfirmationSliderView(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(offsetX.roundToInt(), 0) }
-                    .size(56.dp)
+                    .size(thumbSize)
                     .clip(CircleShape)
                     .background(color)
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragEnd = {
-                                if (maxOffsetPx > 0 && offsetX / maxOffsetPx > threshold) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                    onConfirm()
-                                } else {
-                                    offsetX = 0f
-                                }
+                    .pointerInput(isRtl) {
+                        detectHorizontalDragGestures(
+                            onDragCancel = {
+                                offsetX = 0f
                                 hasFiredThresholdHaptic = false
                             },
-                            onDrag = { change, dragAmount ->
+                            onDragEnd = {
+                                val confirmed = maxOffsetPx > 0 && offsetX / maxOffsetPx > threshold
+                                offsetX = 0f
+                                hasFiredThresholdHaptic = false
+                                if (confirmed) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                    confirm()
+                                }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
-                                offsetX = (offsetX + dragAmount.x).coerceIn(0f, maxOffsetPx)
+                                val delta = if (isRtl) -dragAmount else dragAmount
+                                offsetX = (offsetX + delta).coerceIn(0f, maxOffsetPx)
                                 val pastThreshold = maxOffsetPx > 0 && offsetX / maxOffsetPx > threshold
                                 if (pastThreshold && !hasFiredThresholdHaptic) {
                                     hasFiredThresholdHaptic = true
@@ -1300,7 +1149,7 @@ private fun ConfirmationSliderView(
             }
         ) {
             Text(
-                text = "Cancel",
+                text = stringResource(R.string.cancel),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelLarge
             )
@@ -1310,107 +1159,98 @@ private fun ConfirmationSliderView(
 
 @Composable
 private fun TwoWaySlider(
-    upLabel: String,
-    downLabel: String,
-    upColor: Color,
+    upLabel: String?,
+    downLabel: String?,
+    color: Color,
     icon: ImageVector,
-    onUp: () -> Unit,
-    onDown: () -> Unit,
+    onUp: (() -> Unit)?,
+    onDown: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
-    val thumbSizeDp = 72.dp
-    val trackHeightDp = 280.dp
+    val thumbSize = 72.dp
+    val currentOnUp by rememberUpdatedState(onUp)
+    val currentOnDown by rememberUpdatedState(onDown)
     var offsetY by remember { mutableFloatStateOf(0f) }
     var maxOffsetPx by remember { mutableFloatStateOf(0f) }
-    var hasFiredThreshold by remember { mutableStateOf(false) }
-    var fired by remember { mutableStateOf(false) }
+    var pastThreshold by remember { mutableStateOf(false) }
     val threshold = 0.7f
 
     val animatedOffsetY by animateFloatAsState(
         targetValue = offsetY,
-        animationSpec = if (fired) tween(0) else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "slider_thumb_offset"
     )
+    val accessibilityActions = buildList {
+        if (upLabel != null && onUp != null) {
+            add(CustomAccessibilityAction(upLabel) {
+                onUp()
+                true
+            })
+        }
+        if (downLabel != null && onDown != null) {
+            add(CustomAccessibilityAction(downLabel) {
+                onDown()
+                true
+            })
+        }
+    }
 
     Column(
-        modifier = modifier.width(140.dp),
+        modifier = modifier.width(140.dp).semantics(mergeDescendants = true) {
+            customActions = accessibilityActions
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-
+        SliderDirectionLabel(upLabel, up = true)
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 36.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Text(
-                text = "Slide up: $upLabel",
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .width(thumbSizeDp + 7.dp)
-                .height(trackHeightDp)
+                .width(thumbSize + 7.dp)
+                .height(280.dp)
                 .clip(RoundedCornerShape(48.dp))
-                .background(upColor.copy(alpha = 0.22f))
-                .border(
-                    width = 1.dp,
-                    color = upColor.copy(alpha = 0.48f),
-                    shape = RoundedCornerShape(48.dp)
-                )
+                .background(color.copy(alpha = 0.22f))
+                .border(1.dp, color.copy(alpha = 0.48f), RoundedCornerShape(48.dp))
                 .onGloballyPositioned { coordinates ->
-                    maxOffsetPx = coordinates.size.height / 2f -
-                        with(density) { (thumbSizeDp / 2).toPx() } -
-                        with(density) { 8.dp.toPx() }
+                    maxOffsetPx = with(density) {
+                        ((coordinates.size.height - thumbSize.toPx()) / 2 - 8.dp.toPx())
+                            .coerceAtLeast(0f)
+                    }
                 }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragEnd = {
-                            val progress = if (maxOffsetPx > 0) -offsetY / maxOffsetPx else 0f
-                            when {
-                                progress > threshold -> {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                    fired = true
-                                    offsetY = -maxOffsetPx
-                                    onUp()
-                                }
-                                progress < -threshold -> {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                    fired = true
-                                    offsetY = maxOffsetPx
-                                    onDown()
-                                }
-                                else -> {
-                                    fired = false
-                                    offsetY = 0f
-                                }
-                            }
-                            hasFiredThreshold = false
+                .pointerInput(upLabel, downLabel) {
+                    offsetY = 0f
+                    pastThreshold = false
+                    detectVerticalDragGestures(
+                        onDragCancel = {
+                            offsetY = 0f
+                            pastThreshold = false
                         },
-                        onDrag = { change, drag ->
-                            if (fired) return@detectDragGestures
+                        onDragEnd = {
+                            val progress = if (maxOffsetPx > 0f) -offsetY / maxOffsetPx else 0f
+                            val action = when {
+                                progress > threshold -> currentOnUp
+                                progress < -threshold -> currentOnDown
+                                else -> null
+                            }
+                            offsetY = 0f
+                            pastThreshold = false
+                            if (action != null) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                action()
+                            }
+                        },
+                        onVerticalDrag = { change, drag ->
                             change.consume()
-                            offsetY = (offsetY + drag.y).coerceIn(-maxOffsetPx, maxOffsetPx)
-                            val past = maxOffsetPx > 0 &&
-                                kotlin.math.abs(offsetY) / maxOffsetPx > threshold
-                            if (past && !hasFiredThreshold) {
-                                hasFiredThreshold = true
+                            val min = if (currentOnUp != null) -maxOffsetPx else 0f
+                            val max = if (currentOnDown != null) maxOffsetPx else 0f
+                            offsetY = (offsetY + drag).coerceIn(min, max)
+                            val past = kotlin.math.abs(offsetY) > threshold * maxOffsetPx
+                            if (past != pastThreshold) {
+                                pastThreshold = past
                                 view.performHapticFeedback(
-                                    HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                                )
-                            } else if (!past && hasFiredThreshold) {
-                                hasFiredThreshold = false
-                                view.performHapticFeedback(
-                                    HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                                    if (past) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                                    else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
                                 )
                             }
                         }
@@ -1418,51 +1258,49 @@ private fun TwoWaySlider(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
-                contentDescription = null,
-                tint = upColor.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 12.dp)
-                    .size(18.dp)
-            )
-
-            Icon(
-                imageVector = Icons.Rounded.KeyboardDoubleArrowDown,
-                contentDescription = null,
-                tint = upColor.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp)
-                    .size(18.dp)
-            )
+            if (upLabel != null) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
+                    contentDescription = null,
+                    tint = color.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(18.dp)
+                )
+            }
+            if (downLabel != null) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardDoubleArrowDown,
+                    contentDescription = null,
+                    tint = color.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(18.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
-                    .size(thumbSizeDp)
-                    .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(upColor),
+                    .size(thumbSize)
+                    .shadow(elevation = 10.dp, shape = CircleShape)
+                    .background(color, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(32.dp)
-                )
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
             }
         }
+        SliderDirectionLabel(downLabel, up = false)
+    }
+}
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 36.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
+@Composable
+private fun SliderDirectionLabel(label: String?, up: Boolean) {
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+        contentAlignment = if (up) Alignment.BottomCenter else Alignment.TopCenter
+    ) {
+        if (label != null) {
             Text(
-                text = "Slide down: $downLabel",
+                text = stringResource(
+                    if (up) R.string.power_menu_slide_up else R.string.power_menu_slide_down,
+                    label
+                ),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.7f)
@@ -1472,58 +1310,77 @@ private fun TwoWaySlider(
 }
 
 @Composable
-fun SliderPowerMenu(
-    onRestart: () -> Unit,
-    onShutdown: () -> Unit,
-    onRestartSystemUi: () -> Unit,
-    onRestartRecovery: () -> Unit,
-    onEmergency: (() -> Unit)?,
-    modifier: Modifier = Modifier
+private fun SliderPowerMenu(
+    restart: Action?,
+    shutdown: Action?,
+    systemUi: Action?,
+    recovery: Action?,
+    emergency: Action?,
+    onActionClick: (Action) -> Unit,
+    onRestartOptions: (() -> Unit)?,
+    onMoreActions: (() -> Unit)?
 ) {
+    val context = LocalContext.current
+    val haptic = rememberHapticClick()
+    val onClick: (Action) -> Unit = { action ->
+        haptic()
+        onActionClick(action)
+    }
+
     Column(
-        modifier = modifier.padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = Modifier
+            .padding(16.dp)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Text(
-            text = "Power Options",
+            text = stringResource(R.string.power_menu_options),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
-        Spacer(modifier = Modifier.height(20.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TwoWaySlider(
-                upLabel = "Restart",
-                downLabel = "Shutdown",
-                upColor = VividRed,
-                icon = Icons.Rounded.PowerSettingsNew,
-                onUp = onRestart,
-                onDown = onShutdown
-            )
-            TwoWaySlider(
-                upLabel = "SystemUI",
-                downLabel = "Recovery",
-                upColor = Color(0xFF4285F4),
-                icon = Icons.Rounded.Android,
-                onUp = onRestartSystemUi,
-                onDown = onRestartRecovery
-            )
+            if (restart != null || shutdown != null) {
+                TwoWaySlider(
+                    upLabel = restart?.let { getActionLabel(it, context, confirmation = true) },
+                    downLabel = shutdown?.let { getActionLabel(it, context) },
+                    color = VividRed,
+                    icon = Icons.Rounded.PowerSettingsNew,
+                    onUp = restart?.let { { onActionClick(it) } },
+                    onDown = shutdown?.let { { onActionClick(it) } }
+                )
+            }
+            if (systemUi != null || recovery != null) {
+                TwoWaySlider(
+                    upLabel = systemUi?.let { getActionLabel(it, context) },
+                    downLabel = recovery?.let { getActionLabel(it, context) },
+                    color = Color(0xFF4285F4),
+                    icon = Icons.Rounded.Android,
+                    onUp = systemUi?.let { { onActionClick(it) } },
+                    onDown = recovery?.let { { onActionClick(it) } }
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        if (onEmergency != null) {
+        if (onRestartOptions != null) {
+            Button(onClick = onRestartOptions) {
+                Text(stringResource(R.string.power_menu_restart_options))
+            }
+        }
+        if (onMoreActions != null) {
+            Button(onClick = onMoreActions) { Text(stringResource(R.string.power_menu_more_actions)) }
+        }
+        if (emergency != null) {
             TextButton(
-                onClick = onEmergency,
                 shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = VividRed,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.height(44.dp)
+                modifier = Modifier.height(44.dp),
+                onClick = { onClick(emergency) },
+                colors = ButtonDefaults.buttonColors(containerColor = VividRed, contentColor = Color.White)
             ) {
-                Text("Emergency")
+                Text(getActionLabel(emergency, context))
             }
         }
     }
