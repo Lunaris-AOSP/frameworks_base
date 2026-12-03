@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 
 data class NowPlayingMediaState(
+    val syncedLyrics: List<com.android.systemui.statusbar.phone.LyricsFetcher.LyricLine> = emptyList(),
+    val lyricIndex: Int = -1,
+    val plainLyrics: String = "",
     val track: String = "",
     val artist: String = "",
     val isPlaying: Boolean = false,

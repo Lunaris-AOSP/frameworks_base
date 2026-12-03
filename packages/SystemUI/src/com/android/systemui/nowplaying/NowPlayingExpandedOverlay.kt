@@ -44,6 +44,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -366,6 +371,8 @@ private fun NowPlayingMediaCard(
     val onCard = OnCardPrimary
     val onCardSub = OnCardSecondary
 
+    var showLyrics by remember(state.track, state.artist, state.packageName) { mutableStateOf(false) }
+    val hasLyrics = state.syncedLyrics.isNotEmpty() || state.plainLyrics.isNotBlank()
     var showVolumeSlider by remember { mutableStateOf(false) }
 
     Surface(
@@ -444,7 +451,35 @@ private fun NowPlayingMediaCard(
                 }
             }
 
-            Column(
+            if (hasLyrics) {
+                TextButton(onClick = { showLyrics = !showLyrics }) {
+                    Text(stringResource(if (showLyrics) R.string.now_playing_hide_lyrics else R.string.now_playing_lyrics))
+                }
+            }
+            if (hasLyrics && showLyrics) {
+                val listState = rememberLazyListState()
+                LaunchedEffect(state.lyricIndex) {
+                    if (state.lyricIndex >= 0) listState.animateScrollToItem((state.lyricIndex - 1).coerceAtLeast(0))
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).padding(horizontal = SpaceXxl),
+                    verticalArrangement = Arrangement.spacedBy(SpaceMd),
+                ) {
+                    if (state.syncedLyrics.isEmpty()) {
+                        item { Text(state.plainLyrics, color = onCard) }
+                    } else {
+                        items(state.syncedLyrics.size) { index ->
+                            Text(
+                                state.syncedLyrics[index].text,
+                                color = if (index == state.lyricIndex) accent else onCardSub,
+                                style = if (index == state.lyricIndex) MaterialTheme.typography.titleMedium
+                                    else MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tonalBg.copy(alpha = 0.5f))
