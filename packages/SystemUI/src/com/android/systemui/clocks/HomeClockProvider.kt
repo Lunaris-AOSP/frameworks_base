@@ -52,6 +52,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.window.InputTransferToken
 import android.window.SurfaceSyncGroup
+import com.android.app.animation.Interpolators
 import com.android.systemui.Dependency
 import com.android.systemui.res.R
 import com.android.systemui.shared.system.ActivityManagerWrapper
@@ -59,6 +60,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.InteractionBoost
+import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.clockmaker.ClockViewTransform
 import org.lunaris.clockmaker.DynamicClockSettings
 import java.lang.ref.WeakReference
@@ -265,6 +267,7 @@ class HomeClockProvider : ContentProvider() {
         val view: WeakReference<ClockStyle>,
         val bounds: RectF,
         val layoutBounds: RectF?,
+        val face: ClockStyle.HomeClockFace?,
         val morph: ClockStyle.HomeClockMorph?,
         val global: Matrix,
         val animationMatrix: Matrix?,
@@ -324,16 +327,19 @@ class HomeClockProvider : ContentProvider() {
                     postTranslate(screenX.toFloat(), screenY.toFloat())
                 }
                 val animation = clock.animationMatrix?.let(::Matrix)
-                return ClockSnapshot(WeakReference(clock), bounds, layoutBounds, clock.captureHomeClockMorph(),
-                    global, animation, alpha,
-                    screenX, screenY)
+                return ClockSnapshot(WeakReference(clock), bounds, layoutBounds, clock.homeClockFace(),
+                    clock.captureHomeClockMorph(), global, animation, alpha, screenX, screenY)
             }
         }
     }
 
-    private class ClockTransform(val snapshot: ClockSnapshot) {
+    private class ClockTransform(val snapshot: ClockSnapshot, private val staticParent: Boolean = true) {
         val contentBounds = RectF()
         private var changed = false
+        private var hasAppliedMatrix = false
+        private val lastBounds = RectF()
+        private var lastAlpha = Float.NaN
+        private var lastUseLayoutBounds = false
         private val inverseLocal = Matrix()
         private val parent = Matrix()
         private val inverseParent = Matrix()
@@ -342,6 +348,17 @@ class HomeClockProvider : ContentProvider() {
 
         fun apply(bounds: RectF, alpha: Float, useLayoutBounds: Boolean = false): Boolean {
             val view = snapshot.view.get()?.takeIf { it.isAttachedToWindow } ?: return false
+            val targetAlpha = snapshot.alpha * alpha
+            if (targetAlpha <= 0f) {
+                if (view.alpha != 0f) view.alpha = 0f
+                lastAlpha = 0f
+                changed = true
+                return true
+            }
+            if (staticParent && hasAppliedMatrix && lastUseLayoutBounds == useLayoutBounds &&
+                lastBounds == bounds && lastAlpha == targetAlpha && view.alpha == targetAlpha) {
+                return true
+            }
             if (!view.matrix.invert(inverseLocal)) return false
             if (!ClockViewTransform.toGlobal(view, parent, view)) return false
             parent.postTranslate(snapshot.screenX.toFloat(), snapshot.screenY.toFloat())
@@ -354,11 +371,15 @@ class HomeClockProvider : ContentProvider() {
             transform.preConcat(snapshot.global)
             transform.preConcat(inverseLocal)
             transform.postConcat(inverseParent)
-            if (!changed || appliedMatrix != transform) {
+            if (!hasAppliedMatrix || appliedMatrix != transform) {
                 view.animationMatrix = transform
                 appliedMatrix.set(transform)
+                hasAppliedMatrix = true
             }
-            view.alpha = snapshot.alpha * alpha
+            if (view.alpha != targetAlpha) view.alpha = targetAlpha
+            lastBounds.set(bounds)
+            lastAlpha = targetAlpha
+            lastUseLayoutBounds = useLayoutBounds
             changed = true
             return true
         }
@@ -369,6 +390,8 @@ class HomeClockProvider : ContentProvider() {
                 it.animationMatrix = snapshot.animationMatrix
                 it.alpha = snapshot.alpha
             }
+            hasAppliedMatrix = false
+            lastAlpha = Float.NaN
             changed = false
         }
     }
@@ -396,15 +419,24 @@ class HomeClockProvider : ContentProvider() {
     private class ClockTransition(val source: ClockSnapshot, val picture: HomeClockPicture) {
         val from = RectF(source.bounds)
         val bounds = RectF(from)
+        val pictureBounds = RectF(from)
+        val targetBounds = RectF(from)
         private val layoutFrom = RectF(source.layoutBounds ?: from)
         val layoutBounds = RectF(layoutFrom)
         var progress = 0f
+            private set
+        var dynamicTransition = false
+            private set
+        var dynamicPictureAlpha = 1f
+            private set
+        var dynamicTargetAlpha = 0f
             private set
         var overlay: HomeClockTransitionOverlay? = null
         var home: Session? = null
         var pendingHome: Session? = null
         private var destination: RectF? = null
         private var layoutDestination: RectF? = null
+        private var destinationFace: ClockStyle.HomeClockFace? = null
         val hasDestination: Boolean
             get() = destination != null
         private var destinationFromLauncher = false
@@ -414,10 +446,12 @@ class HomeClockProvider : ContentProvider() {
         private var originCaptured = false
         private var overlayTarget: ClockTransform? = null
         private var overlayMorphs = false
+        private var morphsLayouts = false
+        private var dynamicSourceIsTaller = true
         private var bridgePicture = picture
         private var bridgeIsHome = false
         private val pictures = mutableListOf(picture)
-        private val sourceTransform = ClockTransform(source)
+        private val sourceTransform = ClockTransform(source, staticParent = false)
         private var sourceHidden = false
         private var closed = false
         private var sourceTree: ViewTreeObserver? = null
@@ -441,21 +475,42 @@ class HomeClockProvider : ContentProvider() {
             }
         }
 
+        fun markMorphing() {
+            if (!morphsLayouts) {
+                morphsLayouts = true
+                dynamicTransition = false
+            }
+        }
+
+        fun canHandoffToHome(amount: Float): Boolean =
+            amount >= APPEARANCE_HANDOFF && (!dynamicTransition || dynamicPictureAlpha <= 0f)
+
         fun updateSource(request: UnlockTransition) {
             if (closed || transition !== request) return
             source.view.get()?.setGlassTransitionAmount(unlockBlurAmount(request))
-            if (!sourceHidden && request.started) sourceTransform.apply(bounds, 1f)
+            if (!sourceHidden && request.started) {
+                if (dynamicTransition) sourceTransform.apply(pictureBounds, dynamicPictureAlpha)
+                else sourceTransform.apply(bounds, 1f)
+            }
         }
 
         fun setDestination(snapshot: ClockSnapshot, request: UnlockTransition, fromLauncher: Boolean) {
             if (destinationFromLauncher && !fromLauncher) return
             destinationFromLauncher = fromLauncher
+            destinationFace = snapshot.face
             val value = snapshot.bounds
             val previous = destination
+            val nextDynamic = !bridgeIsHome && !morphsLayouts && !overlayMorphs &&
+                isDynamicFaceTransition(source.face, destinationFace)
+            dynamicTransition = nextDynamic
+            dynamicSourceIsTaller = from.height() >= value.height()
             if (previous != null && abs(previous.left - value.left) < 0.5f &&
                 abs(previous.top - value.top) < 0.5f &&
                 abs(previous.right - value.right) < 0.5f &&
-                abs(previous.bottom - value.bottom) < 0.5f && layoutDestination == snapshot.layoutBounds) return
+                abs(previous.bottom - value.bottom) < 0.5f && layoutDestination == snapshot.layoutBounds) {
+                updateBounds(request.amount)
+                return
+            }
             if (previous != null && request.started) {
                 updateBounds(request.amount)
                 anchor.set(bounds)
@@ -482,6 +537,38 @@ class HomeClockProvider : ContentProvider() {
                     if (returningToOrigin) layoutFrom else layoutAnchor,
                     if (returningToOrigin) layoutAnchor else target, fraction)
             }
+            if (dynamicTransition) {
+                val dynamicProgress = dynamicMotion.getInterpolation(amount)
+                val faceFraction = when {
+                    dynamicProgress <= 0f -> 0f
+                    dynamicProgress >= 1f -> 1f
+                    dynamicSourceIsTaller -> (dynamicProgress / DYNAMIC_FACE_WINDOW).coerceIn(0f, 1f)
+                    else -> ((dynamicProgress - (1f - DYNAMIC_FACE_WINDOW)) / DYNAMIC_FACE_WINDOW).coerceIn(0f, 1f)
+                }
+                val dx = to.centerX() - from.centerX()
+                val dy = to.centerY() - from.centerY()
+                val outScale = 1f + (DYNAMIC_SCALE_MIN - 1f) * faceFraction
+                val inScale = DYNAMIC_SCALE_MIN + (1f - DYNAMIC_SCALE_MIN) * faceFraction
+                transformBounds(pictureBounds, from, outScale,
+                    dx * dynamicProgress * DYNAMIC_DRIFT_FACTOR, dy * dynamicProgress * DYNAMIC_DRIFT_FACTOR)
+                transformBounds(targetBounds, to, inScale,
+                    -dx * (1f - dynamicProgress) * DYNAMIC_DRIFT_FACTOR, -dy * (1f - dynamicProgress) * DYNAMIC_DRIFT_FACTOR)
+                dynamicPictureAlpha = 1f - faceFraction
+                dynamicTargetAlpha = faceFraction
+            } else {
+                pictureBounds.set(bounds)
+                targetBounds.set(bounds)
+                dynamicPictureAlpha = 1f
+                dynamicTargetAlpha = 1f
+            }
+        }
+
+        private fun transformBounds(result: RectF, base: RectF, scale: Float, tx: Float, ty: Float) {
+            val cx = base.centerX() + tx
+            val cy = base.centerY() + ty
+            val halfW = base.width() * scale * 0.5f
+            val halfH = base.height() * scale * 0.5f
+            result.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
         }
 
         private fun interpolateBounds(result: RectF, start: RectF, end: RectF, fraction: Float) {
@@ -501,28 +588,39 @@ class HomeClockProvider : ContentProvider() {
             if (overlayTarget == null) {
                 ClockSnapshot.capture(layer.clock, alpha = 1f)?.let {
                     overlayTarget = ClockTransform(it)
-                    setDestination(it, request, false)
-                    overlayMorphs = source.layoutBounds != null && it.layoutBounds != null &&
+                    overlayMorphs = !bridgeIsHome && source.layoutBounds != null && it.layoutBounds != null &&
                         source.morph?.let(layer.clock::prepareHomeClockTransition) == true
+                    if (overlayMorphs) markMorphing()
+                    setDestination(it, request, false)
                 }
             }
             if (overlayMorphs) layer.clock.setHomeClockTransition(progress)
-            val appearance = if (overlayTarget == null) 0f else if (overlayMorphs || bridgeIsHome) 1f else
-                (request.amount / APPEARANCE_HANDOFF).coerceIn(0f, 1f)
+            layer.useAdditiveBlend = !dynamicTransition
             val previousAlpha = layer.pictureAlpha
-            val changedBounds = layer.bounds != bounds
-            layer.bounds.set(bounds)
+            val nextPictureBounds = if (dynamicTransition) pictureBounds else bounds
+            val changedBounds = layer.bounds != nextPictureBounds
+            layer.bounds.set(nextPictureBounds)
             val target = overlayTarget
+            val targetRect = when {
+                overlayMorphs -> layoutBounds
+                dynamicTransition -> targetBounds
+                else -> bounds
+            }
+            val appearance = if (target == null) 0f else when {
+                overlayMorphs || bridgeIsHome -> 1f
+                dynamicTransition -> dynamicTargetAlpha
+                else -> (request.amount / APPEARANCE_HANDOFF).coerceIn(0f, 1f)
+            }
             val alpha = if (overlayMorphs) source.alpha + (1f - source.alpha) * progress else appearance
-            if (target != null && target.apply(if (overlayMorphs) layoutBounds else bounds, alpha, overlayMorphs)) {
-                layer.pictureAlpha = 1f - appearance
-                layer.clockPadding = layer.clock.transitionPadding * maxOf(
-                    bounds.width() / target.contentBounds.width(),
-                    bounds.height() / target.contentBounds.height(),
+            if (target != null && target.apply(targetRect, alpha, overlayMorphs)) {
+                layer.pictureAlpha = if (dynamicTransition) dynamicPictureAlpha else 1f - appearance
+                layer.clockPadding = if (target.contentBounds.isEmpty) 0f else layer.clock.transitionPadding * maxOf(
+                    targetRect.width() / target.contentBounds.width(),
+                    targetRect.height() / target.contentBounds.height(),
                 )
             } else {
                 layer.clock.alpha = 0f
-                layer.pictureAlpha = 1f
+                layer.pictureAlpha = if (dynamicTransition) dynamicPictureAlpha else 1f
             }
             if (changedBounds || previousAlpha != layer.pictureAlpha) layer.invalidate()
         }
@@ -548,6 +646,7 @@ class HomeClockProvider : ContentProvider() {
                                 originCaptured = true
                                 if (!request.started) {
                                     from.set(start)
+                                    destination?.let { dynamicSourceIsTaller = from.height() >= it.height() }
                                     source.view.get()?.clockLayoutBounds()?.let {
                                         layoutFrom.set(it)
                                         layoutBounds.set(it)
@@ -621,6 +720,7 @@ class HomeClockProvider : ContentProvider() {
             session.capturePicture()?.let {
                 bridgePicture = it
                 bridgeIsHome = true
+                dynamicTransition = false
                 pictures.add(it)
             }
             home = null
@@ -774,21 +874,31 @@ class HomeClockProvider : ContentProvider() {
                 clock.alpha = 0f
                 ClockSnapshot.capture(clock, viewport.x, viewport.y, clockAlpha)?.let {
                     target = ClockTransform(it)
-                    movement.setDestination(it, current, true)
                     morphs = movement.source.layoutBounds != null && it.layoutBounds != null &&
                         movement.source.morph?.let(clock::prepareHomeClockTransition) == true
+                    if (morphs) movement.markMorphing()
+                    movement.setDestination(it, current, true)
                 }
             }
-            if (morphs) clock.setHomeClockTransition(movement.progress)
             val visible = movement.home === this || movement.pendingHome === this
+            if (visible && morphs) clock.setHomeClockTransition(movement.progress)
             val alpha = if (visible) {
-                if (morphs) movement.source.alpha + (1f - movement.source.alpha) * movement.progress else 1f
+                when {
+                    morphs -> movement.source.alpha + (1f - movement.source.alpha) * movement.progress
+                    movement.dynamicTransition -> movement.dynamicTargetAlpha
+                    else -> 1f
+                }
             } else 0f
-            target?.apply(if (morphs) movement.layoutBounds else movement.bounds, alpha, morphs)
+            val targetRect = when {
+                morphs -> movement.layoutBounds
+                movement.dynamicTransition -> movement.targetBounds
+                else -> movement.bounds
+            }
+            target?.apply(targetRect, alpha, morphs)
             if (attached && interactive && contentVisible && shadeAlpha > 0f &&
                 current.started && current.keyguardGone &&
                 current.timing?.unlocked != false &&
-                current.amount >= APPEARANCE_HANDOFF && movement.home == null &&
+                movement.canHandoffToHome(current.amount) && movement.home == null &&
                 movement.pendingHome == null && movement.overlay?.ready == true &&
                 target != null && isHomeUnderneath(context)) {
                 handoff(current, movement)
@@ -799,8 +909,18 @@ class HomeClockProvider : ContentProvider() {
             val layer = movement.overlay ?: return
             movement.pendingHome = this
             movement.updateOverlay(current)
-            val alpha = if (morphs) movement.source.alpha + (1f - movement.source.alpha) * movement.progress else 1f
-            if (target?.apply(if (morphs) movement.layoutBounds else movement.bounds, alpha, morphs) != true) {
+            if (morphs) clock.setHomeClockTransition(movement.progress)
+            val alpha = when {
+                morphs -> movement.source.alpha + (1f - movement.source.alpha) * movement.progress
+                movement.dynamicTransition -> movement.dynamicTargetAlpha
+                else -> 1f
+            }
+            val targetRect = when {
+                morphs -> movement.layoutBounds
+                movement.dynamicTransition -> movement.targetBounds
+                else -> movement.bounds
+            }
+            if (target?.apply(targetRect, alpha, morphs) != true) {
                 movement.pendingHome = null
                 return
             }
@@ -858,13 +978,18 @@ class HomeClockProvider : ContentProvider() {
         private const val TAG = "HomeClockProvider"
         private const val LAUNCHER_PACKAGE = "com.android.launcher3"
         private const val APPEARANCE_HANDOFF = 0.3f
+        private const val DYNAMIC_FACE_WINDOW = 0.4f
+        private const val DYNAMIC_SCALE_MIN = 0.92f
+        private const val DYNAMIC_DRIFT_FACTOR = 0.15f
         private const val UNLOCK_DURATION = 633L
+        private const val UNLOCK_BOOST_DURATION_MS = 800
         private const val GLASS_UNLOCK_BOOST_DURATION_MS = 1000
         private val main = Handler(Looper.getMainLooper())
         private val sessions = mutableSetOf<Session>()
         private val viewports = mutableMapOf<Int, HomeClockViewport>()
         private val unlockEligible = mutableMapOf<Int, Boolean>()
         private val motion = PathInterpolator(0.2f, 0f, 0f, 1f)
+        private val dynamicMotion = Interpolators.FAST_OUT_SLOW_IN
         private var providerContext: Context? = null
         private var keyguardStateController: KeyguardStateController? = null
         private var transition: UnlockTransition? = null
@@ -950,6 +1075,15 @@ class HomeClockProvider : ContentProvider() {
             top.packageName == LAUNCHER_PACKAGE && home.packageName == LAUNCHER_PACKAGE &&
                 top.className == (home.targetActivity ?: home.name)
         }.getOrDefault(false)
+
+        private fun isDynamicFaceTransition(
+            from: ClockStyle.HomeClockFace?,
+            to: ClockStyle.HomeClockFace?,
+        ): Boolean {
+            if (from == null || to == null) return false
+            return from.style != to.style || from.small != to.small ||
+                (from.style == ClockDesign.STYLE && from.design != to.design)
+        }
 
         private fun onMain(action: () -> Unit) {
             if (Looper.myLooper() == main.looper) action() else main.post { action() }
@@ -1108,9 +1242,9 @@ class HomeClockProvider : ContentProvider() {
                 .getOrNull() ?: return@onMain
             if (!isEnabled(userContext, uid) || !isHomeUnderneath(userContext)) return@onMain
             val mainPageOnly = isMainPageOnly(userContext, user)
-            if (clocks.any { it.hasGlassEffects }) {
-                InteractionBoost.request(GLASS_UNLOCK_BOOST_DURATION_MS)
-            }
+            InteractionBoost.request(
+                if (clocks.any { it.hasGlassEffects }) GLASS_UNLOCK_BOOST_DURATION_MS else UNLOCK_BOOST_DURATION_MS,
+            )
             val pictures = clocks.mapNotNull { clock ->
                 val displayId = clock.display?.displayId ?: return@mapNotNull null
                 if (mainPageOnly && unlockEligible[displayId] == false) return@mapNotNull null

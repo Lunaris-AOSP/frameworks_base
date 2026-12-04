@@ -111,9 +111,32 @@ class ClockStyle @JvmOverloads constructor(
     private var isDynamicFace = false
     private var layoutProfile: ClockLayoutProfile? = null
     private var applyingLayoutProfile = false
-    internal data class HomeClockMorph(val design: ClockDesign, val values: Map<String, String?>, val rotation: Float,
-        val tiltX: Float, val tiltY: Float, val cameraDistance: Float)
+    internal data class MorphVisuals(
+        val gradient: Boolean,
+        val gradientStart: Int,
+        val gradientEnd: Int,
+        val gradientAnchorY: Int,
+        val gradientRadius: Int,
+        val weather: Boolean,
+        val digitAlignment: ClockDigitAlignment,
+        val shadow: Boolean,
+        val shadowColor: Int,
+        val shadowSoftness: Int,
+        val shadowOpacity: Int,
+    )
+    internal data class HomeClockFace(val style: Int, val small: Boolean, val design: ClockDesign?)
+    internal data class HomeClockMorph(
+        val design: ClockDesign,
+        val baseColor: Int,
+        val viewAlpha: Float,
+        val visuals: MorphVisuals,
+        val rotation: Float,
+        val tiltX: Float,
+        val tiltY: Float,
+        val cameraDistance: Float,
+    )
     private var homeMorph: HomeClockMorph? = null
+    private var homeMorphFraction = Float.NaN
     private var homeProfileUserId = -1
     private var layoutAodSource: ClockStyle? = null
     private var layoutAodProgress = 0f
@@ -452,9 +475,23 @@ class ClockStyle @JvmOverloads constructor(
     internal val layoutClockCenterY: Float
         get() = (clockContainer?.top ?: 0) + (currentClockView?.height ?: 0) / 2f
     internal val layoutClockHeight: Int
-        get() = (measuredHeight + if (layoutAodSource != null && clockAodProgress() > 0f)
-            currentClockView?.translationY ?: 0f else 0f).roundToInt()
-            .coerceAtLeast(0)
+        get() {
+            val baseHeight = if (layoutMorphTarget != null) {
+                val frame = clockContainer
+                val view = currentClockView as? ClockDesignView
+                val viewWidth = view?.measuredWidth?.takeIf { it > 0 } ?: view?.width ?: 0
+                if (frame != null && view != null && viewWidth > 0) {
+                    val params = frame.layoutParams as? ViewGroup.MarginLayoutParams
+                    val content = frame.layoutHeightFor(viewWidth, view.contentHeight(viewWidth), true)
+                    (paddingTop + (params?.topMargin ?: 0) + content +
+                        (params?.bottomMargin ?: 0) + paddingBottom)
+                        .coerceAtLeast(suggestedMinimumHeight)
+                } else measuredHeight
+            } else measuredHeight
+            return (baseHeight + if (layoutAodSource != null && clockAodProgress() > 0f)
+                currentClockView?.translationY ?: 0f else 0f).roundToInt()
+                .coerceAtLeast(0)
+        }
     internal val canRenderParallax: Boolean
         get() = parallaxEnabled && !isHomeScreenClock && parallaxIntensityPercent > 0 &&
             clockOpacity > 0 && currentClockView != null
@@ -551,28 +588,53 @@ class ClockStyle @JvmOverloads constructor(
         return true
     }
 
+    internal fun homeClockFace(): HomeClockFace {
+        val renderer = dynamicClockController?.activeClock ?: this
+        val small = renderer.layoutProfile?.small ?: false
+        val design = if (renderer.currentClockView is ClockDesignView) renderer.clockDesign else null
+        return HomeClockFace(renderer.clockStyle, small, design)
+    }
+
+    private fun resolvedMorphVisuals(design: ClockDesign): MorphVisuals {
+        val hasWeather = design.elements.any { it.kind == ClockElementKind.WEATHER }
+        return MorphVisuals(
+            gradient = gradientEnabled,
+            gradientStart = if (gradientEnabled) gradientColorStart else 0,
+            gradientEnd = if (gradientEnabled) gradientColorEnd else 0,
+            gradientAnchorY = if (gradientEnabled) gradientAnchorY else 0,
+            gradientRadius = if (gradientEnabled) gradientRadius else 0,
+            weather = if (hasWeather) makerWeather else false,
+            digitAlignment = digitAlignment,
+            shadow = shadowEnabled,
+            shadowColor = if (shadowEnabled) shadowColor else 0,
+            shadowSoftness = if (shadowEnabled) shadowSoftness else 0,
+            shadowOpacity = if (shadowEnabled) shadowOpacity else 0,
+        )
+    }
+
     internal fun captureHomeClockMorph(): HomeClockMorph? {
         if (isDynamicClockTransitionRunning || isDozing || clockAodProgress() > 0f) return null
         val renderer = dynamicClockController?.activeClock ?: this
         val sourceView = renderer.currentClockView as? ClockDesignView ?: return null
         if (sourceView.width <= 0) return null
-        return HomeClockMorph(renderer.clockDesign, (renderer.layoutProfile?.values ?: renderer.tuningValues).toMap(),
-            sourceView.rotation, sourceView.rotationX, sourceView.rotationY, sourceView.cameraDistance / sourceView.width)
+        return HomeClockMorph(
+            renderer.clockDesign,
+            renderer.resolveClockColor(),
+            sourceView.alpha,
+            renderer.resolvedMorphVisuals(renderer.clockDesign),
+            sourceView.rotation,
+            sourceView.rotationX,
+            sourceView.rotationY,
+            sourceView.cameraDistance / sourceView.width,
+        )
     }
 
     internal fun prepareHomeClockTransition(source: HomeClockMorph): Boolean {
         if (!isHomeScreenClock || currentClockView !is ClockDesignView ||
             !ClockDesignTransition.canMorphLayouts(source.design, clockDesign) ||
-            source.design.elements.zip(clockDesign.elements).none { (from, to) ->
-                from.stretchX != to.stretchX || from.stretchY != to.stretchY ||
-                    from.stretchFromTop != to.stretchFromTop
-            }) return false
-        val placementKeys = setOf(CLOCK_DESIGN_KEY, CLOCK_SIZE_KEY, CLOCK_FRAME_MARGIN_TOP_KEY,
-            CLOCK_FRAME_MARGIN_START_KEY, HOME_CLOCK_SIZE_KEY, HOME_CLOCK_MARGIN_TOP_KEY,
-            HOME_CLOCK_MARGIN_START_KEY, CLOCK_ROTATION_KEY, CLOCK_TILT_X_KEY, CLOCK_TILT_Y_KEY)
-        val to = layoutProfile?.values ?: tuningValues
-        if (CLOCK_TUNING_KEYS.any { it !in placementKeys && source.values[it] != to[it] }) return false
+            source.visuals != resolvedMorphVisuals(clockDesign)) return false
         homeMorph = source
+        homeMorphFraction = Float.NaN
         return true
     }
 
@@ -580,24 +642,34 @@ class ClockStyle @JvmOverloads constructor(
         val morph = homeMorph ?: return
         val view = currentClockView as? ClockDesignView ?: return
         val progress = 1f - ClockElementAnimation.progress(fraction)
-        view.setLayoutTransition(morph.design, progress)
-        if (isLayoutRequested && width > 0) {
+        if (homeMorphFraction == progress) return
+        homeMorphFraction = progress
+        view.setLayoutTransition(morph.design, progress, morph.baseColor)
+        if (view.isLayoutRequested && width > 0) {
             measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             layout(left, top, left + measuredWidth, top + measuredHeight)
         }
-        applyClockTransform()
+        view.alpha = ClockElementAnimation.lerp(ClockViewTransform.alpha(clockOpacity), morph.viewAlpha, progress)
+        view.pivotX = view.width / 2f
+        view.pivotY = view.transformPivotY
+        val targetCamera = if (view.width > 0 && view.height > 0) {
+            ClockViewTransform.cameraDistance(view.width, view.height,
+                view.resources.displayMetrics.density, true)
+        } else view.cameraDistance
         view.rotation = clockRotation + ((morph.rotation - clockRotation + 540f) % 360f - 180f) * progress
         view.rotationX = ClockElementAnimation.lerp(clockTiltX.toFloat(), morph.tiltX, progress)
         view.rotationY = ClockElementAnimation.lerp(clockTiltY.toFloat(), morph.tiltY, progress)
-        view.cameraDistance = ClockElementAnimation.lerp(view.cameraDistance,
+        view.cameraDistance = ClockElementAnimation.lerp(targetCamera,
             morph.cameraDistance * view.width, progress)
     }
 
     internal fun resetHomeClockTransition() {
         if (homeMorph == null) return
         homeMorph = null
+        homeMorphFraction = Float.NaN
         (currentClockView as? ClockDesignView)?.setLayoutTransition(null, 0f)
+        applyClockAlpha()
         applyClockTransform()
     }
 
@@ -1348,11 +1420,13 @@ class ClockStyle @JvmOverloads constructor(
         if (!view.isAttachedToWindow || !view.isLaidOut || view.width <= 0) return null
         val matrix = clockBoundsMatrix
         if (rootTransform == null) {
-            if (!ClockViewTransform.toGlobal(view, matrix)) return null
+            if (!ClockViewTransform.toGlobal(view, matrix, excludeTransformOf = view)) return null
         } else {
-            if (!ClockViewTransform.toAncestor(view, this, matrix)) return null
+            if (!ClockViewTransform.toAncestor(view, this, matrix, excludeTransformOf = view)) return null
             matrix.postConcat(rootTransform)
         }
+        matrix.preTranslate(view.translationX, view.translationY)
+        matrix.preScale(view.scaleX, view.scaleY, view.pivotX, view.pivotY)
         bounds.set(0f, 0f, view.width.toFloat(), view.width.toFloat())
         matrix.mapRect(bounds)
         return bounds.takeUnless { it.isEmpty }
@@ -1368,7 +1442,10 @@ class ClockStyle @JvmOverloads constructor(
             if (!ClockViewTransform.toAncestor(view, this, matrix)) return null
             matrix.postConcat(rootTransform)
         }
-        bounds.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        val boundsHeight = if (layoutMorphTarget != null && view is ClockDesignView && view.width > 0) {
+            view.contentHeight(view.width).toFloat()
+        } else view.height.toFloat()
+        bounds.set(0f, 0f, view.width.toFloat(), boundsHeight)
         matrix.mapRect(bounds)
         return bounds.takeUnless { it.isEmpty }
     }
@@ -1760,6 +1837,7 @@ class ClockStyle @JvmOverloads constructor(
     private fun attachClockSizeListener(view: View) {
         clockSizeListener?.let { currentClockView?.removeOnLayoutChangeListener(it) }
         val listener = View.OnLayoutChangeListener { _, l, t, r, b, ol, ot, oR, ob ->
+            if (homeMorph != null && r - l == oR - ol) return@OnLayoutChangeListener
             if (r - l != oR - ol || b - t != ob - ot) {
                 applyClockScale()
                 if (gradientEnabled) applyClockColors()

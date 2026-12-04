@@ -26,15 +26,19 @@ class ClockStyleFrameLayout @JvmOverloads constructor(
         clipToPadding = false
     }
 
+    internal fun layoutHeightFor(clockWidth: Int, clockHeight: Int, clockMaker: Boolean): Int {
+        val height = paddingTop + ClockViewTransform.layoutHeight(
+            clockWidth, clockHeight, clockScale, clockMaker) + paddingBottom
+        return height.coerceAtLeast(suggestedMinimumHeight)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val clock = getChildAt(0)?.takeIf { it.visibility != GONE } ?: return
-        val height = paddingTop + ClockViewTransform.layoutHeight(clock.measuredWidth,
-            clock.measuredHeight, clockScale, clock is ClockDesignView) + paddingBottom
         setMeasuredDimension(
             measuredWidthAndState,
             resolveSizeAndState(
-                height.coerceAtLeast(suggestedMinimumHeight),
+                layoutHeightFor(clock.measuredWidth, clock.measuredHeight, clock is ClockDesignView),
                 heightMeasureSpec,
                 measuredState shl MEASURED_HEIGHT_STATE_SHIFT,
             ),

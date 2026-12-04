@@ -124,6 +124,8 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
     private var aodProgress = 0f
     private var layoutTarget: ClockDesign? = null
     private var layoutFraction = 0f
+    private var layoutTargetColor: Int? = null
+    private var fastLayoutMorph = false
     var retainAnimationBounds = false
         set(value) {
             if (field == value) return
@@ -234,6 +236,8 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
     fun setDesign(value: ClockDesign) {
         layoutTarget = null
         layoutFraction = 0f
+        layoutTargetColor = null
+        fastLayoutMorph = false
         val rebuild = childCount != value.elements.size ||
             design.elements.map { it.id to it.kind } != value.elements.map { it.id to it.kind }
         design = value
@@ -258,22 +262,85 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         scheduleTick()
     }
 
-    fun setLayoutTransition(target: ClockDesign?, fraction: Float) {
+    private fun canFastMorph(target: ClockDesign): Boolean =
+        !appearance.gradient &&
+            design.elements.none { it.imageFill } &&
+            design.elements.zip(target.elements).all { (from, to) ->
+                from.letterSpacing == to.letterSpacing
+            }
+
+    private fun fastMorphBaseSize(element: ClockElement, index: Int): Float {
+        val target = layoutTarget?.elements?.getOrNull(index)
+        return if (fastLayoutMorph && target != null && renderProgress == 0f) {
+            maxOf(element.size, target.size).toFloat()
+        } else elementFrame(element, index).size
+    }
+
+    private fun applyFastChildTransform(
+        child: TextView,
+        element: ClockElement,
+        index: Int,
+        frame: ClockElementFrame,
+        w: Int,
+    ) {
+        val nextVisibility = if (frame.visibility > 0f &&
+            (element.kind != ClockElementKind.WEATHER || appearance.weather)) View.VISIBLE else View.INVISIBLE
+        if (child.visibility != nextVisibility) child.visibility = nextVisibility
+        child.alpha = frame.alpha
+        child.rotation = frame.rotation
+        if (child.currentTextColor != frame.color) child.setTextColor(frame.color)
+        val baseSize = fastMorphBaseSize(element, index).coerceAtLeast(1f)
+        val sizeScale = frame.size / baseSize
+        child.scaleX = frame.stretchX * sizeScale
+        child.scaleY = frame.stretchY * sizeScale
+        val scaledHeight = child.measuredHeight * sizeScale
+        val targetX = frame.x * w - child.measuredWidth / 2f + frame.textOffsetX(scaledHeight)
+        val targetY = frame.y * w - child.measuredHeight / 2f + frame.textOffsetY(scaledHeight)
+        child.translationX = targetX - child.left
+        child.translationY = targetY - child.top
+    }
+
+    private fun applyFastLayoutFrame() {
+        val w = width
+        if (w <= 0) return
+        design.elements.forEachIndexed { index, element ->
+            val child = getChildAt(index) as? TextView ?: return@forEachIndexed
+            val frame = elementFrame(element, index)
+            applyFastChildTransform(child, element, index, frame, w)
+        }
+    }
+
+    fun setLayoutTransition(target: ClockDesign?, fraction: Float, targetColor: Int? = null) {
         if (!fraction.isFinite()) return
         val next = if (target === layoutTarget) target
             else target?.takeIf { ClockDesignTransition.canMorphLayouts(design, it) }
         val progress = ClockElementAnimation.progress(fraction)
-        if (layoutTarget == next && layoutFraction == progress) return
+        val nextColor = if (next != null) targetColor else null
+        if (layoutTarget == next && layoutFraction == progress && layoutTargetColor == nextColor) return
+        val previous = layoutTarget
+        val previousColor = layoutTargetColor
+        val previousFast = fastLayoutMorph
         layoutTarget = next
         layoutFraction = progress
+        layoutTargetColor = nextColor
+        fastLayoutMorph = next != null && next != design && canFastMorph(next)
+        if (next == null && previous == null) return
+        val sameColor = (nextColor ?: appearance.color) == appearance.color &&
+            (previousColor ?: appearance.color) == appearance.color
+        if (next != null && next == design && (previous == null || previous == design) && sameColor) return
+        if (fastLayoutMorph && previousFast && previous === next && renderProgress == 0f && width > 0 && !isLayoutRequested) {
+            applyFastLayoutFrame()
+            return
+        }
         applyElements(updateFonts = false)
-        updateQuickLook()
+        if (design.elements.any { it.kind == ClockElementKind.QUICKLOOK }) updateQuickLook()
     }
 
     private fun elementFrame(element: ClockElement, index: Int): ClockElementFrame {
         val target = layoutTarget?.elements?.getOrNull(index)
         return if (target != null && renderProgress == 0f)
-            ClockElementAnimation.layoutFrame(element, target, layoutFraction, appearance.color)
+            ClockElementAnimation.layoutFrame(element, target, layoutFraction,
+                appearance.color, layoutTargetColor ?: appearance.color)
         else ClockElementAnimation.frame(element, renderProgress, appearance.color)
     }
 
@@ -282,6 +349,10 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         val alignmentChanged = appearance.digitAlignment != value.digitAlignment
         if (alignmentChanged) glass.clear()
         appearance = value
+        if (fastLayoutMorph) {
+            val target = layoutTarget
+            fastLayoutMorph = target != null && target != design && canFastMorph(target)
+        }
         applyElements()
         updateQuickLook()
         refreshTime(forceAlignment = alignmentChanged)
@@ -351,8 +422,9 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         design.elements.forEachIndexed { index, element ->
             val view = getChildAt(index)
             val frame = elementFrame(element, index)
-            view.visibility = if (frame.visibility > 0f &&
+            val nextVisibility = if (frame.visibility > 0f &&
                 (element.kind != ClockElementKind.WEATHER || appearance.weather)) View.VISIBLE else View.INVISIBLE
+            if (view.visibility != nextVisibility) view.visibility = nextVisibility
             view.alpha = frame.alpha
             view.rotation = frame.rotation
             if (view is ClockImageView) {
@@ -364,7 +436,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             view.scaleX = frame.stretchX
             view.scaleY = frame.stretchY
             view.letterSpacing = frame.letterSpacing
-            view.setTextColor(frame.color)
+            if (view.currentTextColor != frame.color) view.setTextColor(frame.color)
             (view as? ClockQuickLookView)?.setAodProgress(progress)
             if (!updateFonts) return@forEachIndexed
             val face = ClockFonts.cached(userId, element.font)
@@ -450,6 +522,45 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         }
     }
 
+    private fun elementExtent(
+        child: View,
+        element: ClockElement,
+        index: Int,
+        frame: ClockElementFrame,
+        w: Int,
+    ): Float {
+        if (element.kind == ClockElementKind.WEATHER && !appearance.weather) return 0f
+        val aod = element.aodStyle
+        val target = layoutTarget?.elements?.getOrNull(index)
+        val sizeScale = if (fastLayoutMorph && renderProgress == 0f && child is TextView && child.textSize > 0f) {
+            (frame.size * w / 360f) / child.textSize
+        } else 1f
+        val effectiveWidth = child.measuredWidth * sizeScale
+        val effectiveHeight = child.measuredHeight * sizeScale
+        val stretched = child is TextView && (element.stretchX != 100 || element.stretchY != 100 ||
+            aod.stretchX != 100 || aod.stretchY != 100 ||
+            target != null && (target.stretchX != 100 || target.stretchY != 100))
+        val offset = if (stretched) frame.textOffsetY(effectiveHeight) else 0f
+        val halfHeight = if (stretched) {
+            val radians = Math.toRadians(frame.rotation.toDouble())
+            (abs(sin(radians)) * effectiveWidth * frame.stretchX +
+                abs(cos(radians)) * effectiveHeight * frame.stretchY).toFloat() / 2f
+        } else effectiveHeight / 2f
+        val extent = (frame.y * w + offset + halfHeight + w * 0.04f).coerceAtLeast(0f)
+        val visibility = if (retainAnimationBounds && frame.visibility > 0f) 1f else frame.visibility
+        return extent * visibility
+    }
+
+    fun contentHeight(widthPx: Int = measuredWidth.takeIf { it > 0 } ?: width): Int {
+        if (widthPx <= 0) return measuredHeight
+        var bottom = 1f
+        design.elements.forEachIndexed { index, element ->
+            val child = getChildAt(index) ?: return@forEachIndexed
+            bottom = maxOf(bottom, elementExtent(child, element, index, elementFrame(element, index), widthPx))
+        }
+        return ceil(bottom).toInt()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).coerceAtLeast(1)
         var bottom = 1f
@@ -457,28 +568,32 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             val child = getChildAt(index)
             val frame = elementFrame(element, index)
             if (child is TextView) {
-                child.setTextSize(TypedValue.COMPLEX_UNIT_PX, frame.size * w / 360f)
+                val baseSize = fastMorphBaseSize(element, index)
+                val nextSize = baseSize * w / 360f
+                if (child.textSize != nextSize) {
+                    child.setTextSize(TypedValue.COMPLEX_UNIT_PX, nextSize)
+                }
                 child.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST),
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             } else {
                 child.measure(MeasureSpec.makeMeasureSpec((frame.imageWidth * w / 360f).roundToInt(), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec((frame.imageHeight * w / 360f).roundToInt(), MeasureSpec.EXACTLY))
             }
-            if (element.kind != ClockElementKind.WEATHER || appearance.weather) {
-                val aod = element.aodStyle
+            bottom = maxOf(bottom, elementExtent(child, element, index, frame, w))
+            if (fastLayoutMorph && renderProgress == 0f) {
                 val target = layoutTarget?.elements?.getOrNull(index)
-                val stretched = child is TextView && (element.stretchX != 100 || element.stretchY != 100 ||
-                    aod.stretchX != 100 || aod.stretchY != 100 ||
-                    target != null && (target.stretchX != 100 || target.stretchY != 100))
-                val offset = if (stretched) frame.textOffsetY(child.measuredHeight) else 0f
-                val halfHeight = if (stretched) {
-                    val radians = Math.toRadians(frame.rotation.toDouble())
-                    (abs(sin(radians)) * child.measuredWidth * frame.stretchX +
-                        abs(cos(radians)) * child.measuredHeight * frame.stretchY).toFloat() / 2f
-                } else child.measuredHeight / 2f
-                val extent = (frame.y * w + offset + halfHeight + w * 0.04f).coerceAtLeast(0f)
-                val visibility = if (retainAnimationBounds && frame.visibility > 0f) 1f else frame.visibility
-                bottom = maxOf(bottom, extent * visibility)
+                if (target != null) {
+                    val targetColor = layoutTargetColor ?: appearance.color
+                    bottom = maxOf(
+                        bottom,
+                        elementExtent(child, element, index,
+                            ClockElementAnimation.frame(element, 0f, appearance.color), w),
+                        elementExtent(child, element, index,
+                            ClockElementAnimation.layoutFrame(element, target, 0.5f, appearance.color, targetColor), w),
+                        elementExtent(child, element, index,
+                            ClockElementAnimation.frame(target, 0f, targetColor), w),
+                    )
+                }
             }
         }
         val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
@@ -564,15 +679,24 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         design.elements.forEachIndexed { index, element ->
             val child = getChildAt(index)
             val frame = elementFrame(element, index)
-            val targetX = frame.x * width - child.measuredWidth / 2f +
-                (if (child is TextView) frame.textOffsetX(child.measuredHeight) else 0f)
-            val targetY = frame.y * width - child.measuredHeight / 2f +
-                (if (child is TextView) frame.textOffsetY(child.measuredHeight) else 0f)
-            val x = targetX.roundToInt()
-            val y = targetY.roundToInt()
-            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
-            child.translationX = targetX - x
-            child.translationY = targetY - y
+            val x: Int
+            val y: Int
+            if (fastLayoutMorph && progress == 0f && child is TextView) {
+                x = (frame.x * width - child.measuredWidth / 2f).roundToInt()
+                y = (frame.y * width - child.measuredHeight / 2f).roundToInt()
+                child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
+                applyFastChildTransform(child, element, index, frame, width)
+            } else {
+                val targetX = frame.x * width - child.measuredWidth / 2f +
+                    (if (child is TextView) frame.textOffsetX(child.measuredHeight) else 0f)
+                val targetY = frame.y * width - child.measuredHeight / 2f +
+                    (if (child is TextView) frame.textOffsetY(child.measuredHeight) else 0f)
+                x = targetX.roundToInt()
+                y = targetY.roundToInt()
+                child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
+                child.translationX = targetX - x
+                child.translationY = targetY - y
+            }
             if (child !is TextView) {
                 child.setRenderEffect(if (element.shadow && progress < 1f) ClockEffects.shadow(
                     element.shadowColor, (element.shadowOpacity * (1f - progress)).roundToInt(),
@@ -593,7 +717,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             if (element.shadow && alpha > 0) {
                 child.setShadowLayer((element.shadowSoftness * width / 360f).coerceAtLeast(0.01f),
                     0f, width / 180f, (element.shadowColor and 0xFFFFFF) or (alpha shl 24))
-            } else child.setShadowLayer(0f, 0f, 0f, 0)
+            } else if (child.shadowRadius != 0f) child.setShadowLayer(0f, 0f, 0f, 0)
             if (element.glass) {
                 glass.add(child, element.glassStyle, element.kind == ClockElementKind.DATE)
             }

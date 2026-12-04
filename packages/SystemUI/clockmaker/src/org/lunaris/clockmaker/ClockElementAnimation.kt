@@ -30,11 +30,15 @@ data class ClockElementFrame(
     val textStrokeWidth: Float,
     val textStrokeColor: Int,
 ) {
-    private fun textOffset(height: Int): Float = height * (stretchY - 1f) * stretchFromTop / 2f
+    private fun textOffset(height: Float): Float = height * (stretchY - 1f) * stretchFromTop / 2f
 
-    fun textOffsetX(height: Int): Float = -sin(Math.toRadians(rotation.toDouble())).toFloat() * textOffset(height)
+    fun textOffsetX(height: Int): Float = textOffsetX(height.toFloat())
 
-    fun textOffsetY(height: Int): Float = cos(Math.toRadians(rotation.toDouble())).toFloat() * textOffset(height)
+    fun textOffsetY(height: Int): Float = textOffsetY(height.toFloat())
+
+    fun textOffsetX(height: Float): Float = -sin(Math.toRadians(rotation.toDouble())).toFloat() * textOffset(height)
+
+    fun textOffsetY(height: Float): Float = cos(Math.toRadians(rotation.toDouble())).toFloat() * textOffset(height)
 }
 
 object ClockElementAnimation {
@@ -54,11 +58,11 @@ object ClockElementAnimation {
     }
 
     fun layoutFrame(source: ClockElement, target: ClockElement, fraction: Float,
-        baseColor: Int = Color.WHITE): ClockElementFrame {
+        baseColor: Int = Color.WHITE, targetBaseColor: Int = baseColor): ClockElementFrame {
         val p = progress(fraction)
         val from = frame(source, 0f, baseColor)
         if (p == 0f) return from
-        val to = frame(target, 0f, baseColor)
+        val to = frame(target, 0f, targetBaseColor)
         if (p == 1f) return to
         return from.copy(
             x = lerp(from.x, to.x, p), y = lerp(from.y, to.y, p),

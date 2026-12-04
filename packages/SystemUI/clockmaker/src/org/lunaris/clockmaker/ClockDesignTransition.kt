@@ -10,10 +10,10 @@ object ClockDesignTransition {
         source.elements.isNotEmpty() && source.elements.size == target.elements.size &&
             source.elements.none { it.kind == ClockElementKind.IMAGE || it.kind == ClockElementKind.QUICKLOOK } &&
             source.elements.zip(target.elements).all { (from, to) ->
-                from == to.copy(x = from.x, y = from.y, size = from.size,
+                from == to.copy(id = from.id, x = from.x, y = from.y, size = from.size,
                     stretchX = from.stretchX, stretchY = from.stretchY, stretchFromTop = from.stretchFromTop,
                     letterSpacing = from.letterSpacing, rotation = from.rotation,
-                    opacity = from.opacity, visible = from.visible,
+                    color = from.color, opacity = from.opacity, visible = from.visible,
                     imageWidth = from.imageWidth, imageHeight = from.imageHeight,
                     aod = from.aod, aodLayoutConfigured = from.aodLayoutConfigured)
             }
