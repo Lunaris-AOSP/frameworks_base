@@ -2289,12 +2289,20 @@ public class NotificationContentView extends FrameLayout implements Notification
                 + getExtraRemoteInputHeight(mExpandedRemoteInput);
     }
 
+    boolean hasVisibleRemoteInput() {
+        return (mHeadsUpRemoteInput != null && mHeadsUpRemoteInput.getVisibility() == VISIBLE)
+                || (mExpandedRemoteInput != null && mExpandedRemoteInput.getVisibility() == VISIBLE);
+    }
+
     public void setRemoteInputVisible(boolean remoteInputVisible) {
         mRemoteInputVisible = remoteInputVisible;
         setClipChildren(!remoteInputVisible);
         setActionsImportanceForAccessibility(
                 remoteInputVisible ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (mContainingNotification != null && mContainingNotification.getPrivateLayout() == this) {
+            mContainingNotification.updateHeadsUpReplyBackgroundBounds();
+        }
     }
 
     private void setActionsImportanceForAccessibility(int mode) {
