@@ -48,6 +48,7 @@ final class LunarisQsPanelSwipeController {
     private boolean mDragging;
     private boolean mActive;
     private boolean mConsumeUntilUp;
+    private boolean mDraggedPastTouchSlop;
     private boolean mOriginalQs;
     private boolean mSettlingToQs;
     private long mDownTime = -1;
@@ -72,6 +73,7 @@ final class LunarisQsPanelSwipeController {
                 if (mDownTime == event.getDownTime()) return mDragging;
                 mDownTime = event.getDownTime();
                 mConsumeUntilUp = false;
+                mDraggedPastTouchSlop = false;
                 mCandidate = mCallback.canStart(event) && mCallback.width() > 0;
                 if (!mCandidate) {
                     resetTouch();
@@ -162,11 +164,10 @@ final class LunarisQsPanelSwipeController {
                 if (!mActive) return true;
                 mVelocityTracker.computeCurrentVelocity(1000, mMaxFlingVelocity);
                 float velocity = mVelocityTracker.getXVelocity();
-                boolean moved = Math.abs(event.getRawX() - mTouchDownX) > mTouchSlop;
-                boolean showQs = !moved ? mSettlingToQs
+                boolean showQs = !mDraggedPastTouchSlop ? mSettlingToQs
                         : Math.abs(velocity) >= mMinFlingVelocity
                                 ? velocity < 0f : mProgress >= 0.5f;
-                settle(showQs, -velocity / mWidth);
+                settle(showQs, mDraggedPastTouchSlop ? -velocity / mWidth : 0f);
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 mConsumeUntilUp = true;
@@ -190,9 +191,15 @@ final class LunarisQsPanelSwipeController {
     }
 
     private void updateProgress(MotionEvent event) {
-        mProgress = Math.max(0f, Math.min(1f,
-                mStartProgress - (event.getRawX() - mDownX) / mWidth));
-        mCallback.onProgress(mProgress);
+        mDraggedPastTouchSlop |= Math.abs(event.getRawX() - mTouchDownX) > mTouchSlop;
+        setProgress(Math.max(0f, Math.min(1f,
+                mStartProgress - (event.getRawX() - mDownX) / mWidth)));
+    }
+
+    private void setProgress(float progress) {
+        if (mProgress == progress) return;
+        mProgress = progress;
+        mCallback.onProgress(progress);
     }
 
     private void settle(boolean showQs) {
@@ -210,15 +217,13 @@ final class LunarisQsPanelSwipeController {
         }
         mAnimator = ValueAnimator.ofFloat(mProgress, target);
         float distance = target - mProgress;
-        long duration = LunarisQsMotion.settleDuration(distance, velocity);
-        float initialSlope = velocity * duration / (1000f * distance);
+        float releaseVelocity = velocity * distance > 0f ? velocity : 0f;
+        long duration = LunarisQsMotion.settleDuration(distance, releaseVelocity);
+        float initialSlope = releaseVelocity * duration / (1000f * distance);
         mAnimator.setDuration(duration);
         mAnimator.setInterpolator(
                 fraction -> LunarisQsMotion.settleInterpolation(fraction, initialSlope));
-        mAnimator.addUpdateListener(animation -> {
-            mProgress = (float) animation.getAnimatedValue();
-            mCallback.onProgress(mProgress);
-        });
+        mAnimator.addUpdateListener(animation -> setProgress((float) animation.getAnimatedValue()));
         mAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -232,8 +237,7 @@ final class LunarisQsPanelSwipeController {
 
     private void finish(boolean showQs) {
         if (!mActive) return;
-        mProgress = showQs ? 1f : 0f;
-        mCallback.onProgress(mProgress);
+        setProgress(showQs ? 1f : 0f);
         if (!mActive) return;
         mActive = false;
         mCallback.onFinished(showQs);
