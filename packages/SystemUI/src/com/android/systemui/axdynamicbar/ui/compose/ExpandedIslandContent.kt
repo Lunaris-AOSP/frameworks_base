@@ -212,7 +212,7 @@ internal fun ExpandedEventContent(
         is IslandEvent.PromotedOngoing -> PromotedOngoingExpanded(event, interactor)
         is IslandEvent.Sports -> SportsExpanded(event, interactor)
         is IslandEvent.NowPlaying -> NowPlayingExpanded(event, interactor)
-        is IslandEvent.Media -> MediaExpanded(event, interactor)
+        is IslandEvent.Media -> MediaCard(event, interactor)
         is IslandEvent.Bluetooth -> BluetoothExpanded(event, interactor)
         is IslandEvent.Hotspot -> HotspotExpanded(event)
         is IslandEvent.Charging -> ChargingExpanded(event, interactor)

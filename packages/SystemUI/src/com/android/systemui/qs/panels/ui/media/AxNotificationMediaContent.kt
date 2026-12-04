@@ -103,6 +103,42 @@ internal fun NotificationMediaContent(
     val subtitle = session?.subtitle.orEmpty()
     val metadata = if (subtitle.isBlank()) title else "$title · $subtitle"
 
+    OneUiMediaLayout(
+        metadata = metadata,
+        foreground = colors.foreground,
+        fitToTile = fitToTile,
+        hasMultipleSessions = hasMultipleSessions,
+        output = { minHeight ->
+            NotificationMediaOutput(session, viewModel, colors, interactive, minHeight = minHeight)
+        },
+        appIcon = { MediaAppIcon(session, size = 14.dp, tint = colors.foreground) },
+        seekBar = { showTimestamps ->
+            MediaSeekBar(
+                session = session,
+                viewModel = viewModel,
+                colors = colors,
+                dense = false,
+                interactive = interactive,
+                showTimestamps = showTimestamps,
+            )
+        },
+        actions = { showSecondarySlots ->
+            NotificationMediaActions(session, viewModel, colors, interactive, showSecondarySlots)
+        },
+    )
+}
+
+@Composable
+internal fun OneUiMediaLayout(
+    metadata: String,
+    foreground: Color,
+    fitToTile: Boolean = false,
+    hasMultipleSessions: Boolean = false,
+    output: @Composable (Dp) -> Unit,
+    appIcon: @Composable () -> Unit,
+    seekBar: @Composable (Boolean) -> Unit,
+    actions: @Composable (Boolean) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val horizontalPadding = if (maxWidth < 360.dp) 16.dp else 24.dp
         val showSecondarySlots = maxWidth - horizontalPadding * 2 >= 240.dp
@@ -142,22 +178,16 @@ internal fun NotificationMediaContent(
                     ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            NotificationMediaOutput(
-                session = session,
-                viewModel = viewModel,
-                colors = colors,
-                interactive = interactive,
-                minHeight = outputMinHeight,
-            )
+            output(outputMinHeight)
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MediaAppIcon(session = session, size = 14.dp, tint = colors.foreground)
+                appIcon()
                 AnimatedMediaText(
                     text = metadata,
-                    color = colors.foreground,
+                    color = foreground,
                     style =
                         MaterialTheme.typography.titleSmall.copy(
                             fontSize = 14.sp,
@@ -171,22 +201,9 @@ internal fun NotificationMediaContent(
                     if (fitToTile) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                MediaSeekBar(
-                    session = session,
-                    viewModel = viewModel,
-                    colors = colors,
-                    dense = false,
-                    interactive = interactive,
-                    showTimestamps = showTimestamps,
-                )
+                seekBar(showTimestamps)
             }
-            NotificationMediaActions(
-                session = session,
-                viewModel = viewModel,
-                colors = colors,
-                interactive = interactive,
-                showSecondarySlots = showSecondarySlots,
-            )
+            actions(showSecondarySlots)
         }
     }
 }

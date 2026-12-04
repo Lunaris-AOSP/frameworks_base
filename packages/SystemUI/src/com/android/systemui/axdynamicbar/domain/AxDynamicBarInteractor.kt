@@ -20,6 +20,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.shade.data.repository.ShadeRepository
+import com.android.systemui.qs.panels.data.repository.AxQsSettingsRepository
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
@@ -55,6 +56,7 @@ constructor(
     @Application private val applicationScope: CoroutineScope,
     private val repository: IslandEventRepository,
     val settings: AxDynamicBarSettings,
+    qsSettings: AxQsSettingsRepository,
     private val statusBarStateController: StatusBarStateController,
     private val keyguardStateController: KeyguardStateController,
     val sliderHapticsViewModelFactory: SliderHapticsViewModel.Factory,
@@ -108,6 +110,8 @@ constructor(
     val qsExpansion: StateFlow<Float> = shadeInteractor.qsExpansion
     
     val legacyShadeExpansion: StateFlow<Float> = shadeRepository.legacyShadeExpansion
+    val mediaMotionArt = qsSettings.mediaMotionArt
+    val isShadeInteracting = shadeInteractor.isUserInteracting
     val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> = settings.seekBarStyle
     private val _isOnKeyguard = MutableStateFlow(false)
     val isOnKeyguard: StateFlow<Boolean> = _isOnKeyguard.asStateFlow()
@@ -628,7 +632,9 @@ constructor(
 
     override fun openUrl(url: String) = repository.system.openUrl(url)
 
-    override fun openMediaApp() = repository.media.openMediaApp()
+    override fun openMediaApp() {
+        repository.media.getMediaAppIntent()?.let { activityStarter.startActivity(it, true) }
+    }
 
     override fun seekTo(position: Long) = repository.media.seekTo(position)
 
