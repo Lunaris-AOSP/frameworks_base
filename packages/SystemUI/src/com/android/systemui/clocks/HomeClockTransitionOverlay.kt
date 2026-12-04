@@ -58,6 +58,7 @@ internal class HomeClockTransitionOverlay(
     val bounds = RectF(initialBounds)
     var pictureAlpha = 1f
     var clockPadding = 0f
+    var useAdditiveBlend = true
     var ready = false
         private set
     private val manager = requireNotNull(this.context.getSystemService(WindowManager::class.java))
@@ -144,16 +145,18 @@ internal class HomeClockTransitionOverlay(
         localBounds.set(bounds)
         localBounds.offset(-position[0].toFloat(), -position[1].toFloat())
         imageMatrix.setRectToRect(picture.content, localBounds, Matrix.ScaleToFit.FILL)
-        blendBounds.set(0f, 0f, picture.bitmap.width.toFloat(), picture.bitmap.height.toFloat())
-        imageMatrix.mapRect(blendBounds)
-        localBounds.inset(-clockPadding, -clockPadding)
-        blendBounds.union(localBounds)
+        if (useAdditiveBlend && pictureAlpha < 1f) {
+            blendBounds.set(0f, 0f, picture.bitmap.width.toFloat(), picture.bitmap.height.toFloat())
+            imageMatrix.mapRect(blendBounds)
+            localBounds.inset(-clockPadding, -clockPadding)
+            blendBounds.union(localBounds)
+        }
         paint.alpha = (pictureAlpha.coerceIn(0f, 1f) * 255).toInt()
         canvas.drawBitmap(picture.bitmap, imageMatrix, paint)
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (pictureAlpha > 0f && pictureAlpha < 1f) {
+        if (useAdditiveBlend && pictureAlpha > 0f && pictureAlpha < 1f) {
             val layer = canvas.saveLayer(blendBounds, blendPaint)
             super.dispatchDraw(canvas)
             canvas.restoreToCount(layer)
