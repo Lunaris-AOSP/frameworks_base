@@ -175,6 +175,18 @@ static void start(JNIEnv* env, jobject clazz, jlong animatorPtr) {
     animator->start();
 }
 
+static jfloat getLastRenderedValue(JNIEnv*, jobject, jlong animatorPtr, jfloat startValue) {
+    return reinterpret_cast<RenderPropertyAnimator*>(animatorPtr)->lastRenderedValue(startValue);
+}
+
+static jfloat getLastRenderedPlayTime(JNIEnv*, jobject, jlong animatorPtr) {
+    return reinterpret_cast<RenderPropertyAnimator*>(animatorPtr)->lastRenderedPlayTime();
+}
+
+static void cancelForRetarget(JNIEnv*, jobject, jlong animatorPtr) {
+    reinterpret_cast<RenderPropertyAnimator*>(animatorPtr)->cancelForRetarget();
+}
+
 static void end(JNIEnv* env, jobject clazz, jlong animatorPtr) {
     BaseRenderNodeAnimator* animator = reinterpret_cast<BaseRenderNodeAnimator*>(animatorPtr);
     animator->cancel();
@@ -199,6 +211,9 @@ static const JNINativeMethod gMethods[] = {
     { "nSetAllowRunningAsync", "(JZ)V", (void*) setAllowRunningAsync },
     { "nSetListener", "(JLandroid/graphics/animation/RenderNodeAnimator;)V", (void*) setListener},
     { "nStart", "(J)V", (void*) start},
+    { "nGetLastRenderedValue", "(JF)F", (void*) getLastRenderedValue },
+    { "nGetLastRenderedPlayTime", "(J)F", (void*) getLastRenderedPlayTime },
+    { "nCancelForRetarget", "(J)V", (void*) cancelForRetarget },
     { "nEnd", "(J)V", (void*) end },
 };
 

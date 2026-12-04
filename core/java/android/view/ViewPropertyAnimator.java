@@ -25,7 +25,6 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.RenderNode;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.AnimationUtils;
 import android.view.animation.LinearInterpolator;
 
 import com.android.internal.util.lunaris.Luminous;
@@ -144,18 +143,18 @@ public class ViewPropertyAnimator {
      * the property (this class calls directly into View to set the properties in question).
      */
     static final int NONE           = 0x0000;
-    static final int TRANSLATION_X  = 0x0001;
-    static final int TRANSLATION_Y  = 0x0002;
-    static final int TRANSLATION_Z  = 0x0004;
-    static final int SCALE_X        = 0x0008;
-    static final int SCALE_Y        = 0x0010;
-    static final int ROTATION       = 0x0020;
-    static final int ROTATION_X     = 0x0040;
-    static final int ROTATION_Y     = 0x0080;
-    static final int X              = 0x0100;
-    static final int Y              = 0x0200;
-    static final int Z              = 0x0400;
-    static final int ALPHA          = 0x0800;
+    static final int TRANSLATION_X  = 1 << RenderNodeAnimator.TRANSLATION_X;
+    static final int TRANSLATION_Y  = 1 << RenderNodeAnimator.TRANSLATION_Y;
+    static final int TRANSLATION_Z  = 1 << RenderNodeAnimator.TRANSLATION_Z;
+    static final int SCALE_X        = 1 << RenderNodeAnimator.SCALE_X;
+    static final int SCALE_Y        = 1 << RenderNodeAnimator.SCALE_Y;
+    static final int ROTATION       = 1 << RenderNodeAnimator.ROTATION;
+    static final int ROTATION_X     = 1 << RenderNodeAnimator.ROTATION_X;
+    static final int ROTATION_Y     = 1 << RenderNodeAnimator.ROTATION_Y;
+    static final int X              = 1 << RenderNodeAnimator.X;
+    static final int Y              = 1 << RenderNodeAnimator.Y;
+    static final int Z              = 1 << RenderNodeAnimator.Z;
+    static final int ALPHA          = 1 << RenderNodeAnimator.ALPHA;
 
     private static final int TRANSFORM_MASK = TRANSLATION_X | TRANSLATION_Y | TRANSLATION_Z |
             SCALE_X | SCALE_Y | ROTATION | ROTATION_X | ROTATION_Y | X | Y | Z;
@@ -195,23 +194,19 @@ public class ViewPropertyAnimator {
          * true to indicate that it was, in fact, canceled. This is an indication
          * to the caller that a cancellation actually occurred.
          *
-         * @param propertyConstant The property whose cancellation is requested.
+         * @param propertyMask The properties whose cancellation is requested.
          * @return true if the given property is a part of this bundle and if it
          * has therefore been canceled.
          */
-        boolean cancel(int propertyConstant) {
-            if ((mPropertyMask & propertyConstant) != 0 && mNameValuesHolder != null) {
-                int count = mNameValuesHolder.size();
-                for (int i = 0; i < count; ++i) {
-                    NameValuesHolder nameValuesHolder = mNameValuesHolder.get(i);
-                    if (nameValuesHolder.mNameConstant == propertyConstant) {
-                        mNameValuesHolder.remove(i);
-                        mPropertyMask &= ~propertyConstant;
-                        return true;
-                    }
+        boolean cancel(int propertyMask) {
+            if ((mPropertyMask & propertyMask) == 0) return false;
+            for (int i = mNameValuesHolder.size() - 1; i >= 0; i--) {
+                if ((mNameValuesHolder.get(i).mNameConstant & propertyMask) != 0) {
+                    mNameValuesHolder.remove(i);
                 }
             }
-            return false;
+            mPropertyMask &= ~propertyMask;
+            return true;
         }
     }
 
@@ -922,7 +917,8 @@ public class ViewPropertyAnimator {
     private boolean startOnRenderThread(ArrayList<NameValuesHolder> values, int propertyMask) {
         if (values.isEmpty() || values.size() != Integer.bitCount(propertyMask)
                 || hasConflictingAliases(propertyMask)
-                || mUpdateListener != null
+                || mUpdateListener != null || mListener != null || mPendingOnStartAction != null
+                || mPendingSetupAction != null || mPendingCleanupAction != null
                 || getDuration() == 0
                 || ValueAnimator.getDurationScale() <= 0
                 || (propertyMask & ~RENDER_THREAD_MASK) != 0
@@ -941,18 +937,6 @@ public class ViewPropertyAnimator {
         }
         RenderThreadAnimator animator = new RenderThreadAnimator(values);
         mAnimatorMap.put(animator, new PropertyBundle(propertyMask, values));
-        if (mPendingSetupAction != null) {
-            mAnimatorSetupMap.put(animator, mPendingSetupAction);
-            mPendingSetupAction = null;
-        }
-        if (mPendingCleanupAction != null) {
-            mAnimatorCleanupMap.put(animator, mPendingCleanupAction);
-            mPendingCleanupAction = null;
-        }
-        if (mPendingOnStartAction != null) {
-            mAnimatorOnStartMap.put(animator, mPendingOnStartAction);
-            mPendingOnStartAction = null;
-        }
         if (mPendingOnEndAction != null) {
             mAnimatorOnEndMap.put(animator, mPendingOnEndAction);
             mPendingOnEndAction = null;
@@ -969,37 +953,44 @@ public class ViewPropertyAnimator {
         return true;
     }
 
-    private void cancelRenderThreadProperty(int constant) {
+    private void cancelRunningProperty(int constant) {
         if (mAnimatorMap.isEmpty()) return;
+        int mask = propertyGroupMask(constant);
         for (Animator animator : new ArrayList<>(mAnimatorMap.keySet())) {
+            PropertyBundle bundle = mAnimatorMap.get(animator);
+            if (bundle == null || (bundle.mPropertyMask & mask) == 0) continue;
             if (animator instanceof RenderThreadAnimator) {
-                ((RenderThreadAnimator) animator).cancelProperty(constant);
+                ((RenderThreadAnimator) animator).cancelProperty(mask);
+            } else if (bundle.cancel(mask) && bundle.mPropertyMask == NONE) {
+                animator.cancel();
             }
         }
     }
 
-    private static int toRenderNodeProperty(int constant) {
-        switch (constant) {
-            case TRANSLATION_X: return RenderNodeAnimator.TRANSLATION_X;
-            case TRANSLATION_Y: return RenderNodeAnimator.TRANSLATION_Y;
-            case TRANSLATION_Z: return RenderNodeAnimator.TRANSLATION_Z;
-            case SCALE_X: return RenderNodeAnimator.SCALE_X;
-            case SCALE_Y: return RenderNodeAnimator.SCALE_Y;
-            case ROTATION: return RenderNodeAnimator.ROTATION;
-            case ROTATION_X: return RenderNodeAnimator.ROTATION_X;
-            case ROTATION_Y: return RenderNodeAnimator.ROTATION_Y;
-            case X: return RenderNodeAnimator.X;
-            case Y: return RenderNodeAnimator.Y;
-            case Z: return RenderNodeAnimator.Z;
-            default: return RenderNodeAnimator.ALPHA;
+    void cancelPropertyForRetarget(int renderProperty) {
+        int constant = 1 << renderProperty;
+        cancelRunningProperty(constant);
+        int mask = propertyGroupMask(constant);
+        if (!mPendingAnimations.isEmpty()
+                && mPendingAnimations.removeIf(value -> (value.mNameConstant & mask) != 0)
+                && mPendingAnimations.isEmpty()) {
+            mView.removeCallbacks(mAnimationStarter);
+            mPendingSetupAction = null;
+            mPendingCleanupAction = null;
+            mPendingOnStartAction = null;
+            mPendingOnEndAction = null;
         }
     }
 
-    private static int propertyGroup(int constant) {
+    private static int toRenderNodeProperty(int constant) {
+        return Integer.numberOfTrailingZeros(constant);
+    }
+
+    private static int propertyGroupMask(int constant) {
         switch (constant) {
-            case TRANSLATION_X: case X: return TRANSLATION_X;
-            case TRANSLATION_Y: case Y: return TRANSLATION_Y;
-            case TRANSLATION_Z: case Z: return TRANSLATION_Z;
+            case TRANSLATION_X: case X: return TRANSLATION_X | X;
+            case TRANSLATION_Y: case Y: return TRANSLATION_Y | Y;
+            case TRANSLATION_Z: case Z: return TRANSLATION_Z | Z;
             default: return constant;
         }
     }
@@ -1011,8 +1002,6 @@ public class ViewPropertyAnimator {
         private long mRtDuration = 300;
         private long mRtStartDelay = 0;
         private TimeInterpolator mRtInterpolator = DEFAULT_RT_INTERPOLATOR;
-        private long mStartMillis;
-        private long mScaledDuration;
         private boolean mRunning;
         private boolean mStarted;
         private boolean mCancelling;
@@ -1024,7 +1013,6 @@ public class ViewPropertyAnimator {
         @Override
         public void start() {
             float durationScale = ValueAnimator.getDurationScale();
-            mScaledDuration = Math.max(1, (long) (mRtDuration * durationScale));
             boolean delayed = (long) (mRtStartDelay * durationScale) > 0;
             mRunning = true;
             mStarted = false;
@@ -1056,18 +1044,17 @@ public class ViewPropertyAnimator {
                 });
                 mAnimators.add(animator);
             }
-            if (!delayed) {
-                dispatchStart(true);
-            }
             for (RenderNodeAnimator animator : new ArrayList<>(mAnimators)) {
                 if (mRunning && mAnimators.contains(animator)) animator.start();
+            }
+            if (!delayed && mRunning) {
+                dispatchStart(true);
             }
         }
 
         private void dispatchStart(boolean boostCpu) {
             if (mStarted) return;
             mStarted = true;
-            mStartMillis = AnimationUtils.currentAnimationTimeMillis();
             if (boostCpu) {
                 Luminous.notifyAnimationStart(mView);
             }
@@ -1076,14 +1063,13 @@ public class ViewPropertyAnimator {
             }
         }
 
-        void cancelProperty(int constant) {
-            int group = propertyGroup(constant);
+        void cancelProperty(int mask) {
             for (int i = mValues.size() - 1; i >= 0; i--) {
                 NameValuesHolder value = mValues.get(i);
-                if (propertyGroup(value.mNameConstant) == group) {
+                if ((value.mNameConstant & mask) != 0) {
                     PropertyBundle bundle = mAnimatorMap.get(this);
                     if (bundle != null) bundle.cancel(value.mNameConstant);
-                    stopAt(i, mStarted);
+                    stopAt(i);
                 }
             }
             if (mValues.isEmpty()) cancel();
@@ -1093,12 +1079,11 @@ public class ViewPropertyAnimator {
         public void cancel() {
             if (!mRunning || mCancelling) return;
             mCancelling = true;
-            boolean wasStarted = mStarted;
-            if (!wasStarted) {
+            if (!mStarted) {
                 dispatchStart(false);
             }
             for (int i = mValues.size() - 1; i >= 0; i--) {
-                stopAt(i, wasStarted);
+                stopAt(i);
             }
             for (AnimatorListener listener : listenersCopy()) {
                 listener.onAnimationCancel(this);
@@ -1117,13 +1102,11 @@ public class ViewPropertyAnimator {
             }
         }
 
-        private void stopAt(int i, boolean useCurrentFraction) {
+        private void stopAt(int i) {
             NameValuesHolder value = mValues.remove(i);
             RenderNodeAnimator animator = mAnimators.remove(i);
-            float fraction = useCurrentFraction
-                    ? mRtInterpolator.getInterpolation(currentFraction()) : 0f;
-            animator.cancel();
-            float current = value.mFromValue + value.mDeltaValue * fraction;
+            float current = animator.getLastRenderedValue();
+            animator.cancelForRetarget();
             if (value.mNameConstant == ALPHA) {
                 mView.setAlpha(current);
             } else {
@@ -1150,12 +1133,6 @@ public class ViewPropertyAnimator {
             for (AnimatorListener listener : listenersCopy()) {
                 listener.onAnimationEnd(this, false);
             }
-        }
-
-        private float currentFraction() {
-            if (!mStarted) return 0f;
-            long elapsed = AnimationUtils.currentAnimationTimeMillis() - mStartMillis;
-            return Math.max(0f, Math.min(1f, (float) elapsed / mScaledDuration));
         }
 
         private ArrayList<AnimatorListener> listenersCopy() {
@@ -1223,8 +1200,8 @@ public class ViewPropertyAnimator {
      * @param toValue The value to which the property will animate
      */
     private void animateProperty(int constantName, float toValue) {
+        cancelRunningProperty(constantName);
         Luminous.cancelIfRunning(mView, toRenderNodeProperty(constantName));
-        cancelRenderThreadProperty(constantName);
         float fromValue = getValue(constantName);
         float deltaValue = toValue - fromValue;
         animatePropertyBy(constantName, fromValue, deltaValue);
@@ -1239,8 +1216,8 @@ public class ViewPropertyAnimator {
      * @param byValue The amount by which the property will change
      */
     private void animatePropertyBy(int constantName, float byValue) {
+        cancelRunningProperty(constantName);
         Luminous.cancelIfRunning(mView, toRenderNodeProperty(constantName));
-        cancelRenderThreadProperty(constantName);
         float fromValue = getValue(constantName);
         animatePropertyBy(constantName, fromValue, byValue);
     }
@@ -1254,29 +1231,6 @@ public class ViewPropertyAnimator {
      * @param byValue The amount by which the property will change
      */
     private void animatePropertyBy(int constantName, float startValue, float byValue) {
-        // First, cancel any existing animations on this property
-        if (mAnimatorMap.size() > 0) {
-            Animator animatorToCancel = null;
-            Set<Animator> animatorSet = mAnimatorMap.keySet();
-            for (Animator runningAnim : animatorSet) {
-                PropertyBundle bundle = mAnimatorMap.get(runningAnim);
-                if (bundle.cancel(constantName)) {
-                    // property was canceled - cancel the animation if it's now empty
-                    // Note that it's safe to break out here because every new animation
-                    // on a property will cancel a previous animation on that property, so
-                    // there can only ever be one such animation running.
-                    if (bundle.mPropertyMask == NONE) {
-                        // the animation is no longer changing anything - cancel it
-                        animatorToCancel = runningAnim;
-                        break;
-                    }
-                }
-            }
-            if (animatorToCancel != null) {
-                animatorToCancel.cancel();
-            }
-        }
-
         NameValuesHolder nameValuePair = new NameValuesHolder(constantName, startValue, byValue);
         mPendingAnimations.add(nameValuePair);
         mView.removeCallbacks(mAnimationStarter);

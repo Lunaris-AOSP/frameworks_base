@@ -22,6 +22,8 @@
 #include <utils/RefBase.h>
 #include <utils/StrongPointer.h>
 #include <utils/Timers.h>
+#include <atomic>
+#include <limits>
 #include <memory>
 
 #include "utils/Macros.h"
@@ -197,6 +199,9 @@ public:
     };
 
     RenderPropertyAnimator(RenderProperty property, float finalValue);
+    float lastRenderedValue(float startValue) const;
+    float lastRenderedPlayTime() const { return mLastPlayTime.load(std::memory_order_relaxed); }
+    void cancelForRetarget();
 
     virtual uint32_t dirtyMask();
 
@@ -213,6 +218,8 @@ private:
 
     struct PropertyAccessors;
     const PropertyAccessors* mPropertyAccess;
+    std::atomic<float> mLastValue{std::numeric_limits<float>::quiet_NaN()};
+    std::atomic<float> mLastPlayTime{0};
 
     static const PropertyAccessors PROPERTY_ACCESSOR_LUT[];
     bool mShouldSyncPropertyFields = false;
