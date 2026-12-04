@@ -313,6 +313,7 @@ constructor(
     private var bottomContentPadding by mutableIntStateOf(0)
     private var overlayHeaderContentHeightPx by mutableIntStateOf(0)
     private var sharedLayoutActive by mutableStateOf(false)
+    private var panelSwipeActive by mutableStateOf(false)
     private var currentPanelSwipeProgress by mutableFloatStateOf(-1f)
     private var panelSwipeFromQs by mutableStateOf(false)
     private var qsGestureFromLeft by mutableStateOf(false)
@@ -331,7 +332,10 @@ constructor(
 
     private val sceneExpansionState: QSFragmentComposeViewModel.QSExpansionState
         get() {
-            if (!isSeparateShade || currentPanelSwipeProgress >= 0f) {
+            if (panelSwipeActive) {
+                return QSFragmentComposeViewModel.QSExpansionState(currentPanelSwipeProgress)
+            }
+            if (!isSeparateShade) {
                 return viewModel.expansionState
             }
             val showQs =
@@ -562,7 +566,7 @@ constructor(
                 rememberMiuiQsPanelMotion(
                     expansion = { viewModel.panelExpansionFraction },
                     visible = { viewModel.isQsVisibleAndAnyShadeExpanded },
-                    swiping = { currentPanelSwipeProgress >= 0f },
+                    swiping = { panelSwipeActive },
                     fromLeft = { qsGestureFromLeft },
                     resetSequence = { miuiAnimationResetSequence },
                 )
@@ -644,12 +648,16 @@ constructor(
         LaunchedEffect(Unit) {
             launch {
                 synchronizeQsState(
-                    sceneState,
-                    viewModel.containerViewModel.editModeViewModel.isEditing,
-                    snapshotFlow {
-                        sceneExpansionState.progress to (currentPanelSwipeProgress >= 0f)
+                    state = sceneState,
+                    editMode = viewModel.containerViewModel.editModeViewModel.isEditing,
+                    expansion = snapshotFlow {
+                        if (panelSwipeActive) null else sceneExpansionState.progress
                     },
-                    snapshotFlow { currentSharedLayout },
+                    sharedLayout = snapshotFlow { currentSharedLayout },
+                    swipeProgress = {
+                        if (panelSwipeActive) currentPanelSwipeProgress
+                        else lastQsExpansion.coerceIn(0f, 1f)
+                    },
                 )
             }
             // Normally, the Edit mode will stop if the composable leaves, but if the shade
@@ -842,19 +850,21 @@ constructor(
     }
 
     override fun setPanelSwipeProgress(progress: Float) {
-        if (progress >= 0f && currentPanelSwipeProgress < 0f) {
-            panelSwipeFromQs = progress >= 0.5f
-            cancelTileDialogExitAnimations()
+        val swiping = progress >= 0f
+        if (swiping != panelSwipeActive) {
+            if (swiping) {
+                panelSwipeFromQs = progress >= 0.5f
+                cancelTileDialogExitAnimations()
+                axMediaViewModel.allowGlowOnPanelShown = false
+            }
+            containerView?.let {
+                it.panelSwipeInProgress = swiping
+                it.invalidate()
+            }
         }
         currentPanelSwipeProgress = progress
-        if (progress >= 0f) {
-            axMediaViewModel.allowGlowOnPanelShown = false
-        }
-        containerView?.let {
-            it.panelSwipeInProgress = progress >= 0f
-            it.invalidate()
-        }
-        viewModel.setQsExpansionValue(if (progress >= 0f) progress else lastQsExpansion)
+        panelSwipeActive = swiping
+        viewModel.setQsExpansionValue(if (swiping) progress else lastQsExpansion)
     }
 
     override fun setListening(listening: Boolean) {
@@ -907,7 +917,7 @@ constructor(
         }
         lastQsExpansion = qsExpansionFraction
         viewModel.setQsExpansionValue(
-            if (currentPanelSwipeProgress >= 0f) currentPanelSwipeProgress else qsExpansionFraction
+            if (panelSwipeActive) currentPanelSwipeProgress else qsExpansionFraction
         )
         viewModel.panelExpansionFraction = panelExpansionFraction
         viewModel.squishinessFraction = squishinessFraction
@@ -1241,7 +1251,7 @@ constructor(
         val holdExpandedContentProvider =
             remember {
                 {
-                    isSeparateShade && currentPanelSwipeProgress < 0f &&
+                    isSeparateShade && !panelSwipeActive &&
                         sceneExpansionState.progress == 1f
                 }
             }
@@ -1313,7 +1323,7 @@ constructor(
                     // scrollState never changes
                     LaunchedEffect(Unit) {
                         snapshotFlow {
-                                viewModel.isQsFullyCollapsed && currentPanelSwipeProgress < 0f &&
+                                viewModel.isQsFullyCollapsed && !panelSwipeActive &&
                                     (!isSeparateShade || !viewModel.isPanelExpanded)
                             }
                             .collect { collapsed ->
@@ -1603,7 +1613,10 @@ constructor(
             AxCompactQuickSettingsHeader(
                 viewModel = headerViewModel,
                 isTransitioning = isTransitioning,
-                expansionProgress = { viewModel.expansionState.progress },
+                expansionProgress = {
+                    if (panelSwipeActive) currentPanelSwipeProgress
+                    else viewModel.expansionState.progress
+                },
                 carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
                 modifier = modifier.padding(top = quickSettingsHeaderTopPadding()),
@@ -1619,7 +1632,7 @@ constructor(
             }
             AxSeparatePanelHeader(
                 viewModel = headerViewModel,
-                quickSettings = isQuickSettings,
+                showQuickSettings = { isQuickSettings },
                 isTransitioning = isTransitioning,
                 carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
@@ -1762,8 +1775,9 @@ private val instanceProvider =
 private suspend fun synchronizeQsState(
     state: MutableSceneTransitionLayoutState,
     editMode: Flow<Boolean>,
-    expansion: Flow<Pair<Float, Boolean>>,
+    expansion: Flow<Float?>,
     sharedLayout: Flow<Boolean>,
+    swipeProgress: () -> Float,
 ) {
     coroutineScope {
         val animationScope = this
@@ -1776,8 +1790,7 @@ private suspend fun synchronizeQsState(
         }
 
         combine(editMode, expansion, sharedLayout, ::Triple).collectLatest {
-            (editMode, expansion, shared) ->
-            val (progress, horizontal) = expansion
+            (editMode, progress, shared) ->
             if (editMode && state.currentScene != SceneKeys.EditMode) {
                 state.setTargetScene(SceneKeys.EditMode, animationScope)?.second?.join()
             } else if (!editMode && state.currentScene == SceneKeys.EditMode) {
@@ -1794,17 +1807,20 @@ private suspend fun synchronizeQsState(
                     0f -> snapTo(QuickQuickSettings)
                     1f -> snapTo(QuickSettings)
                     else -> {
-                        val transition = currentTransition
+                        val horizontal = progress == null
                         val transitionKey = if (horizontal) AxQsPanelSwipeTransition else null
+                        val transition = currentTransition
                         if (transition != null && transition.key == transitionKey) {
-                            transition.progress = progress
+                            if (progress != null) transition.expansionProgress = progress
                             return@collectLatest
                         }
 
                         val newTransition =
-                            ExpansionTransition(progress, transitionKey).also {
-                                currentTransition = it
-                            }
+                            ExpansionTransition(
+                                initialProgress = progress ?: swipeProgress(),
+                                key = transitionKey,
+                                swipeProgress = if (horizontal) swipeProgress else null,
+                            ).also { currentTransition = it }
                         state.startTransitionImmediately(
                             animationScope = animationScope,
                             transition = newTransition,
@@ -1818,8 +1834,9 @@ private suspend fun synchronizeQsState(
 }
 
 private class ExpansionTransition(
-    currentProgress: Float,
+    initialProgress: Float,
     override val key: TransitionKey? = null,
+    private val swipeProgress: (() -> Float)? = null,
 ) :
     TransitionState.Transition.ChangeScene(
         fromScene = QuickQuickSettings,
@@ -1833,7 +1850,10 @@ private class ExpansionTransition(
             return QuickQuickSettings
         }
 
-    override var progress: Float by mutableFloatStateOf(currentProgress)
+    var expansionProgress by mutableFloatStateOf(initialProgress)
+
+    override val progress: Float
+        get() = swipeProgress?.invoke() ?: expansionProgress
 
     override val progressVelocity: Float
         get() = 0f

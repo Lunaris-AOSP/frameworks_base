@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
@@ -77,12 +76,14 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -98,6 +99,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -115,6 +117,7 @@ import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.privacy.OngoingPrivacyChip
 import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.privacy.PrivacyType
+import com.android.systemui.qs.LunarisQsMotion
 import com.android.systemui.qs.panels.shared.model.AxQsLayoutPadding
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.res.R
@@ -321,7 +324,7 @@ internal fun axCompactQsHorizontalInsets(): WindowInsets =
 @Composable
 internal fun AxSeparatePanelHeader(
     viewModel: ShadeHeaderViewModel,
-    quickSettings: Boolean,
+    showQuickSettings: () -> Boolean,
     isTransitioning: Boolean,
     carrierText: String,
     sidePadding: Dp,
@@ -338,15 +341,8 @@ internal fun AxSeparatePanelHeader(
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = sidePadding, vertical = 6.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 62.dp).graphicsLayer {
-                val progress = swipeProgress()
-                alpha = if (progress < 0f) 1f else kotlin.math.abs(2f * progress - 1f)
-            },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            if (quickSettings) {
+        Layout(
+            content = {
                 val sideClearance =
                     if (toolbarViewModel.userSwitcherViewModel != null) 96.dp else 50.dp
                 Box(Modifier.fillMaxWidth()) {
@@ -389,13 +385,38 @@ internal fun AxSeparatePanelHeader(
                         )
                     }
                 }
-            } else {
-                Column(Modifier.weight(1f)) {
-                    AxQuickSettingsDate(viewModel, textSize = 14f)
-                    AxHeaderClock(viewModel::onClockClicked, tint, Modifier.miuiQsHeaderMotion(), textSize = 40f, bold = true)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        AxQuickSettingsDate(viewModel, textSize = 14f)
+                        AxHeaderClock(
+                            onClick = viewModel::onClockClicked,
+                            textColor = tint,
+                            modifier = Modifier.miuiQsHeaderMotion(),
+                            textSize = 40f,
+                            bold = true,
+                        )
+                    }
+                    NotificationSettingsButton(tint, buttonColor) {
+                        openSettings(Settings.ACTION_NOTIFICATION_SETTINGS)
+                    }
                 }
-                NotificationSettingsButton(tint, buttonColor) {
-                    openSettings(Settings.ACTION_NOTIFICATION_SETTINGS)
+            },
+        ) { measurables, constraints ->
+            val actions = measurables[0].measure(constraints)
+            val clock = measurables[1].measure(constraints)
+            val height =
+                constraints.constrainHeight(maxOf(62.dp.roundToPx(), actions.height, clock.height))
+            layout(maxOf(actions.width, clock.width), height) {
+                val topRow = if (showQuickSettings()) actions else clock
+                topRow.placeRelativeWithLayer(0, 0) {
+                    val progress = swipeProgress()
+                    alpha =
+                        if (progress < 0f) 1f
+                        else LunarisQsMotion.panelSwipeAlpha(kotlin.math.abs(2f * progress - 1f))
                 }
             }
         }
@@ -422,8 +443,27 @@ internal fun AxSeparatePanelHeader(
             Spacer(Modifier.size(4.dp))
             AxBatteryInfo(viewModel, showIcon = true, useExpandedFormat = false, textColor = tint,
                 iconTint = tint, iconBackgroundColor = Color.Transparent, onClick = viewModel::onBatteryClicked)
-            if (!quickSettings && viewModel.isPrivacyChipVisible) {
-                AxPrivacyChip(viewModel.privacyItems, viewModel::onPrivacyChipClicked)
+            if (viewModel.isPrivacyChipVisible) {
+                AxPrivacyChip(
+                    privacyList = viewModel.privacyItems,
+                    onClick = viewModel::onPrivacyChipClicked,
+                    modifier = Modifier.clipToBounds().layout { measurable, constraints ->
+                        val chip = measurable.measure(constraints)
+                        val progress = swipeProgress()
+                        val reveal =
+                            when {
+                                progress >= 0f -> 1f - LunarisQsMotion.panelSwipeAlpha(progress)
+                                showQuickSettings() -> 0f
+                                else -> 1f
+                            }
+                        val width = constraints.constrainWidth((chip.width * reveal).roundToInt())
+                        layout(width, chip.height) {
+                            if (width > 0) {
+                                chip.placeRelativeWithLayer(0, 0) { alpha = reveal }
+                            }
+                        }
+                    },
+                )
             }
         }
     }
