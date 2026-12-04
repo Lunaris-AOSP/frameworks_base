@@ -394,6 +394,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private AboveShelfChangedListener mAboveShelfChangedListener;
     private HeadsUpManager mHeadsUpManager;
     private Consumer<Boolean> mHeadsUpAnimatingAwayListener;
+    private boolean mHeadsUpReplyBackgroundExtended;
     private boolean mChildIsExpanding;
 
     private boolean mJustClicked;
@@ -1971,6 +1972,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     @Override
     protected void updateBackgroundEffects() {
         super.updateBackgroundEffects();
+        updateHeadsUpReplyBackgroundBounds();
         if (mTileBackgroundGradient != null) {
             setTileBackgroundGradient(mTileBackgroundGradient);
         }
@@ -3295,6 +3297,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         updateChildrenVisibility();
         updateClipping();
         mBackgroundNormal.setExpandAnimationRunning(expandAnimationRunning);
+        updateHeadsUpReplyBackgroundBounds();
     }
 
     private void setChildIsExpanding(boolean isExpanding) {
@@ -3845,6 +3848,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         Trace.beginSection(appendTraceStyleTag("ExpNotRow#onLayout"));
         int intrinsicBefore = getIntrinsicHeight();
         super.onLayout(changed, left, top, right, bottom);
+        updateHeadsUpReplyBackgroundBounds();
         if (intrinsicBefore != getIntrinsicHeight()
                 && (intrinsicBefore != 0 || getActualHeight() > 0)) {
             notifyHeightChanged(/* needsAnimation= */ true);
@@ -4330,6 +4334,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void setActualHeight(int height, boolean notifyListeners) {
         boolean changed = height != getActualHeight();
         super.setActualHeight(height, notifyListeners);
+        updateHeadsUpReplyBackgroundBounds();
         if (changed && isRemoved()) {
             // TODO: remove this once we found the gfx bug for this.
             // This is a hack since a removed view sometimes would just stay blank. it occured
@@ -4356,6 +4361,25 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mMenuRow.onParentHeightUpdate();
         }
         handleIntrinsicHeightReached();
+    }
+
+    void updateHeadsUpReplyBackgroundBounds() {
+        if (mBackgroundNormal == null || !mBackgroundNormal.isLaidOut()) {
+            return;
+        }
+
+        final int measuredHeight = mBackgroundNormal.getMeasuredHeight();
+        final int actualHeight = getActualHeight();
+        final boolean extend = actualHeight > measuredHeight && isHeadsUpState()
+                && !mShadeExpanded && !mExpandAnimationRunning && !areGutsExposed()
+                && mPrivateLayout != null && mPrivateLayout.getVisibility() == VISIBLE
+                && (mHeadsUpReplyBackgroundExtended || mPrivateLayout.hasVisibleRemoteInput())
+                && shouldUseAxBlurBackground();
+        if (extend || mHeadsUpReplyBackgroundExtended) {
+            mBackgroundNormal.setBottom(mBackgroundNormal.getTop()
+                    + (extend ? actualHeight : measuredHeight));
+            mHeadsUpReplyBackgroundExtended = extend;
+        }
     }
 
     @Override
