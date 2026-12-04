@@ -19,6 +19,7 @@ import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.clocks.ClockStyle
 import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
+import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition.Config
@@ -26,8 +27,10 @@ import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.Intra
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
 import com.android.systemui.res.R
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
+import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.tuner.TunerService
 import com.android.systemui.util.settings.SecureSettings
 import dagger.Lazy
@@ -35,6 +38,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import org.lunaris.clockmaker.DynamicClockSettings
 import com.android.systemui.shared.R as SharedR
 
@@ -47,6 +51,7 @@ constructor(
     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
+    private val biometricUnlockControllerLazy: Lazy<BiometricUnlockController>,
     private val tunerService: TunerService,
     private val blueprintInteractor: Lazy<KeyguardBlueprintInteractor>,
     private val colorOsController: AxDynamicBarColorOsController,
@@ -69,6 +74,7 @@ constructor(
         if (installedClockId == View.NO_ID) return
         clockStyleView = (LayoutInflater.from(context)
             .inflate(R.layout.keyguard_clock_style, constraintLayout, false) as ClockStyle).apply {
+            biometricUnlockController = biometricUnlockControllerLazy.get()
             id = installedClockId
             setClockSwitchingAllowed(false)
             clipChildren = false
@@ -89,6 +95,15 @@ constructor(
         disposableHandle?.dispose()
         disposableHandle = constraintLayout.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
+                val clock = clockStyleView ?: return@repeatOnLifecycle
+                launch {
+                    combine(
+                        isDismissingFrom(KeyguardState.AOD),
+                        isDismissingFrom(KeyguardState.DOZING),
+                    ) { aod, dozing -> aod || dozing }
+                        .distinctUntilChanged()
+                        .collect { clock.dismissingAmbientClock = it }
+                }
                 combine(
                     activeNotificationsInteractor.allNotificationsCount,
                     mediaCarouselInteractor.hasActiveMedia,
@@ -107,7 +122,6 @@ constructor(
                     val present = hasNotifs || hasMedia
                     present to (state == KeyguardState.LOCKSCREEN && !transitioning)
                 }.distinctUntilChanged().collect { (present, allowed) ->
-                    val clock = clockStyleView ?: return@collect
                     if (!allowed) clock.setClockSwitchingAllowed(false)
                     clock.setNotificationPresence(present)
                     if (allowed) clock.setClockSwitchingAllowed(true)
@@ -118,6 +132,12 @@ constructor(
         tunerService.addTunable(positioningTunable, DynamicClockSettings.ENABLED, ClockStyle.CLOCK_STYLE_KEY)
         clockStyleView?.onTimeChanged()
     }
+
+    private fun isDismissingFrom(state: KeyguardState) =
+        keyguardTransitionInteractor.isInTransition(
+            Edge.create(from = state, to = Scenes.Gone),
+            Edge.create(from = state, to = KeyguardState.GONE),
+        )
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
         val clockId = installedClockId

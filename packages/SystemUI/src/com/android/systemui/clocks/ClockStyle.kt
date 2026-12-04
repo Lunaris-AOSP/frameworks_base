@@ -71,6 +71,7 @@ import com.android.systemui.scrim.ScrimView
 import com.android.systemui.shared.R as SharedR
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.SysuiStatusBarStateController
+import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.tuner.TunerService
 import kotlin.math.abs
@@ -283,6 +284,23 @@ class ClockStyle @JvmOverloads constructor(
     private var currentAlbumColor: Int? = null
 
     private var lastUpdateTimeMillis = 0L
+    internal var biometricUnlockController: BiometricUnlockController? = null
+    internal var dismissingAmbientClock = false
+        set(value) {
+            if (field == value) return
+            field = value
+            syncClockDoze()
+        }
+
+    private val keepAodClock: Boolean
+        get() = dismissingAmbientClock || when (biometricUnlockController?.mode) {
+            BiometricUnlockController.MODE_WAKE_AND_UNLOCK,
+            BiometricUnlockController.MODE_WAKE_AND_UNLOCK_PULSING -> true
+            else -> false
+        }
+    private val clockDozeAmount: Float
+        get() = if (keepAodClock) 1f else statusBarStateController.interpolatedDozeAmount
+
     private var isDozing = false
     private var screenInteractive = false
     private var parallaxDozeAmount = 0f
@@ -376,22 +394,34 @@ class ClockStyle @JvmOverloads constructor(
 
         override fun onDozingChanged(dozing: Boolean) {
             if (isHomeScreenClock) return
-            if (isDozing == dozing) return
-            applyDozing(dozing)
+            val clockDozing = dozing || keepAodClock
+            if (isDozing != clockDozing) applyDozing(clockDozing)
         }
 
         override fun onDozeAmountChanged(linear: Float, eased: Float) {
             if (isHomeScreenClock || isDynamicFace) return
-            parallaxDozeAmount = maxOf(linear, eased).coerceIn(0f, 1f)
+            val amount = if (keepAodClock) 1f else eased
+            parallaxDozeAmount = maxOf(linear, amount).coerceIn(0f, 1f)
             updateClockParallax()
-            dynamicClockController?.onDozeAmountChanged(eased)
+            dynamicClockController?.onDozeAmountChanged(amount)
             updateGlassAmount()
             if (currentClockView !is ClockDesignView) return
-            (currentClockView as ClockDesignView).setAodProgress(eased)
+            (currentClockView as ClockDesignView).setAodProgress(amount)
             applyClockAlpha()
             applyClockShadow()
             applyClockScale()
         }
+    }
+
+    private val biometricUnlockListener = object : BiometricUnlockController.BiometricUnlockEventsListener {
+        override fun onModeChanged(mode: Int) = syncClockDoze()
+        override fun onResetMode() = syncClockDoze()
+    }
+
+    private fun syncClockDoze() {
+        statusBarStateListener.onDozingChanged(statusBarStateController.isDozing)
+        statusBarStateListener.onDozeAmountChanged(
+            statusBarStateController.dozeAmount, statusBarStateController.interpolatedDozeAmount)
     }
 
     private val parallaxKeyguardCallback = object : KeyguardStateController.Callback {
@@ -999,10 +1029,10 @@ class ClockStyle @JvmOverloads constructor(
             observePreviewWallpaperZoom()
             HomeClockProvider.observeKeyguard()
         }
-        isDozing = !isHomeScreenClock && !isDynamicFace && statusBarStateController.isDozing
+        isDozing = !isHomeScreenClock && !isDynamicFace && (statusBarStateController.isDozing || keepAodClock)
         screenInteractive = powerManager?.isInteractive == true
         parallaxDozeAmount = if (isHomeScreenClock || isDynamicFace) 0f
-            else maxOf(statusBarStateController.dozeAmount, statusBarStateController.interpolatedDozeAmount)
+            else maxOf(statusBarStateController.dozeAmount, clockDozeAmount)
                 .coerceIn(0f, 1f)
         if (!isHomeScreenClock && !isDynamicFace) {
             parallaxController = ClockParallaxController(this)
@@ -1015,7 +1045,7 @@ class ClockStyle @JvmOverloads constructor(
                 val controller = dynamicClockController ?: DynamicClockController(this).also {
                     dynamicClockController = it
                 }
-                controller.attach(statusBarStateController.interpolatedDozeAmount)
+                controller.attach(clockDozeAmount)
             }
             val keys = CLOCK_TUNING_KEYS + arrayOf(DynamicClockSettings.ENABLED, DynamicClockSettings.LAYOUTS) +
                 if (isHomeScreenClock) arrayOf(DynamicClockSettings.HOME_SMALL,
@@ -1026,6 +1056,7 @@ class ClockStyle @JvmOverloads constructor(
             updateDynamicLayout.run()
             statusBarStateController.addCallback(statusBarStateListener)
             if (!isHomeScreenClock) {
+                biometricUnlockController?.addListener(biometricUnlockListener)
                 keyguardStateController.addCallback(parallaxKeyguardCallback)
                 wakefulnessLifecycle.addObserver(parallaxWakefulnessObserver)
             }
@@ -1093,6 +1124,7 @@ class ClockStyle @JvmOverloads constructor(
 
         statusBarStateController.removeCallback(statusBarStateListener)
         if (!isHomeScreenClock && !isDynamicFace) {
+            biometricUnlockController?.removeListener(biometricUnlockListener)
             keyguardStateController.removeCallback(parallaxKeyguardCallback)
             wakefulnessLifecycle.removeObserver(parallaxWakefulnessObserver)
         }
@@ -1517,7 +1549,7 @@ class ClockStyle @JvmOverloads constructor(
         val doze = when {
             isHomeScreenClock -> 0f
             isDynamicFace -> layoutAodProgress
-            else -> statusBarStateController.interpolatedDozeAmount.coerceIn(0f, 1f)
+            else -> clockDozeAmount.coerceIn(0f, 1f)
         }
         textGlass.blurAmount = (1f - doze) * glassTransitionAmount
         (currentClockView as? ClockDesignView)?.glassBlurAmount = (1f - doze) * glassTransitionAmount
@@ -2004,7 +2036,7 @@ class ClockStyle @JvmOverloads constructor(
         isDynamicFace -> if (layoutAodSource?.aodAnimEnabled == false)
             (if (isDozing) 1f else 0f) else layoutAodProgress
         !aodAnimEnabled -> if (isDozing) 1f else 0f
-        else -> statusBarStateController.interpolatedDozeAmount.coerceIn(0f, 1f)
+        else -> clockDozeAmount.coerceIn(0f, 1f)
     }
 
     private fun applyClockScale() {
@@ -2281,6 +2313,7 @@ class ClockStyle @JvmOverloads constructor(
 
         internal fun unlockClocks(): List<ClockStyle> = lockscreenClocks
             .mapNotNull { it.display?.displayId }.distinct().mapNotNull(::lockscreenClock)
+            .filterNot { it.isDozing || it.keepAodClock }
 
         private val CLOCK_LAYOUTS = intArrayOf(
             0,
