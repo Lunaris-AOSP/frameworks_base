@@ -68,6 +68,8 @@ public class RenderNodeAnimator extends Animator {
     private ViewListener mViewListener;
     private int mRenderProperty = -1;
     private float mFinalValue;
+    private float mExplicitStartValue = Float.NaN;
+    private boolean mRestorePropertyOnCancel;
     private TimeInterpolator mInterpolator;
 
     private static final int STATE_PREPARE = 0;
@@ -225,7 +227,12 @@ public class RenderNodeAnimator extends Animator {
         if (mState != STATE_PREPARE && mState != STATE_FINISHED) {
             if (mState == STATE_DELAYED) {
                 getHelper().removeDelayedAnimation(this);
-                moveToRunningState();
+                if (mRestorePropertyOnCancel) {
+                    mState = STATE_RUNNING;
+                    notifyStartListeners();
+                } else {
+                    moveToRunningState();
+                }
             }
 
             final ArrayList<AnimatorListener> listeners = cloneListeners();
@@ -238,6 +245,26 @@ public class RenderNodeAnimator extends Animator {
         }
     }
 
+    /** While active, returns the last HWUI sample or the explicit start value before frame one. */
+    public final float getLastRenderedValue() {
+        if (mRenderProperty < 0) throw new IllegalStateException("Not a render property animator");
+        return mNativePtr == null ? mExplicitStartValue
+                : nGetLastRenderedValue(mNativePtr.get(), mExplicitStartValue);
+    }
+
+    /** Scaled play time of the last property sample, in milliseconds. */
+    public final float getLastRenderedPlayTime() {
+        if (mRenderProperty < 0) throw new IllegalStateException("Not a render property animator");
+        return mNativePtr == null ? 0f : nGetLastRenderedPlayTime(mNativePtr.get());
+    }
+
+    /** Cancels a property animation whose caller will restore the sampled value on the view. */
+    public final void cancelForRetarget() {
+        if (mRenderProperty < 0) throw new IllegalStateException("Not a render property animator");
+        mRestorePropertyOnCancel = true;
+        cancel();
+    }
+
     @Override
     public void end() {
         if (mState != STATE_FINISHED) {
@@ -246,7 +273,11 @@ public class RenderNodeAnimator extends Animator {
                 doStart();
             }
             if (mNativePtr != null) {
-                nEnd(mNativePtr.get());
+                if (mRestorePropertyOnCancel) {
+                    nCancelForRetarget(mNativePtr.get());
+                } else {
+                    nEnd(mNativePtr.get());
+                }
                 if (mViewListener != null) {
                     // Kick off a frame to flush the state change
                     mViewListener.invalidateParent(false);
@@ -292,6 +323,7 @@ public class RenderNodeAnimator extends Animator {
     /** Set the start value for the animation */
     public void setStartValue(float startValue) {
         checkMutable();
+        mExplicitStartValue = startValue;
         nSetStartValue(mNativePtr.get(), startValue);
     }
 
@@ -438,7 +470,8 @@ public class RenderNodeAnimator extends Animator {
         }
 
         public void removeDelayedAnimation(RenderNodeAnimator animator) {
-            mDelayedAnims.remove(animator);
+            int index = mDelayedAnims.indexOf(animator);
+            if (index >= 0) mDelayedAnims.set(index, null);
         }
 
         private void scheduleCallback() {
@@ -453,19 +486,14 @@ public class RenderNodeAnimator extends Animator {
             long frameTimeMs = frameData.getFrameTimeNanos() / TimeUtils.NANOS_PER_MS;
             mCallbackScheduled = false;
 
-            int end = 0;
-            for (int i = 0; i < mDelayedAnims.size(); i++) {
+            int count = mDelayedAnims.size();
+            for (int i = 0; i < count; i++) {
                 RenderNodeAnimator animator = mDelayedAnims.get(i);
-                if (!animator.processDelayed(frameTimeMs)) {
-                    if (end != i) {
-                        mDelayedAnims.set(end, animator);
-                    }
-                    end++;
+                if (animator != null && animator.processDelayed(frameTimeMs)) {
+                    mDelayedAnims.set(i, null);
                 }
             }
-            while (mDelayedAnims.size() > end) {
-                mDelayedAnims.remove(mDelayedAnims.size() - 1);
-            }
+            mDelayedAnims.removeIf(animator -> animator == null);
 
             if (mDelayedAnims.size() > 0) {
                 scheduleCallback();
@@ -511,4 +539,7 @@ public class RenderNodeAnimator extends Animator {
 
     private static native void nStart(long animPtr);
     private static native void nEnd(long animPtr);
+    private static native void nCancelForRetarget(long animPtr);
+    private static native float nGetLastRenderedValue(long animPtr, float startValue);
+    private static native float nGetLastRenderedPlayTime(long animPtr);
 }

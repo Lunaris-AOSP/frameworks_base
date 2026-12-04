@@ -28,7 +28,13 @@ public final class DecayInterpolator implements Interpolator, NativeInterpolator
 
     public DecayInterpolator(float velocity, float friction, float minVelocity,
             float maxDisplacement) {
-        if (!Float.isFinite(velocity) || !Float.isFinite(friction) || friction <= 0f
+        this(velocity, friction, minVelocity, maxDisplacement, 1f);
+    }
+
+    DecayInterpolator(float velocity, float friction, float minVelocity, float maxDisplacement,
+            float durationScale) {
+        if (!Float.isFinite(durationScale) || durationScale <= 0f || !Float.isFinite(velocity)
+                || !Float.isFinite(friction) || friction <= 0f
                 || !Float.isFinite(minVelocity) || minVelocity <= 0f
                 || Float.isNaN(maxDisplacement) || maxDisplacement < 0f) {
             throw new IllegalArgumentException("Invalid decay parameters");
@@ -46,22 +52,17 @@ public final class DecayInterpolator implements Interpolator, NativeInterpolator
         }
 
         double naturalDuration = Math.min(MAX_SECONDS, Math.log(minVelocity / absVelocity) / mFriction);
-        double naturalDisplacement = (velocity / mFriction) * Math.expm1(mFriction * naturalDuration);
+        double scaledVelocity = (double) velocity * durationScale;
+        double naturalDisplacement = (scaledVelocity / mFriction)
+                * Math.expm1(mFriction * naturalDuration);
 
         if (Double.isFinite(maxDisplacement) && maxDisplacement < Math.abs(naturalDisplacement)) {
             double boundDisp = Math.copySign(maxDisplacement, velocity);
-            double expTerm = 1.0 + (mFriction * boundDisp) / velocity;
-            if (expTerm <= 1e-9) {
-                mDuration = naturalDuration;
-                mDisplacement = boundDisp;
-                mEndVelocity = 0.0;
-                mClamped = true;
-            } else {
-                mDuration = Math.min(MAX_SECONDS, Math.log(expTerm) / mFriction);
-                mDisplacement = boundDisp;
-                mEndVelocity = velocity * Math.exp(mFriction * mDuration);
-                mClamped = true;
-            }
+            double change = Math.max(-1.0, mFriction * boundDisp / scaledVelocity);
+            mDuration = Math.min(naturalDuration, Math.log1p(change) / mFriction);
+            mDisplacement = boundDisp;
+            mEndVelocity = velocity * Math.exp(mFriction * mDuration);
+            mClamped = true;
         } else {
             mDuration = naturalDuration;
             mDisplacement = naturalDisplacement;

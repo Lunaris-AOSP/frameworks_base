@@ -19887,9 +19887,33 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
         return mTransformationInfo != null ? mTransformationInfo.mTransitionAlpha : 1;
     }
 
+    private static final class AlphaAnimationSupport {
+        static final ClassValue<Boolean> USES_VIEW_ALPHA = new ClassValue<Boolean>() {
+            @Override
+            protected Boolean computeValue(Class<?> type) {
+                if (type == View.class) return true;
+                if (!get(type.getSuperclass())) return false;
+                try {
+                    if (type.getMethod("setAlpha", float.class).getDeclaringClass() != View.class) {
+                        return false;
+                    }
+                    try {
+                        type.getDeclaredMethod("onSetAlpha", int.class);
+                        return false;
+                    } catch (NoSuchMethodException inherited) {
+                        return true;
+                    }
+                } catch (ReflectiveOperationException | SecurityException | LinkageError e) {
+                    return false;
+                }
+            }
+        };
+    }
+
     /** @hide */
     public boolean canOffloadAlphaAnimation() {
-        return (mPrivateFlags & PFLAG_ALPHA_SET) == 0 && getTransitionAlpha() == 1f;
+        return (mPrivateFlags & PFLAG_ALPHA_SET) == 0 && getTransitionAlpha() == 1f
+                && AlphaAnimationSupport.USES_VIEW_ALPHA.get(getClass());
     }
 
     /**
@@ -32006,6 +32030,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
             mAnimator = new ViewPropertyAnimator(this);
         }
         return mAnimator;
+    }
+
+    /** @hide */
+    public final void cancelViewPropertyAnimatorForRetarget(int renderProperty) {
+        if (mAnimator != null) mAnimator.cancelPropertyForRetarget(renderProperty);
     }
 
     /**

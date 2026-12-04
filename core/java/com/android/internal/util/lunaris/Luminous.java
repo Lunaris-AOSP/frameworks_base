@@ -23,7 +23,6 @@ import android.view.View;
 import android.view.ViewAnimationUtils;
 import android.view.ViewRootImpl;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.AnimationUtils;
 import android.view.animation.LinearInterpolator;
 
 import java.util.Arrays;
@@ -100,22 +99,23 @@ public final class Luminous {
 
     public static void spring(View view, int property, float target, float stiffness,
             float dampingRatio, float velocity, @Nullable Runnable endAction) {
-        springInternal(view, property, target, stiffness, dampingRatio, velocity,
+        if (!Float.isFinite(target)) throw new IllegalArgumentException("Invalid spring target");
+        springInternal(view, property, target, stiffness, dampingRatio, velocity, 0L,
                 endAction != null ? completed -> { if (completed) endAction.run(); } : null, true);
     }
 
     private static void springInternal(View view, int property, float target, float stiffness,
-            float dampingRatio, float velocity, @Nullable EndCallback endCallback,
-            boolean boostCpu) {
+            float dampingRatio, float velocity, long startDelayMs,
+            @Nullable EndCallback endCallback, boolean boostCpu) {
         checkThread();
-        if (!Float.isFinite(target) || !Float.isFinite(stiffness) || stiffness <= 0f
+        if (Float.isInfinite(target) || !Float.isFinite(stiffness) || stiffness <= 0f
                 || !Float.isFinite(dampingRatio) || dampingRatio < 0f
                 || (!Float.isNaN(velocity) && !Float.isFinite(velocity))) {
             throw new IllegalArgumentException("Invalid spring parameters");
         }
-        long now = AnimationUtils.currentAnimationTimeMillis();
-        float speed = takeVelocityAndCancelConflict(view, property, velocity, now);
+        float speed = takeVelocityAndCancelConflict(view, property, velocity);
         float from = get(view, property);
+        if (Float.isNaN(target)) target = from;
         float distance = target - from;
         if (!Float.isFinite(from) || !Float.isFinite(distance)) {
             throw new IllegalArgumentException("Invalid spring start value or distance");
@@ -129,25 +129,24 @@ public final class Luminous {
         if (Math.abs(distance) < DISTANCE_EPSILON) {
             if (Math.abs(speed) >= minVelocityThreshold(property)) {
                 startImpulseSpring(view, property, target, stiffness, dampingRatio, speed,
-                        durationScale, now, endCallback, boostCpu);
+                        durationScale, startDelayMs, endCallback, boostCpu);
                 return;
             }
-            set(view, property, target);
-            if (endCallback != null) endCallback.onDone(true);
+            finishAt(view, property, from, target, startDelayMs, durationScale, endCallback);
             return;
         }
 
         SpringInterpolator spring = new SpringInterpolator(stiffness, dampingRatio,
                 (float) ((double) speed * durationScale / distance));
-        startRun(view, property, from, target, spring.getDurationMillis(), 0L, durationScale,
-                now, spring, new SpringCurve(spring, from, target), endCallback, boostCpu);
+        startRun(view, property, from, target, spring.getDurationMillis(), startDelayMs,
+                durationScale, spring, new SpringCurve(spring, from, target), endCallback, boostCpu);
     }
 
     private static void startImpulseSpring(View view, int property, float restValue,
-            float stiffness, float dampingRatio, float velocity, float durationScale, long now,
-            @Nullable EndCallback endCallback, boolean boostCpu) {
+            float stiffness, float dampingRatio, float velocity, float durationScale,
+            long startDelayMs, @Nullable EndCallback endCallback, boolean boostCpu) {
         double omega = Math.sqrt(Math.max(stiffness, 0.0001f));
-        double scaledVelocity = velocity * durationScale;
+        double scaledVelocity = (double) velocity * durationScale;
         double durationSec = SpringInterpolator.impulseSettleSeconds(omega, dampingRatio,
                 scaledVelocity, settlePositionThreshold(property),
                 minVelocityThreshold(property));
@@ -160,7 +159,7 @@ public final class Luminous {
         animator.setInterpolator(LINEAR_INTERPOLATOR);
         animator.addUpdateListener(anim -> set(view, property, curve.valueAtFraction(
                 (float) anim.getAnimatedValue())));
-        attachAndStart(view, property, animator, durationMillis, 0L, durationScale, now, curve,
+        attachAndStart(view, property, animator, durationMillis, startDelayMs, durationScale, curve,
                 endCallback, boostCpu);
     }
 
@@ -171,19 +170,19 @@ public final class Luminous {
 
     public static void fling(View view, int property, float velocity, float friction,
             float minValue, float maxValue, @Nullable Runnable endAction) {
-        flingInternal(view, property, velocity, friction, minValue, maxValue, null,
+        flingInternal(view, property, velocity, friction, minValue, maxValue, null, 0L,
                 endAction != null ? completed -> { if (completed) endAction.run(); } : null, true);
     }
 
     public static void flingWithBounce(View view, int property, float velocity, float friction,
             float minValue, float maxValue, @NonNull Spring bounceSpring,
             @Nullable Runnable endAction) {
-        flingInternal(view, property, velocity, friction, minValue, maxValue, bounceSpring,
+        flingInternal(view, property, velocity, friction, minValue, maxValue, bounceSpring, 0L,
                 endAction != null ? completed -> { if (completed) endAction.run(); } : null, true);
     }
 
     private static void flingInternal(View view, int property, float velocity, float friction,
-            float minValue, float maxValue, @Nullable Spring bounceSpring,
+            float minValue, float maxValue, @Nullable Spring bounceSpring, long startDelayMs,
             @Nullable EndCallback endCallback, boolean boostCpu) {
         checkThread();
         if ((!Float.isNaN(velocity) && !Float.isFinite(velocity))
@@ -191,8 +190,7 @@ public final class Luminous {
                 || Float.isNaN(minValue) || Float.isNaN(maxValue) || minValue > maxValue) {
             throw new IllegalArgumentException("Invalid fling parameters");
         }
-        long now = AnimationUtils.currentAnimationTimeMillis();
-        float speed = takeVelocityAndCancelConflict(view, property, velocity, now);
+        float speed = takeVelocityAndCancelConflict(view, property, velocity);
         float from = get(view, property);
         if (!Float.isFinite(from)) {
             throw new IllegalArgumentException("Invalid fling start value");
@@ -201,7 +199,7 @@ public final class Luminous {
             float bound = Math.max(minValue, Math.min(maxValue, from));
             if (bounceSpring != null) {
                 springInternal(view, property, bound, bounceSpring.stiffness,
-                        bounceSpring.dampingRatio, speed, endCallback, boostCpu);
+                        bounceSpring.dampingRatio, speed, startDelayMs, endCallback, boostCpu);
             } else {
                 set(view, property, bound);
                 if (endCallback != null) endCallback.onDone(true);
@@ -210,8 +208,12 @@ public final class Luminous {
         }
         float minVel = minVelocityThreshold(property);
         float durationScale = ValueAnimator.getDurationScale();
-        if (Math.abs(speed) <= minVel || durationScale <= 0f || !view.isAttachedToWindow()) {
+        if (durationScale <= 0f || !view.isAttachedToWindow()) {
             if (endCallback != null) endCallback.onDone(true);
+            return;
+        }
+        if (Math.abs(speed) <= minVel) {
+            finishAt(view, property, from, from, startDelayMs, durationScale, endCallback);
             return;
         }
 
@@ -227,36 +229,37 @@ public final class Luminous {
         if (maxDisplacement < DISTANCE_EPSILON) {
             if (bounceSpring != null) {
                 springInternal(view, property, from, bounceSpring.stiffness,
-                        bounceSpring.dampingRatio, speed, endCallback, boostCpu);
-            } else if (endCallback != null) {
-                endCallback.onDone(true);
+                        bounceSpring.dampingRatio, speed, startDelayMs, endCallback, boostCpu);
+            } else {
+                finishAt(view, property, from, from, startDelayMs, durationScale, endCallback);
             }
             return;
         }
 
-        DecayInterpolator decay = new DecayInterpolator(speed, friction, minVel, maxDisplacement);
+        DecayInterpolator decay = new DecayInterpolator(speed, friction, minVel, maxDisplacement,
+                durationScale);
         float displacement = decay.getDisplacement();
         if (Math.abs(displacement) < DISTANCE_EPSILON || decay.getDurationSeconds() <= 0.0) {
-            if (endCallback != null) endCallback.onDone(true);
+            finishAt(view, property, from, from, startDelayMs, durationScale, endCallback);
             return;
         }
         float target = Math.max(minValue, Math.min(maxValue, from + displacement));
         EndCallback completion = endCallback;
         if (bounceSpring != null && decay.isClamped()
                 && Math.abs(decay.getEndVelocity()) >= minVel) {
-            float residualVelocity = decay.getEndVelocity() / durationScale;
+            float residualVelocity = decay.getEndVelocity();
             completion = completed -> {
                 if (completed) {
                     springInternal(view, property, target, bounceSpring.stiffness,
-                            bounceSpring.dampingRatio, residualVelocity, endCallback, false);
+                            bounceSpring.dampingRatio, residualVelocity, 0L, endCallback, false);
                 } else if (endCallback != null) {
                     endCallback.onDone(false);
                 }
             };
         }
 
-        startRun(view, property, from, target, decay.getDurationMillis(), 0L, durationScale,
-                now, decay, new DecayCurve(decay, from, target), completion, boostCpu);
+        startRun(view, property, from, target, decay.getDurationMillis(), startDelayMs,
+                durationScale, decay, new DecayCurve(decay, from, target), completion, boostCpu);
     }
 
     public static void tween(View view, int property, float target, long durationMs,
@@ -267,6 +270,7 @@ public final class Luminous {
     public static void tween(View view, int property, float target, long durationMs,
             long startDelayMs, @Nullable TimeInterpolator interpolator,
             @Nullable Runnable endAction) {
+        if (!Float.isFinite(target)) throw new IllegalArgumentException("Invalid tween target");
         tweenInternal(view, property, target, durationMs, startDelayMs, interpolator,
                 endAction != null ? completed -> { if (completed) endAction.run(); } : null, true);
     }
@@ -275,26 +279,26 @@ public final class Luminous {
             long startDelayMs, @Nullable TimeInterpolator interpolator,
             @Nullable EndCallback endCallback, boolean boostCpu) {
         checkThread();
-        if (!Float.isFinite(target) || durationMs < 0L || startDelayMs < 0L) {
+        if (durationMs < 0L || startDelayMs < 0L) {
             throw new IllegalArgumentException("Invalid tween parameters");
         }
-        long now = AnimationUtils.currentAnimationTimeMillis();
-        takeVelocityAndCancelConflict(view, property, 0f, now);
+        takeVelocityAndCancelConflict(view, property, 0f);
         float from = get(view, property);
+        if (Float.isNaN(target)) target = from;
         float distance = target - from;
         if (!Float.isFinite(from) || !Float.isFinite(distance)) {
             throw new IllegalArgumentException("Invalid tween start value or distance");
         }
         float durationScale = ValueAnimator.getDurationScale();
-        if (Math.abs(distance) < DISTANCE_EPSILON || durationMs == 0L || durationScale <= 0f
-                || !view.isAttachedToWindow()) {
+        boolean delayed = (long) (startDelayMs * durationScale) > 0L;
+        if (durationScale <= 0f || !view.isAttachedToWindow()
+                || (!delayed && (Math.abs(distance) < DISTANCE_EPSILON || durationMs == 0L))) {
             set(view, property, target);
             if (endCallback != null) endCallback.onDone(true);
             return;
         }
         TimeInterpolator resolved = interpolator != null ? interpolator : DEFAULT_INTERPOLATOR;
-        long effectiveDelay = (long) (startDelayMs * durationScale) > 0L ? startDelayMs : 0L;
-        startRun(view, property, from, target, durationMs, effectiveDelay, durationScale, now,
+        startRun(view, property, from, target, durationMs, startDelayMs, durationScale,
                 resolved, new InterpolatorCurve(resolved, from, target, durationMs / 1000.0),
                 endCallback, boostCpu);
     }
@@ -342,13 +346,24 @@ public final class Luminous {
                 }
             });
         }
-        notifyAnimationStart(view);
         reveal.start();
         return reveal;
     }
 
+    private static void finishAt(View view, int property, float from, float target,
+            long startDelayMs, float durationScale, @Nullable EndCallback endCallback) {
+        if (from == target && endCallback == null) return;
+        if ((long) (startDelayMs * durationScale) > 0L) {
+            startRun(view, property, from, target, 0L, startDelayMs, durationScale,
+                    LINEAR_INTERPOLATOR, (fraction, duration) -> 0f, endCallback, false);
+        } else {
+            if (from != target) set(view, property, target);
+            if (endCallback != null) endCallback.onDone(true);
+        }
+    }
+
     private static void startRun(View view, int property, float from, float target,
-            long durationMillis, long startDelayMillis, float durationScale, long now,
+            long durationMillis, long startDelayMillis, float durationScale,
             TimeInterpolator interpolator, Curve curve, @Nullable EndCallback endCallback,
             boolean boostCpu) {
         Animator animator;
@@ -364,19 +379,18 @@ public final class Luminous {
             animator = uiAnimator;
         }
         animator.setDuration(durationMillis);
-        if (startDelayMillis > 0L) {
-            animator.setStartDelay(startDelayMillis);
-        }
         animator.setInterpolator(interpolator);
         attachAndStart(view, property, animator, durationMillis, startDelayMillis, durationScale,
-                now, curve, endCallback, boostCpu);
+                curve, endCallback, boostCpu);
     }
 
     private static void attachAndStart(View view, int property, Animator animator,
-            long durationMillis, long startDelayMillis, float durationScale, long now,
+            long durationMillis, long startDelayMillis, float durationScale,
             Curve curve, @Nullable EndCallback endCallback, boolean boostCpu) {
-        Run run = new Run(animator, curve, durationMillis, durationScale, now, property,
-                startDelayMillis == 0L);
+        boolean delayed = (long) (startDelayMillis * durationScale) > 0L;
+        if (delayed) animator.setStartDelay(startDelayMillis);
+        Run run = new Run(animator, curve, durationMillis, durationScale, property,
+                !delayed);
         SparseArray<Run> runs = sRuns.get(view);
         if (runs == null) {
             runs = new SparseArray<>();
@@ -391,8 +405,7 @@ public final class Luminous {
             public void onAnimationStart(Animator animation) {
                 if (run.replaced) return;
                 run.started = true;
-                run.startMillis = AnimationUtils.currentAnimationTimeMillis();
-                if (startDelayMillis > 0L && boostCpu) {
+                if (delayed && boostCpu) {
                     notifyAnimationStart(view);
                 }
             }
@@ -410,7 +423,7 @@ public final class Luminous {
                 }
             }
         });
-        if (startDelayMillis == 0L && boostCpu) {
+        if (!delayed && boostCpu) {
             notifyAnimationStart(view);
         }
         animator.start();
@@ -425,7 +438,7 @@ public final class Luminous {
         checkThread();
         Run run = findActiveRun(view, property);
         if (run != null) {
-            float live = run.value(AnimationUtils.currentAnimationTimeMillis());
+            float live = run.value(view);
             if (run.property == property) return live;
             if (run.property == TRANSLATION_X && property == X) return view.getLeft() + live;
             if (run.property == X && property == TRANSLATION_X) return live - view.getLeft();
@@ -440,7 +453,7 @@ public final class Luminous {
     public static float getVelocity(View view, int property) {
         checkThread();
         Run run = findActiveRun(view, property);
-        return run != null ? run.velocity(AnimationUtils.currentAnimationTimeMillis()) : 0f;
+        return run != null ? run.velocity() : 0f;
     }
 
     public static void cancel(View view, int property) {
@@ -451,7 +464,7 @@ public final class Luminous {
     }
 
     public static void cancelIfRunning(View view, int property) {
-        if (sRuns.isEmpty() || Looper.myLooper() != Looper.getMainLooper()) return;
+        if (Looper.myLooper() != Looper.getMainLooper() || sRuns.isEmpty()) return;
         Run run = findActiveRun(view, property);
         if (run != null) cancelRun(view, run);
     }
@@ -490,13 +503,16 @@ public final class Luminous {
                 && (property != ALPHA || view.canOffloadAlphaAnimation());
     }
 
-    private static float takeVelocityAndCancelConflict(View view, int property, float velocity,
-            long now) {
+    private static float takeVelocityAndCancelConflict(View view, int property, float velocity) {
+        if (property < TRANSLATION_X || property > ALPHA) {
+            throw new IllegalArgumentException("Unsupported property " + property);
+        }
+        view.cancelViewPropertyAnimatorForRetarget(property);
         float speed = Float.isNaN(velocity) ? 0f : velocity;
         Run old = findActiveRun(view, property);
         if (old != null) {
             if (Float.isNaN(velocity)) {
-                speed = old.velocity(now);
+                speed = old.velocity();
             }
             cancelRun(view, old);
         }
@@ -526,10 +542,14 @@ public final class Luminous {
     }
 
     private static void cancelRun(View view, Run run) {
-        float value = run.value(AnimationUtils.currentAnimationTimeMillis());
+        float value = run.value(view);
         run.replaced = true;
         removeRun(view, run.property, run);
-        run.animator.cancel();
+        if (run.animator instanceof RenderNodeAnimator) {
+            ((RenderNodeAnimator) run.animator).cancelForRetarget();
+        } else {
+            run.animator.cancel();
+        }
         set(view, run.property, value);
     }
 
@@ -680,11 +700,11 @@ public final class Luminous {
             }
             GroupEndTracker tracker = mEndAction != null
                     ? new GroupEndTracker(mCount, mEndAction) : null;
-            notifyAnimationStart(mView);
+            boolean delayed = (long) (mStartDelayMs * ValueAnimator.getDurationScale()) > 0L;
+            if (!delayed) notifyAnimationStart(mView);
             for (int i = 0; i < mCount; i++) {
-                float target = Float.isNaN(mTargets[i]) ? get(mView, mProps[i]) : mTargets[i];
-                springInternal(mView, mProps[i], target, stiffness, dampingRatio,
-                        mVelocities[i], tracker, false);
+                springInternal(mView, mProps[i], mTargets[i], stiffness, dampingRatio,
+                        mVelocities[i], mStartDelayMs, tracker, delayed);
             }
         }
 
@@ -699,9 +719,8 @@ public final class Luminous {
             boolean delayed = (long) (mStartDelayMs * ValueAnimator.getDurationScale()) > 0L;
             if (!delayed) notifyAnimationStart(mView);
             for (int i = 0; i < mCount; i++) {
-                float target = Float.isNaN(mTargets[i]) ? get(mView, mProps[i]) : mTargets[i];
-                tweenInternal(mView, mProps[i], target, durationMs, mStartDelayMs, interpolator,
-                        tracker, delayed);
+                tweenInternal(mView, mProps[i], mTargets[i], durationMs, mStartDelayMs,
+                        interpolator, tracker, delayed);
             }
         }
 
@@ -717,10 +736,12 @@ public final class Luminous {
             }
             GroupEndTracker tracker = mEndAction != null
                     ? new GroupEndTracker(mCount, mEndAction) : null;
-            notifyAnimationStart(mView);
+            boolean delayed = (long) (mStartDelayMs * ValueAnimator.getDurationScale()) > 0L;
+            if (!delayed) notifyAnimationStart(mView);
             for (int i = 0; i < mCount; i++) {
                 flingInternal(mView, mProps[i], mVelocities[i], friction,
-                        Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, null, tracker, false);
+                        Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, null, mStartDelayMs,
+                        tracker, delayed);
             }
         }
 
@@ -729,15 +750,18 @@ public final class Luminous {
                 throw new IllegalArgumentException("Invalid target value: " + target);
             }
             int idx = findOrAdd(property, target);
+            mProps[idx] = property;
             mTargets[idx] = target;
             return this;
         }
 
         private int findOrAdd(int property, float target) {
+            if (property < TRANSLATION_X || property > ALPHA) {
+                throw new IllegalArgumentException("Unsupported property " + property);
+            }
             int alias = aliasProperty(property);
             for (int i = 0; i < mCount; i++) {
                 if (mProps[i] == property || mProps[i] == alias) {
-                    mProps[i] = property;
                     return i;
                 }
             }
@@ -773,7 +797,6 @@ public final class Luminous {
     }
 
     private interface Curve {
-        float valueAtFraction(float fraction);
         float velocityAtFraction(float fraction, long scaledDurationMillis);
     }
 
@@ -786,11 +809,6 @@ public final class Luminous {
             mSpring = spring;
             mStart = start;
             mTarget = target;
-        }
-
-        @Override
-        public float valueAtFraction(float fraction) {
-            return mStart + (mTarget - mStart) * mSpring.getInterpolation(fraction);
         }
 
         @Override
@@ -814,11 +832,6 @@ public final class Luminous {
         }
 
         @Override
-        public float valueAtFraction(float fraction) {
-            return mStart + (mTarget - mStart) * mDecay.getInterpolation(fraction);
-        }
-
-        @Override
         public float velocityAtFraction(float fraction, long scaledDurationMillis) {
             if (scaledDurationMillis <= 0L) return 0f;
             double timeScale = mDecay.getDurationSeconds() * 1000.0 / scaledDurationMillis;
@@ -839,11 +852,6 @@ public final class Luminous {
             mStart = start;
             mTarget = target;
             mDurationSeconds = durationSeconds;
-        }
-
-        @Override
-        public float valueAtFraction(float fraction) {
-            return mStart + (mTarget - mStart) * mInterpolator.getInterpolation(fraction);
         }
 
         @Override
@@ -879,8 +887,7 @@ public final class Luminous {
             mClampAlpha = clampAlpha;
         }
 
-        @Override
-        public float valueAtFraction(float fraction) {
+        float valueAtFraction(float fraction) {
             if (fraction <= 0f || fraction >= 1f) return mRest;
             double t = fraction * mDurationSeconds;
             float value = (float) (mRest + SpringInterpolator.impulseDisplacement(
@@ -904,47 +911,44 @@ public final class Luminous {
         final long unscaledDurationMillis;
         final long scaledDurationMillis;
         final int property;
-        long startMillis;
         boolean started;
         boolean replaced;
 
         Run(Animator animator, Curve curve, long unscaledDurationMillis, float durationScale,
-                long startMillis, int property, boolean started) {
+                int property, boolean started) {
             this.animator = animator;
             this.curve = curve;
             this.unscaledDurationMillis = Math.max(1L, unscaledDurationMillis);
             this.scaledDurationMillis = Math.max(1L, (long) (this.unscaledDurationMillis
                     * durationScale));
-            this.startMillis = startMillis;
             this.property = property;
             this.started = started;
         }
 
-        float fraction(long now) {
+        float fraction() {
             if (!started) return 0f;
             if (animator instanceof ValueAnimator) {
                 return Math.max(0f, Math.min(1f,
                         (float) ((ValueAnimator) animator).getCurrentPlayTime()
                                 / unscaledDurationMillis));
             }
-            return Math.max(0f, Math.min(1f, (float) (now - startMillis) / scaledDurationMillis));
+            float playTime = ((RenderNodeAnimator) animator).getLastRenderedPlayTime();
+            return Math.max(0f, Math.min(1f, playTime / scaledDurationMillis));
         }
 
-        float value(long now) {
-            if (!started) return curve.valueAtFraction(0f);
-            if (animator instanceof ValueAnimator && !(curve instanceof ImpulseCurve)) {
-                Object value = ((ValueAnimator) animator).getAnimatedValue();
-                return value instanceof Float ? (Float) value : curve.valueAtFraction(0f);
+        float value(View view) {
+            if (animator instanceof RenderNodeAnimator) {
+                return ((RenderNodeAnimator) animator).getLastRenderedValue();
             }
-            return curve.valueAtFraction(fraction(now));
+            return get(view, property);
         }
 
-        float velocity(long now) {
+        float velocity() {
             if (!started) return 0f;
             long duration = animator instanceof ValueAnimator
                     ? Math.max(1L, (long) (unscaledDurationMillis * ValueAnimator.getDurationScale()))
                     : scaledDurationMillis;
-            return curve.velocityAtFraction(fraction(now), duration);
+            return curve.velocityAtFraction(fraction(), duration);
         }
 
         @Override

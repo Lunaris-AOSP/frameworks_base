@@ -17,6 +17,7 @@
 #include "Animator.h"
 
 #include <inttypes.h>
+#include <cmath>
 #include <set>
 
 #include "AnimationContext.h"
@@ -377,6 +378,18 @@ float RenderPropertyAnimator::getValue(RenderNode* target) const {
 
 void RenderPropertyAnimator::setValue(RenderNode* target, float value) {
     (target->animatorProperties().*mPropertyAccess->setter)(value);
+    mLastValue.store(getValue(target), std::memory_order_relaxed);
+    mLastPlayTime.store(static_cast<float>(mPlayTime), std::memory_order_relaxed);
+}
+
+float RenderPropertyAnimator::lastRenderedValue(float startValue) const {
+    float value = mLastValue.load(std::memory_order_relaxed);
+    return std::isnan(value) ? startValue : value;
+}
+
+void RenderPropertyAnimator::cancelForRetarget() {
+    cancel();
+    mShouldUpdateStagingProperties = false;
 }
 
 /************************************************************
