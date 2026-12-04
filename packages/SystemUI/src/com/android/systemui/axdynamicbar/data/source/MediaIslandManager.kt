@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon as DrawableIcon
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -414,25 +415,13 @@ constructor(
         return intent
     }
 
-    fun openMediaApp() {
-        val intent = getMediaAppIntent() ?: return
-        try {
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to open media app", e)
-        }
-    }
-
-    private fun getOutputDeviceName(): String =
-        try {
+    private fun getOutputDeviceName(): String {
+        val localDevice = context.getString(com.android.settingslib.R.string.media_transfer_this_device_name)
+        return try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-
-            val primary =
-                outputs.firstOrNull {
-                    it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER &&
-                        it.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-                } ?: outputs.firstOrNull()
+            val attributes = activeMediaController?.playbackInfo?.audioAttributes
+                ?: AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+            val primary = am.getAudioDevicesForAttributes(attributes).firstOrNull()
             when (primary?.type) {
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                 AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
@@ -442,14 +431,15 @@ constructor(
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Headphones"
                 AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headset"
                 AudioDeviceInfo.TYPE_HDMI -> "HDMI"
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> localDevice
                 AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
-                null -> "Speaker"
-                else -> primary.productName?.toString()?.takeIf { it.isNotEmpty() } ?: "Speaker"
+                null -> localDevice
+                else -> primary.productName?.toString()?.takeIf { it.isNotEmpty() } ?: localDevice
             }
         } catch (_: Exception) {
-            "Speaker"
+            localDevice
         }
+    }
 
     fun openMediaOutputSwitcher() {
         val pkg = getActiveController()?.packageName ?: return
