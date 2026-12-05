@@ -97,6 +97,7 @@ class WeatherViewController(
         showWindInfo = getSystemSetting(LOCKSCREEN_WEATHER_WIND_INFO),
         showHumidityInfo = getSystemSetting(LOCKSCREEN_WEATHER_HUMIDITY_INFO),
         customClockWeather = getSecureSetting(CUSTOM_CLOCK_WEATHER, defaultValue = 1),
+        customClockWeatherCondition = getSecureSetting(CUSTOM_CLOCK_WEATHER_CONDITION),
     )
 
     private fun getSystemSetting(setting: String, defaultValue: Int = 0) =
@@ -179,7 +180,9 @@ class WeatherViewController(
         val conditionText = getConditionText(info.condition.lowercase())
 
         val locationText = if (settings.showWeatherLocation) " • ${info.city}" else ""
-        val conditionDisplay = if (settings.showWeatherText) " • $conditionText" else ""
+        val showCondition = if (isCustomClock) settings.customClockWeatherCondition
+                            else settings.showWeatherText
+        val conditionDisplay = if (showCondition) " • $conditionText" else ""
         val windDisplay = if (settings.showWindInfo) " • ${info.windSpeed} ${info.windUnits} ${info.pinWheel}" else ""
         val humidityDisplay = if (settings.showHumidityInfo) " • ${info.humidity}" else ""
 
@@ -208,6 +211,7 @@ class WeatherViewController(
         val showWindInfo: Boolean,
         val showHumidityInfo: Boolean,
         val customClockWeather: Boolean,
+        val customClockWeatherCondition: Boolean,
     )
 
     companion object {
@@ -217,6 +221,7 @@ class WeatherViewController(
         private const val LOCKSCREEN_WEATHER_WIND_INFO = "lockscreen_weather_wind_info"
         private const val LOCKSCREEN_WEATHER_HUMIDITY_INFO = "lockscreen_weather_humidity_info"
         const val CUSTOM_CLOCK_WEATHER = "custom_clock_weather"
+        const val CUSTOM_CLOCK_WEATHER_CONDITION = "custom_clock_weather_condition"
 
         private val WEATHER_CONDITIONS = mapOf(
             "clouds" to R.string.weather_condition_clouds,

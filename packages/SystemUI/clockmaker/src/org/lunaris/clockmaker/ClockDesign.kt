@@ -288,6 +288,7 @@ data class ClockDesignAppearance(
     val gradientAnchor: Int = 50,
     val gradientRadius: Int = 100,
     val weather: Boolean = true,
+    val weatherCondition: Boolean = false,
     val dozing: Boolean = false,
     val aodAnimation: Boolean = true,
     val digitAlignment: ClockDigitAlignment = ClockDigitAlignment.FONT,

@@ -108,6 +108,7 @@ data class ClockLayoutProfile(
             "albumArtColour" to "lock_screen_custom_clock_album_art_color",
             "wobbleOnCharge" to "lock_screen_custom_clock_wobble_on_charge",
             "weather" to "custom_clock_weather",
+            "weatherCondition" to "custom_clock_weather_condition",
             "parallaxEnabled" to ClockParallaxSettings.ENABLED,
         )
 

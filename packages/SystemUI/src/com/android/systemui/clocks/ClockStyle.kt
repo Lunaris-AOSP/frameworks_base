@@ -119,6 +119,7 @@ class ClockStyle @JvmOverloads constructor(
         val gradientAnchorY: Int,
         val gradientRadius: Int,
         val weather: Boolean,
+        val weatherCondition: Boolean,
         val digitAlignment: ClockDigitAlignment,
         val shadow: Boolean,
         val shadowColor: Int,
@@ -237,6 +238,7 @@ class ClockStyle @JvmOverloads constructor(
     private var clockStyle = DEFAULT_STYLE
     private var clockDesign = ClockDesign()
     private var makerWeather = true
+    private var makerWeatherCondition = false
     private var digitAlignment = ClockDigitAlignment.FONT
     private var colorMode = COLOR_MODE_DEFAULT
     private var customColor = DEFAULT_CUSTOM_COLOR
@@ -634,6 +636,7 @@ class ClockStyle @JvmOverloads constructor(
             gradientAnchorY = if (gradientEnabled) gradientAnchorY else 0,
             gradientRadius = if (gradientEnabled) gradientRadius else 0,
             weather = if (hasWeather) makerWeather else false,
+            weatherCondition = hasWeather && makerWeather && makerWeatherCondition,
             digitAlignment = digitAlignment,
             shadow = shadowEnabled,
             shadowColor = if (shadowEnabled) shadowColor else 0,
@@ -1157,6 +1160,10 @@ class ClockStyle @JvmOverloads constructor(
             }
             CLOCK_MAKER_WEATHER_KEY -> {
                 makerWeather = TunerService.parseInteger(newValue, 1) != 0
+                applyClockColors()
+            }
+            CLOCK_MAKER_WEATHER_CONDITION_KEY -> {
+                makerWeatherCondition = TunerService.parseInteger(newValue, 0) != 0
                 applyClockColors()
             }
             ClockDigits.SETTING -> {
@@ -1904,7 +1911,9 @@ class ClockStyle @JvmOverloads constructor(
         (currentClockView as? ClockDesignView)?.let {
             it.setAppearance(ClockDesignAppearance(resolveClockColor(), gradientEnabled,
                 gradientColorStart, gradientColorEnd, gradientAnchorY, gradientRadius,
-                makerWeather || layoutAodSource != null, isDozing,
+                weather = makerWeather || layoutAodSource != null,
+                weatherCondition = (layoutAodSource ?: this).makerWeatherCondition,
+                dozing = isDozing,
                 aodAnimation = layoutAodSource?.aodAnimEnabled ?: aodAnimEnabled,
                 digitAlignment = digitAlignment))
             it.setAodProgress(clockAodProgress())
@@ -2428,6 +2437,7 @@ class ClockStyle @JvmOverloads constructor(
         @JvmField val CLOCK_STYLE_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE
         @JvmField val CLOCK_DESIGN_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_DESIGN
         private const val CLOCK_MAKER_WEATHER_KEY = "custom_clock_weather"
+        private const val CLOCK_MAKER_WEATHER_CONDITION_KEY = "custom_clock_weather_condition"
         @JvmField val CLOCK_COLOR_MODE_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_COLOR_MODE
         @JvmField val CLOCK_CUSTOM_COLOR_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_CUSTOM_COLOR
         @JvmField val CLOCK_TEXT_OPACITY_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_OPACITY
@@ -2455,7 +2465,8 @@ class ClockStyle @JvmOverloads constructor(
         @JvmField val CLOCK_HYPER_BLUR_KEY: String = Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_HYPER_BLUR
 
         private val CLOCK_TUNING_KEYS = arrayOf(
-            CLOCK_STYLE_KEY, CLOCK_DESIGN_KEY, CLOCK_MAKER_WEATHER_KEY, ClockDigits.SETTING,
+            CLOCK_STYLE_KEY, CLOCK_DESIGN_KEY, CLOCK_MAKER_WEATHER_KEY,
+            CLOCK_MAKER_WEATHER_CONDITION_KEY, ClockDigits.SETTING,
             CLOCK_COLOR_MODE_KEY, CLOCK_CUSTOM_COLOR_KEY, CLOCK_TEXT_OPACITY_KEY,
             CLOCK_SHADOW_ENABLED_KEY, CLOCK_SHADOW_COLOR_KEY, CLOCK_SHADOW_SOFTNESS_KEY,
             CLOCK_SHADOW_OPACITY_KEY, CLOCK_FRAME_MARGIN_TOP_KEY, CLOCK_SIZE_KEY,
