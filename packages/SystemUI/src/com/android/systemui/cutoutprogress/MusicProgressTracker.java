@@ -22,8 +22,8 @@ import android.graphics.drawable.Drawable;
 import android.media.MediaMetadata;
 import android.media.session.PlaybackState;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
-import android.view.Choreographer;
 
 import com.android.systemui.util.MediaSessionManagerHelper;
 
@@ -38,10 +38,13 @@ public final class MusicProgressTracker {
 
     private static final long RESYNC_INTERVAL_MS = 2_000L;
     private static final float MIN_SPEED = 0.01f;
+    private static final int TICKS_PER_TRACK = 600;
+    private static final long MIN_TICK_MS = 33L;
+    private static final long MAX_TICK_MS = 500L;
 
     private final MediaSessionManagerHelper mHelper;
     private final Callbacks mCallbacks;
-    private final Choreographer mChoreographer;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     private boolean mIsPlaying = false;
     private long mPositionAtSync = 0L;
@@ -68,7 +71,7 @@ public final class MusicProgressTracker {
                 }
             };
 
-    private final Choreographer.FrameCallback mFrameCallback = frameTimeNs -> {
+    private final Runnable mFrameCallback = () -> {
         mFrameScheduled = false;
         if (mIsPlaying && mDurationMs > 0) {
             dispatchInterpolatedProgress();
@@ -79,7 +82,6 @@ public final class MusicProgressTracker {
     public MusicProgressTracker(MediaSessionManagerHelper helper, Callbacks callbacks) {
         mHelper = helper;
         mCallbacks = callbacks;
-        mChoreographer = Choreographer.getInstance();
     }
 
     public void start() {
@@ -116,6 +118,7 @@ public final class MusicProgressTracker {
             mCallbacks.onAlbumArtChanged(
                     art != null ? new BitmapDrawable(null, art) : null);
         }
+        scheduleFrame();
     }
 
     private void handlePlaybackStateChanged() {
@@ -170,12 +173,14 @@ public final class MusicProgressTracker {
     private void scheduleFrame() {
         if (!mFrameScheduled && mIsPlaying && mDurationMs > 0) {
             mFrameScheduled = true;
-            mChoreographer.postFrameCallback(mFrameCallback);
+            long tick = (long) (mDurationMs / TICKS_PER_TRACK / mPlaybackSpeed);
+            mHandler.postDelayed(mFrameCallback,
+                    Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, tick)));
         }
     }
 
     private void stopFrames() {
-        mChoreographer.removeFrameCallback(mFrameCallback);
+        mHandler.removeCallbacks(mFrameCallback);
         mFrameScheduled = false;
     }
 

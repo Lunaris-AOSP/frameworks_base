@@ -30,8 +30,9 @@ public final class MusicRingController {
     private final CutoutRingView mRingView;
     private final MediaSessionManagerHelper mHelper;
 
+    private final MusicRingColorManager mColorManager;
+
     private MusicProgressTracker mTracker;
-    private MusicRingColorManager mColorManager;
     private CutoutProgressSettings mSettings;
 
     private boolean mRunning = false;
@@ -46,14 +47,17 @@ public final class MusicRingController {
         mMainHandler = mainHandler;
         mRingView = ringView;
         mHelper = MediaSessionManagerHelper.Companion.getInstance(context);
+        mColorManager = new MusicRingColorManager(mContext, mMainHandler);
+        mColorManager.setCallback(color -> {
+            mColor = color;
+            mRingView.setMusicRingColor(color);
+        });
     }
 
     public void applySettings(CutoutProgressSettings settings) {
         mSettings = settings;
-        if (mColorManager != null) {
-            mColorManager.setMode(settings.getMusicColorMode());
-            mColorManager.setCustomColor(settings.getMusicCustomColor());
-        }
+        mColorManager.setCustomColor(settings.getMusicCustomColor());
+        mColorManager.setMode(settings.getMusicColorMode());
         mRingView.applyMusicSettings(
                 settings.getMusicOpacity(),
                 settings.getMusicStrokeWidthDp(),
@@ -64,16 +68,6 @@ public final class MusicRingController {
     public void start() {
         if (mRunning) return;
         mRunning = true;
-
-        mColorManager = new MusicRingColorManager(mContext, mMainHandler);
-        mColorManager.setCallback(color -> {
-            mColor = color;
-            mRingView.setMusicRingColor(color);
-        });
-        if (mSettings != null) {
-            mColorManager.setMode(mSettings.getMusicColorMode());
-            mColorManager.setCustomColor(mSettings.getMusicCustomColor());
-        }
 
         mTracker = new MusicProgressTracker(mHelper, new MusicProgressTracker.Callbacks() {
 
@@ -118,10 +112,15 @@ public final class MusicRingController {
             mTracker.stop();
             mTracker = null;
         }
-        mColorManager = null;
+        mIsPlaying = false;
+        mFraction = 0f;
 
         mRingView.setMusicPlaying(false);
         mRingView.setMusicProgress(0f);
+    }
+
+    public void onThemeChanged() {
+        mColorManager.refresh();
     }
 
     public boolean isPlaying() {

@@ -140,17 +140,17 @@ public final class OverlayAnimationHelper {
     }
 
     private void animatePulse(Runnable then) {
-        if (mPulseAnim != null) mPulseAnim.cancel();
+        cancel(mPulseAnim);
         mPulseAnim = animate(1f, PULSE_MIN_ALPHA, PULSE_DURATION_MS,
                 new AccelerateDecelerateInterpolator(),
-                f -> completionPulseAlpha = f, null);
-        ValueAnimator second = animate(PULSE_MIN_ALPHA, 1f, PULSE_DURATION_MS,
-                new AccelerateDecelerateInterpolator(),
-                f -> completionPulseAlpha = f, then);
-        mPulseAnim.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator a) { second.start(); }
-        });
-        mPulseAnim.start();
+                f -> completionPulseAlpha = f,
+                () -> mPulseAnim = animate(PULSE_MIN_ALPHA, 1f, PULSE_DURATION_MS,
+                        new AccelerateDecelerateInterpolator(),
+                        f -> completionPulseAlpha = f,
+                        () -> {
+                            mPulseAnim = null;
+                            then.run();
+                        }));
     }
 
     private void endFinish(Runnable onComplete) {
@@ -187,14 +187,12 @@ public final class OverlayAnimationHelper {
             errorAlpha = (float) a.getAnimatedValue();
             mHost.invalidate();
         });
-        mErrorAnim.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator a) {
-                isErrorAnimating = false;
-                errorAlpha = 0f;
-                if (onComplete != null) onComplete.run();
-                mHost.invalidate();
-            }
-        });
+        mErrorAnim.addListener(new EndListener(() -> {
+            isErrorAnimating = false;
+            errorAlpha = 0f;
+            if (onComplete != null) onComplete.run();
+            mHost.invalidate();
+        }));
         mErrorAnim.start();
     }
 
@@ -222,12 +220,11 @@ public final class OverlayAnimationHelper {
                 p -> previewProgress = p,
                 () -> {
                     previewProgress = 100;
-                    startFinish(finishStyle, holdMs, exitMs, pulse, () ->
-                            mHost.postDelayed(() -> {
-                                previewMode     = PreviewMode.NONE;
-                                previewProgress = 0;
-                                mHost.invalidate();
-                            }, 200));
+                    startFinish(finishStyle, holdMs, exitMs, pulse, () -> {
+                        previewMode = PreviewMode.NONE;
+                        previewProgress = 0;
+                        mHost.invalidate();
+                    });
                 });
     }
 
@@ -289,9 +286,7 @@ public final class OverlayAnimationHelper {
             onUpdate.accept((float) a.getAnimatedValue());
             mHost.invalidate();
         });
-        if (onEnd != null) va.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator a) { onEnd.run(); }
-        });
+        if (onEnd != null) va.addListener(new EndListener(onEnd));
         va.start();
         return va;
     }
@@ -312,11 +307,33 @@ public final class OverlayAnimationHelper {
             onUpdate.accept((int) a.getAnimatedValue());
             mHost.invalidate();
         });
-        if (onEnd != null) va.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator a) { onEnd.run(); }
-        });
+        if (onEnd != null) va.addListener(new EndListener(onEnd));
         va.start();
         return va;
+    }
+
+    private static final class EndListener extends AnimatorListenerAdapter {
+        private final Runnable mAction;
+        private boolean mCancelled;
+
+        EndListener(Runnable action) {
+            mAction = action;
+        }
+
+        @Override
+        public void onAnimationStart(Animator a) {
+            mCancelled = false;
+        }
+
+        @Override
+        public void onAnimationCancel(Animator a) {
+            mCancelled = true;
+        }
+
+        @Override
+        public void onAnimationEnd(Animator a) {
+            if (!mCancelled) mAction.run();
+        }
     }
 
     private static void cancel(ValueAnimator va) {

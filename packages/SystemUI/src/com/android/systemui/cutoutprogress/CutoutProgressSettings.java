@@ -21,7 +21,10 @@ import android.database.ContentObserver;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.UserHandle;
 import android.provider.Settings;
+
+import java.util.function.Consumer;
 
 public final class CutoutProgressSettings {
 
@@ -206,31 +209,29 @@ public final class CutoutProgressSettings {
 
     private final ContentResolver mCr;
     private final Handler mHandler;
+    private static final String KEY_PREFIX = "cutout_progress_";
+
     private ContentObserver mObserver;
-    private Runnable mCallback;
+    private Consumer<String> mCallback;
 
     public CutoutProgressSettings(ContentResolver cr, Handler handler) {
         mCr = cr;
         mHandler = handler;
     }
 
-    public void observe(Runnable onChange) {
+    public void observe(Consumer<String> onChange) {
         mCallback = onChange;
+        if (mObserver != null) return;
         mObserver = new ContentObserver(mHandler) {
             @Override
             public void onChange(boolean selfChange, Uri uri) {
-                if (mCallback != null) mCallback.run();
+                String key = uri != null ? uri.getLastPathSegment() : null;
+                if (key != null && !key.startsWith(KEY_PREFIX)) return;
+                if (mCallback != null) mCallback.accept(key);
             }
         };
         mCr.registerContentObserver(
-                Settings.Secure.CONTENT_URI, true, mObserver);
-    }
-
-    public void stopObserving() {
-        if (mObserver != null) {
-            mCr.unregisterContentObserver(mObserver);
-            mObserver = null;
-        }
+                Settings.Secure.CONTENT_URI, true, mObserver, UserHandle.USER_ALL);
     }
 
     public boolean isEnabled() {
@@ -515,11 +516,11 @@ public final class CutoutProgressSettings {
     }
 
     private int getInt(String key, int def) {
-        return Settings.Secure.getInt(mCr, key, def);
+        return Settings.Secure.getIntForUser(mCr, key, def, UserHandle.USER_CURRENT);
     }
 
     private void putInt(String key, int value) {
-        Settings.Secure.putInt(mCr, key, value);
+        Settings.Secure.putIntForUser(mCr, key, value, UserHandle.USER_CURRENT);
     }
 
     private static int clamp(int v, int lo, int hi) {
