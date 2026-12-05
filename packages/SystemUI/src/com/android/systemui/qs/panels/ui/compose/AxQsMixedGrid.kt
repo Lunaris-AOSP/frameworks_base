@@ -119,7 +119,7 @@ internal fun ContentScope.AxQsMixedGrid(
     val layout =
         layoutOverride
             ?: when {
-                splitShade -> AxQsLayout.SPLIT_SHADE
+                splitShade || landscapeLayout -> axQsViewModel.landscapeQsLayout
                 qqs -> AxQsLayout.QQS
                 else -> AxQsLayout.QS
             }

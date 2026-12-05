@@ -168,6 +168,18 @@ constructor(
 
     fun setSharedQqsRows(rows: Int) = repository.setSharedQqsRows(rows)
 
+    val independentLandscapeLayout by
+        hydrator.hydratedStateOf(
+            traceName = "independentLandscapeLayout",
+            initialValue = repository.independentLandscapeLayout.value,
+            source = repository.independentLandscapeLayout,
+        )
+    val landscapeQsLayout: AxQsLayout
+        get() = if (independentLandscapeLayout) AxQsLayout.SPLIT_SHADE else AxQsLayout.QS
+
+    fun setIndependentLandscapeLayout(enabled: Boolean) =
+        repository.setIndependentLandscapeLayout(enabled)
+
     val isShadeBeingDragged by
         hydrator.hydratedStateOf(
             traceName = "isShadeBeingDragged",
@@ -568,6 +580,9 @@ constructor(
         )
     val useLandscapeLayout: Boolean
         get() = isLandscape && panelMode == AxQsPanelMode.SEPARATE && !splitNotificationEnabled
+
+    private val landscapeUsesPortraitLayout: Boolean
+        get() = useLandscapeLayout && !independentLandscapeLayout
 
     val isQsBypassingShade by
         hydrator.hydratedStateOf(
@@ -1224,7 +1239,7 @@ constructor(
             DEFAULT_CONTROL_COLUMNS
         } else if (layout.isSplitShade) {
             splitShadeDefaultColumns
-        } else if (layout.layout == AxQsLayout.QS && useLandscapeLayout) {
+        } else if (layout.layout == AxQsLayout.QS && landscapeUsesPortraitLayout) {
             (normalDefaultColumns / 2).coerceAtLeast(2)
         } else {
             normalDefaultColumns
@@ -1306,7 +1321,10 @@ constructor(
     private fun maxColumnsForWidth(layout: AxQsGridLayout): Int {
         val contentWidth = (screenWidthDp - spacing.sidePadding * 2).toFloat()
         val gridWidth =
-            if (layout.isSplitShade || (layout.layout == AxQsLayout.QS && useLandscapeLayout)) {
+            if (
+                layout.isSplitShade ||
+                    (layout.layout == AxQsLayout.QS && landscapeUsesPortraitLayout)
+            ) {
                 (contentWidth - AxQsLayoutPadding.LANDSCAPE_SPLIT_GRID_SPACING_DP) / 2f
             } else {
                 contentWidth
