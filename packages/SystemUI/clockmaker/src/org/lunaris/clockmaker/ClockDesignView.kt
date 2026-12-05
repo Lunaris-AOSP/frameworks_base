@@ -22,6 +22,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -146,7 +147,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             if (field == value) return
             field = value
             glass.userId = value
-            weather = ""
+            setWeather(ClockWeather.EMPTY, null)
             lastWeatherRequest = 0L
             if (registered) {
                 context.contentResolver.unregisterContentObserver(observer)
@@ -183,7 +184,10 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
     private val quickLook = ClockQuickLook(context) { refreshTime() }
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pendingFonts = mutableSetOf<String>()
-    private var weather = ""
+    private var weather = ClockWeather.EMPTY
+    private var weatherSpan: ClockWeatherIconSpan? = null
+    private var weatherText: CharSequence = ""
+    private var weatherTextCondition = false
     private var weatherPending = false
     private var lastWeatherRequest = 0L
     private var touchId: String? = null
@@ -419,6 +423,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         glass.enabled = progress < 1f
         glass.aodProgress = progress
         glass.blurAmount = minOf(1f - progress, glassBlurAmount)
+        updateWeatherIconSaturation()
         design.elements.forEachIndexed { index, element ->
             val view = getChildAt(index)
             val frame = elementFrame(element, index)
@@ -481,7 +486,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             val text = when (element.kind) {
                 ClockElementKind.IMAGE, ClockElementKind.QUICKLOOK -> ""
                 ClockElementKind.TEXT -> element.text
-                ClockElementKind.WEATHER -> weather
+                ClockElementKind.WEATHER -> weatherText()
                 ClockElementKind.TIME -> ClockTime.format(element.timePart, element.hourFormat,
                     element.format, now, locale, DateFormat.is24HourFormat(context, userId))
                 ClockElementKind.DATE -> {
@@ -489,7 +494,8 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
                     runCatching { SimpleDateFormat(pattern, locale).format(now) }.getOrDefault("")
                 }
             }
-            if (ClockDigits.sourceText(view.text).toString() != text ||
+            if (ClockDigits.sourceText(view.text).toString() != text.toString() ||
+                (element.kind == ClockElementKind.WEATHER && view.text != text) ||
                 (forceAlignment && element.kind == ClockElementKind.TIME)) {
                 view.text = if (element.kind == ClockElementKind.TIME) {
                     ClockDigits.align(text, element.digitAlignmentOverride ?: appearance.digitAlignment,
@@ -500,22 +506,43 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         if (System.currentTimeMillis() - lastWeatherRequest > 15 * 60000L) queryWeather()
     }
 
+    private fun weatherText(): CharSequence {
+        if (weatherTextCondition != appearance.weatherCondition) {
+            weatherTextCondition = appearance.weatherCondition
+            weatherText = weather.text(weatherTextCondition, weatherSpan)
+        }
+        return weatherText
+    }
+
+    private fun setWeather(value: ClockWeather, icon: Drawable?) {
+        weather = value
+        weatherSpan = icon?.let(::ClockWeatherIconSpan)
+        weatherText = value.text(appearance.weatherCondition, weatherSpan)
+        weatherTextCondition = appearance.weatherCondition
+        updateWeatherIconSaturation()
+    }
+
+    private fun updateWeatherIconSaturation() {
+        val span = weatherSpan ?: return
+        val saturation = 1f - maxOf(renderProgress, if (appearance.dozing) 1f else 0f)
+        if (span.saturation == saturation) return
+        span.saturation = saturation
+        design.elements.forEachIndexed { index, element ->
+            if (element.kind == ClockElementKind.WEATHER) getChildAt(index)?.invalidate()
+        }
+    }
+
     private fun queryWeather() {
         if (weatherPending || !appearance.weather || design.elements.none { it.kind == ClockElementKind.WEATHER }) return
         weatherPending = true
         lastWeatherRequest = System.currentTimeMillis()
         val user = userId
         ClockFonts.worker.execute {
-            val value = runCatching {
-                val uri = ContentProvider.maybeAddUserId(WEATHER_URI, user)
-                context.contentResolver.query(uri, arrayOf("temperature", "condition"), null, null, null)?.use {
-                    if (it.moveToFirst()) "${it.getString(0)}° · ${it.getString(1)}" else ""
-                } ?: ""
-            }.getOrDefault("")
+            val reading = ClockWeather.query(context, user)
             main.post {
                 weatherPending = false
-                if (user == userId && weather != value) {
-                    weather = value
+                if (user == userId && weather != reading.weather) {
+                    setWeather(reading.weather, reading.icon)
                     refreshTime()
                 }
             }
@@ -812,7 +839,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         runCatching { context.contentResolver.registerContentObserver(
             ContentProvider.maybeAddUserId(ClockFonts.uri, userId), true, observer) }
         runCatching { context.contentResolver.registerContentObserver(
-            ContentProvider.maybeAddUserId(WEATHER_URI, userId), true, observer) }
+            ContentProvider.maybeAddUserId(ClockWeather.URI, userId), true, observer) }
         runCatching { context.contentResolver.registerContentObserver(
             ContentProvider.maybeAddUserId(Settings.System.getUriFor(Settings.System.TIME_12_24), userId),
             false, observer) }
@@ -833,9 +860,5 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             context.contentResolver.unregisterContentObserver(observer)
             registered = false
         }
-    }
-
-    companion object {
-        private val WEATHER_URI = Uri.parse("content://org.omnirom.omnijaws.provider/weather")
     }
 }
