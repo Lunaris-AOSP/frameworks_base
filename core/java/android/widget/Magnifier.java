@@ -39,11 +39,13 @@ import android.graphics.Point;
 import android.graphics.PointF;
 import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.RenderNode;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Message;
 import android.util.Log;
 import android.util.TypedValue;
@@ -60,6 +62,10 @@ import android.view.View;
 import android.view.ViewRootImpl;
 
 import com.android.internal.R;
+import com.android.internal.dynamicanimation.animation.DynamicAnimation;
+import com.android.internal.dynamicanimation.animation.FloatValueHolder;
+import com.android.internal.dynamicanimation.animation.SpringAnimation;
+import com.android.internal.dynamicanimation.animation.SpringForce;
 import com.android.internal.util.Preconditions;
 
 import java.lang.annotation.Retention;
@@ -153,6 +159,9 @@ public final class Magnifier {
     // The width of the ramp region in pixels on the left & right sides of the fish-eye effect.
     private final int mRamp;
 
+    private final SpringStyle mSpringStyle;
+    private final SpringAnimator mSpring;
+
     /**
      * Initializes a magnifier.
      *
@@ -187,6 +196,9 @@ public final class Magnifier {
         params.mTopContentBound = SOURCE_BOUND_MAX_IN_SURFACE;
         params.mRightContentBound = SOURCE_BOUND_MAX_VISIBLE;
         params.mBottomContentBound = SOURCE_BOUND_MAX_IN_SURFACE;
+        if (SpringStyle.isEnabledFor(context)) {
+            SpringStyle.applyDefaults(context, params);
+        }
         return params;
     }
 
@@ -212,12 +224,19 @@ public final class Magnifier {
         mWindowHeight = params.mHeight;
         mZoom = params.mZoom;
         mIsFishEyeStyle = params.mIsFishEyeStyle;
+        if (params.mIsSpringStyle && !mIsFishEyeStyle) {
+            mSpringStyle = new SpringStyle(params.mView.getContext());
+            mSpring = new SpringAnimator();
+        } else {
+            mSpringStyle = null;
+            mSpring = null;
+        }
         if (params.mSourceWidth > 0 && params.mSourceHeight > 0) {
             mSourceWidth = params.mSourceWidth;
             mSourceHeight = params.mSourceHeight;
         } else {
-            mSourceWidth = Math.round(mWindowWidth / mZoom);
-            mSourceHeight = Math.round(mWindowHeight / mZoom);
+            mSourceWidth = Math.round(getSurfaceContentWidth() / mZoom);
+            mSourceHeight = Math.round(getSurfaceContentHeight() / mZoom);
         }
         mWindowElevation = params.mElevation;
         mWindowCornerRadius = params.mCornerRadius;
@@ -291,7 +310,15 @@ public final class Magnifier {
     public void show(@FloatRange(from = 0) float sourceCenterX,
             @FloatRange(from = 0) float sourceCenterY,
             float magnifierCenterX, float magnifierCenterY) {
+        if (mSpring != null && !mSpring.onShow(sourceCenterX, sourceCenterY,
+                magnifierCenterX, magnifierCenterY)) {
+            return;
+        }
+        showInternal(sourceCenterX, sourceCenterY, magnifierCenterX, magnifierCenterY);
+    }
 
+    private void showInternal(final float sourceCenterX, final float sourceCenterY,
+            float magnifierCenterX, float magnifierCenterY) {
         obtainSurfaces();
         obtainContentCoordinates(sourceCenterX, sourceCenterY);
 
@@ -358,11 +385,13 @@ public final class Magnifier {
             if (mWindow == null) {
                 synchronized (mLock) {
                     mWindow = new InternalPopupWindow(mView.getContext(), mView.getDisplay(),
-                            mParentSurface.mSurfaceControl, mWindowWidth, mWindowHeight, mZoom,
+                            mParentSurface.mSurfaceControl, getSurfaceContentWidth(),
+                            getSurfaceContentHeight(), mZoom,
                             mRamp, mWindowElevation, mWindowCornerRadius,
                             mOverlay != null ? mOverlay : new ColorDrawable(Color.TRANSPARENT),
                             Handler.getMain() /* draw the magnifier on the UI thread */, mLock,
-                            mCallback, mIsFishEyeStyle);
+                            mCallback, mIsFishEyeStyle,
+                            mSpringStyle != null ? new SpringStyle(mView.getContext()) : null);
                 }
             }
             performPixelCopy(startX, startY, true /* update window position */);
@@ -384,12 +413,25 @@ public final class Magnifier {
         mPrevShowSourceCoords.y = sourceCenterY;
         mPrevShowWindowCoords.x = magnifierCenterX;
         mPrevShowWindowCoords.y = magnifierCenterY;
+        if (mSpring != null) {
+            mSpring.updateAnchor();
+        }
     }
 
     /**
      * Dismisses the magnifier from the screen. Calling this on a dismissed magnifier is a no-op.
      */
     public void dismiss() {
+        if (mSpring != null && mWindow != null && mSpring.onDismiss()) {
+            return;
+        }
+        dismissImmediately();
+    }
+
+    private void dismissImmediately() {
+        if (mSpring != null) {
+            mSpring.reset();
+        }
         if (mWindow != null) {
             synchronized (mLock) {
                 mWindow.destroy();
@@ -419,7 +461,7 @@ public final class Magnifier {
             } else {
                 // If for example the zoom has changed, we cannot use the same top left
                 // coordinates as before, so just #show again to have them recomputed.
-                show(mPrevShowSourceCoords.x, mPrevShowSourceCoords.y,
+                showInternal(mPrevShowSourceCoords.x, mPrevShowSourceCoords.y,
                         mPrevShowWindowCoords.x, mPrevShowWindowCoords.y);
             }
         }
@@ -471,9 +513,22 @@ public final class Magnifier {
     public void setZoom(@FloatRange(from = 0f) float zoom) {
         Preconditions.checkArgumentPositive(zoom, "Zoom should be positive");
         mZoom = zoom;
-        mSourceWidth = mIsFishEyeStyle ? mWindowWidth : Math.round(mWindowWidth / mZoom);
-        mSourceHeight = Math.round(mWindowHeight / mZoom);
+        mSourceWidth = mIsFishEyeStyle
+                ? mWindowWidth : Math.round(getSurfaceContentWidth() / mZoom);
+        mSourceHeight = Math.round(getSurfaceContentHeight() / mZoom);
         mDirtyState = true;
+    }
+
+    private int getSpringMargin() {
+        return mSpringStyle != null ? mSpringStyle.mMargin : 0;
+    }
+
+    private int getSurfaceContentWidth() {
+        return mWindowWidth + 2 * getSpringMargin();
+    }
+
+    private int getSurfaceContentHeight() {
+        return mWindowHeight + 2 * getSpringMargin();
     }
 
     /**
@@ -592,6 +647,7 @@ public final class Magnifier {
         }
         final Point position = getCurrentClampedWindowCoordinates();
         position.offset(-mParentSurface.mInsets.left, -mParentSurface.mInsets.top);
+        position.offset(getSpringMargin(), getSpringMargin());
         return new Point(position);
     }
 
@@ -757,8 +813,8 @@ public final class Magnifier {
             windowCenterY = Math.round(yWindowPos + mViewCoordinatesInSurface[1]);
         }
 
-        mWindowCoords.x = windowCenterX - mWindowWidth / 2;
-        mWindowCoords.y = windowCenterY - mWindowHeight / 2;
+        mWindowCoords.x = windowCenterX - getSurfaceContentWidth() / 2;
+        mWindowCoords.y = windowCenterY - getSurfaceContentHeight() / 2;
         if (mParentSurface != mContentCopySurface) {
             mWindowCoords.x += mViewCoordinatesInSurface[0];
             mWindowCoords.y += mViewCoordinatesInSurface[1];
@@ -852,7 +908,7 @@ public final class Magnifier {
         Log.e(TAG, "Magnifier failed to copy content from the view Surface. It will be dismissed.");
         // Post to make sure #dismiss is done on the main thread.
         Handler.getMain().postAtFrontOfQueue(() -> {
-            dismiss();
+            dismissImmediately();
             if (mCallback != null) {
                 mCallback.onOperationComplete();
             }
@@ -883,10 +939,13 @@ public final class Magnifier {
         } else {
             windowBounds = new Rect(0, 0, mParentSurface.mWidth, mParentSurface.mHeight);
         }
-        final int windowCoordsX = Math.max(windowBounds.left,
-                Math.min(windowBounds.right - mWindowWidth, mWindowCoords.x));
-        final int windowCoordsY = Math.max(windowBounds.top,
-                Math.min(windowBounds.bottom - mWindowHeight, mWindowCoords.y));
+        final int margin = getSpringMargin();
+        final int windowCoordsX = Math.max(windowBounds.left - margin,
+                Math.min(windowBounds.right - getSurfaceContentWidth() + margin,
+                        mWindowCoords.x));
+        final int windowCoordsY = Math.max(windowBounds.top - margin,
+                Math.min(windowBounds.bottom - getSurfaceContentHeight() + margin,
+                        mWindowCoords.y));
         return new Point(windowCoordsX, windowCoordsY);
     }
 
@@ -912,6 +971,241 @@ public final class Magnifier {
             mHeight = height;
             mInsets = insets;
             mIsMainWindowSurface = isMainWindowSurface;
+        }
+    }
+
+    private static final class SpringStyle {
+        private static final float WIDTH_DP = 100f;
+        private static final float HEIGHT_DP = 70f;
+        private static final float HORIZONTAL_OFFSET_DP = 0f;
+        private static final float VERTICAL_OFFSET_DP = -56f;
+        private static final float ZOOM = 1.3f;
+        private static final float MARGIN_DP = 8f;
+        private static final float SHADOW_MARGIN_DP = 30f;
+        private static final float SHADOW_RADIUS_DP = 14f;
+        private static final float SHADOW_DY_DP = 6f;
+        private static final int SHADOW_COLOR = 0x33000000;
+        private static final int SHADOW_COLOR_NIGHT = 0x4D000000;
+        private static final float STROKE_WIDTH_DP = 2f;
+        private static final int STROKE_COLOR = 0xFFFDFDFD;
+        private static final int STROKE_COLOR_NIGHT = 0xFF808080;
+
+        static final float SHOW_STIFFNESS = 194.96f;
+        static final float SHOW_DAMPING_RATIO = 0.65f;
+        static final float HIDE_STIFFNESS = 631.65f;
+        static final float HIDE_DAMPING_RATIO = 1f;
+        static final float OPAQUE_FRACTION = 0.3f;
+
+        final int mMargin;
+        final int mShadowMargin;
+        final float mShadowRadius;
+        final float mShadowDy;
+        final int mShadowColor;
+        final float mStrokeWidth;
+        final int mStrokeColor;
+        final InnerShadow[] mInnerShadows;
+
+        SpringStyle(final Context context) {
+            final float density = context.getResources().getDisplayMetrics().density;
+            final boolean night = context.getResources().getConfiguration().isNightModeActive();
+            mMargin = dp(MARGIN_DP, density);
+            mShadowMargin = dp(SHADOW_MARGIN_DP, density);
+            mShadowRadius = SHADOW_RADIUS_DP * density;
+            mShadowDy = SHADOW_DY_DP * density;
+            mShadowColor = night ? SHADOW_COLOR_NIGHT : SHADOW_COLOR;
+            mStrokeWidth = STROKE_WIDTH_DP * density;
+            mStrokeColor = night ? STROKE_COLOR_NIGHT : STROKE_COLOR;
+            mInnerShadows = new InnerShadow[] {
+                    new InnerShadow(111f, 84f, 0f, 7f, 1f,
+                            night ? 0x1A1C1C1C : 0x4D1C1C1C, density),
+                    new InnerShadow(110f, 84f, 5f, 10f, 15f,
+                            night ? 0x0F1C1C1C : 0x0D1C1C1C, density),
+            };
+        }
+
+        static boolean isEnabledFor(final Context context) {
+            final String packageName = context.getPackageName();
+            return packageName != null && !packageName.startsWith("android.widget");
+        }
+
+        static void applyDefaults(final Context context, final Builder params) {
+            final float density = context.getResources().getDisplayMetrics().density;
+            params.mWidth = dp(WIDTH_DP, density);
+            params.mHeight = dp(HEIGHT_DP, density);
+            params.mCornerRadius = Math.min(params.mWidth, params.mHeight) / 2f;
+            params.mZoom = ZOOM;
+            params.mElevation = 0f;
+            params.mHorizontalDefaultSourceToMagnifierOffset = dp(HORIZONTAL_OFFSET_DP, density);
+            params.mVerticalDefaultSourceToMagnifierOffset = dp(VERTICAL_OFFSET_DP, density);
+            params.mOverlay = new ColorDrawable(Color.TRANSPARENT);
+            params.mIsSpringStyle = true;
+        }
+
+        private static int dp(final float dp, final float density) {
+            return Math.round(dp * density);
+        }
+
+        static final class InnerShadow {
+            final float mWidth;
+            final float mHeight;
+            final float mDy;
+            final float mRadius;
+            final float mStrokeWidth;
+            final int mColor;
+
+            InnerShadow(final float widthDp, final float heightDp, final float dyDp,
+                    final float radiusDp, final float strokeWidthDp, final int color,
+                    final float density) {
+                mWidth = widthDp * density;
+                mHeight = heightDp * density;
+                mDy = dyDp * density;
+                mRadius = radiusDp * density;
+                mStrokeWidth = strokeWidthDp * density;
+                mColor = color;
+            }
+        }
+    }
+
+    private final class SpringAnimator implements DynamicAnimation.OnAnimationUpdateListener,
+            DynamicAnimation.OnAnimationEndListener {
+        private static final int STATE_HIDDEN = 0;
+        private static final int STATE_SHOWING = 1;
+        private static final int STATE_HIDING = 2;
+        private static final float MIN_VISIBLE_CHANGE = 0.0015f;
+
+        private final FloatValueHolder mProgress = new FloatValueHolder(0f);
+        private final SpringAnimation mAnimation;
+        private int mState = STATE_HIDDEN;
+        private float mScale;
+        private float mAnchorY;
+        private boolean mHasPendingShow;
+        private float mPendingSourceX;
+        private float mPendingSourceY;
+        private float mPendingMagnifierX;
+        private float mPendingMagnifierY;
+
+        SpringAnimator() {
+            mAnimation = new SpringAnimation(mProgress);
+            mAnimation.setSpring(new SpringForce());
+            mAnimation.setMinimumVisibleChange(MIN_VISIBLE_CHANGE);
+            mAnimation.addUpdateListener(this);
+            mAnimation.addEndListener(this);
+        }
+
+        boolean onShow(final float sourceX, final float sourceY, final float magnifierX,
+                final float magnifierY) {
+            if (Looper.myLooper() == null) {
+                mState = STATE_SHOWING;
+                mScale = 1f;
+                return true;
+            }
+            if (mState == STATE_HIDING) {
+                if (!isNearPreviousShow(sourceX, sourceY)) {
+                    mHasPendingShow = true;
+                    mPendingSourceX = sourceX;
+                    mPendingSourceY = sourceY;
+                    mPendingMagnifierX = magnifierX;
+                    mPendingMagnifierY = magnifierY;
+                    return false;
+                }
+                mHasPendingShow = false;
+            }
+            if (mState != STATE_SHOWING) {
+                mState = STATE_SHOWING;
+                animateTo(1f, SpringStyle.SHOW_STIFFNESS, SpringStyle.SHOW_DAMPING_RATIO);
+            }
+            return true;
+        }
+
+        boolean onDismiss() {
+            mHasPendingShow = false;
+            if (mState == STATE_HIDDEN || Looper.myLooper() == null
+                    || !mView.isAttachedToWindow()) {
+                return false;
+            }
+            if (mState != STATE_HIDING) {
+                mState = STATE_HIDING;
+                computeAnchor();
+                pushToWindow();
+                animateTo(0f, SpringStyle.HIDE_STIFFNESS, SpringStyle.HIDE_DAMPING_RATIO);
+            }
+            return true;
+        }
+
+        void reset() {
+            mHasPendingShow = false;
+            mState = STATE_HIDDEN;
+            if (mAnimation.isRunning()) {
+                mAnimation.cancel();
+            }
+            mProgress.setValue(0f);
+            mScale = 0f;
+        }
+
+        void updateAnchor() {
+            if (mWindow == null) {
+                return;
+            }
+            if (mAnimation.isRunning()) {
+                computeAnchor();
+            }
+            pushToWindow();
+        }
+
+        private void computeAnchor() {
+            final Point windowCoords = getCurrentClampedWindowCoordinates();
+            int sourceCenterY = mClampedCenterZoomCoords.y;
+            if (mParentSurface != mContentCopySurface) {
+                sourceCenterY += mViewCoordinatesInSurface[1];
+            }
+            final float anchorY = sourceCenterY - (windowCoords.y + getSpringMargin());
+            mAnchorY = Math.max(0f, Math.min(anchorY, mWindowHeight));
+        }
+
+        @Override
+        public void onAnimationUpdate(final DynamicAnimation animation, final float value,
+                final float velocity) {
+            mScale = value;
+            pushToWindow();
+        }
+
+        @Override
+        public void onAnimationEnd(final DynamicAnimation animation, final boolean canceled,
+                final float value, final float velocity) {
+            if (canceled) {
+                return;
+            }
+            if (mState == STATE_HIDING) {
+                final boolean hasPendingShow = mHasPendingShow;
+                dismissImmediately();
+                if (hasPendingShow) {
+                    show(mPendingSourceX, mPendingSourceY, mPendingMagnifierX,
+                            mPendingMagnifierY);
+                }
+            } else if (mState == STATE_SHOWING && value < 1f) {
+                animateTo(1f, SpringStyle.SHOW_STIFFNESS, SpringStyle.SHOW_DAMPING_RATIO);
+            }
+        }
+
+        private void animateTo(final float target, final float stiffness,
+                final float dampingRatio) {
+            mAnimation.getSpring().setStiffness(stiffness);
+            mAnimation.getSpring().setDampingRatio(dampingRatio);
+            mAnimation.animateToFinalPosition(target);
+        }
+
+        private boolean isNearPreviousShow(final float sourceX, final float sourceY) {
+            return Math.abs(sourceX - mPrevShowSourceCoords.x) <= mWindowWidth / 2f
+                    && Math.abs(sourceY - mPrevShowSourceCoords.y)
+                            <= mWindowHeight / (2f * mZoom);
+        }
+
+        private void pushToWindow() {
+            if (mWindow != null) {
+                synchronized (mLock) {
+                    mWindow.setSpringState(mScale, mAnchorY);
+                }
+            }
         }
     }
 
@@ -986,22 +1280,34 @@ public final class Magnifier {
         private int mMeshWidth;
         private int mMeshHeight;
 
+        private final SpringStyle mSpringStyle;
+        private final RenderNode mShadowRenderNode;
+        private float mSpringScale;
+        private float mSpringAnchorY;
+        private boolean mSpringStateDirty;
+        private final RectF mSpringBounds = new RectF();
+        private final RectF mSpringTempRect = new RectF();
+        private final Outline mSpringOutline = new Outline();
+        private Paint mSpringPaint;
+
         InternalPopupWindow(final Context context, final Display display,
                 final SurfaceControl parentSurfaceControl, final int width, final int height,
                 final float zoom, final int ramp, final float elevation, final float cornerRadius,
                 final Drawable overlay, final Handler handler, final Object lock,
-                final Callback callback, final boolean isFishEyeStyle) {
+                final Callback callback, final boolean isFishEyeStyle,
+                @Nullable final SpringStyle springStyle) {
             mDisplay = display;
             mOverlay = overlay;
             mLock = lock;
             mCallback = callback;
+            mSpringStyle = springStyle;
 
             mContentWidth = width;
             mContentHeight = height;
             mZoom = zoom;
             mRamp = ramp;
-            mOffsetX = (int) (1.05f * elevation);
-            mOffsetY = (int) (1.05f * elevation);
+            mOffsetX = springStyle != null ? springStyle.mShadowMargin : (int) (1.05f * elevation);
+            mOffsetY = springStyle != null ? springStyle.mShadowMargin : (int) (1.05f * elevation);
             // Setup the surface we will use for drawing the content and shadow.
             final int surfaceWidth = mContentWidth + 2 * mOffsetX;
             final int surfaceHeight = mContentHeight + 2 * mOffsetY;
@@ -1043,10 +1349,23 @@ public final class Magnifier {
                     "magnifier overlay",
                     cornerRadius
             );
+            if (mSpringStyle != null) {
+                mShadowRenderNode = RenderNode.create("magnifier shadow", null);
+                mShadowRenderNode.setLeftTopRightBottom(0, 0, surfaceWidth, surfaceHeight);
+                mBitmapRenderNode.setHasOverlappingRendering(false);
+                mOverlayRenderNode.setHasOverlappingRendering(false);
+                mShadowRenderNode.setHasOverlappingRendering(false);
+                applySpringState();
+            } else {
+                mShadowRenderNode = null;
+            }
             setupOverlay();
 
             final RecordingCanvas canvas = mRenderer.getRootNode().beginRecording(width, height);
             try {
+                if (mShadowRenderNode != null) {
+                    canvas.drawRenderNode(mShadowRenderNode);
+                }
                 canvas.enableZ();
                 canvas.drawRenderNode(mBitmapRenderNode);
                 canvas.disableZ();
@@ -1226,8 +1545,105 @@ public final class Magnifier {
             try {
                 mOverlay.setBounds(0, 0, mContentWidth, mContentHeight);
                 mOverlay.draw(canvas);
+                if (mSpringStyle != null) {
+                    drawSpringDecorations(canvas);
+                }
             } finally {
                 mOverlayRenderNode.endRecording();
+            }
+        }
+
+        private void applySpringState() {
+            final float margin = mSpringStyle.mMargin;
+            final float width = mContentWidth - 2 * margin;
+            final float height = mContentHeight - 2 * margin;
+            final float scale = mSpringScale;
+            final float anchorY = mSpringAnchorY;
+            final float insetX = width * (1f - scale) / 2f;
+            mSpringBounds.set(
+                    Math.max(0f, margin + insetX),
+                    Math.max(0f, margin + anchorY * (1f - scale)),
+                    Math.min(mContentWidth, margin + width - insetX),
+                    Math.min(mContentHeight, margin + anchorY + (height - anchorY) * scale));
+            if (scale <= 0f || mSpringBounds.isEmpty()) {
+                mSpringBounds.setEmpty();
+            }
+
+            final float radius = Math.min(mSpringBounds.width(), mSpringBounds.height()) / 2f;
+            mSpringOutline.setRoundRect(
+                    Math.round(mSpringBounds.left + 1f), Math.round(mSpringBounds.top + 1f),
+                    Math.round(mSpringBounds.right - 1f), Math.round(mSpringBounds.bottom - 1f),
+                    radius);
+            mBitmapRenderNode.setOutline(mSpringOutline);
+            mOverlayRenderNode.setOutline(mSpringOutline);
+
+            final float alpha =
+                    Math.max(0f, Math.min(scale / SpringStyle.OPAQUE_FRACTION, 1f));
+            mBitmapRenderNode.setAlpha(alpha);
+            mOverlayRenderNode.setAlpha(alpha);
+            mShadowRenderNode.setAlpha(alpha);
+
+            final RecordingCanvas canvas = mShadowRenderNode.beginRecording(
+                    mContentWidth + 2 * mOffsetX, mContentHeight + 2 * mOffsetY);
+            try {
+                if (!mSpringBounds.isEmpty()) {
+                    final Paint paint = getSpringPaint();
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(Color.TRANSPARENT);
+                    paint.setShadowLayer(mSpringStyle.mShadowRadius, 0f, mSpringStyle.mShadowDy,
+                            mSpringStyle.mShadowColor);
+                    mSpringTempRect.set(mSpringBounds);
+                    mSpringTempRect.offset(mOffsetX, mOffsetY);
+                    canvas.drawRoundRect(mSpringTempRect, radius, radius, paint);
+                    paint.clearShadowLayer();
+                }
+            } finally {
+                mShadowRenderNode.endRecording();
+            }
+        }
+
+        private void drawSpringDecorations(final Canvas canvas) {
+            if (mSpringBounds.isEmpty()) {
+                return;
+            }
+            final Paint paint = getSpringPaint();
+            paint.setStyle(Paint.Style.STROKE);
+            for (SpringStyle.InnerShadow shadow : mSpringStyle.mInnerShadows) {
+                final float left = (mContentWidth - shadow.mWidth) / 2f;
+                mSpringTempRect.set(left, 0f, mContentWidth - left, shadow.mHeight);
+                final float radius =
+                        Math.min(mSpringTempRect.width(), mSpringTempRect.height()) / 2f;
+                paint.setColor(Color.TRANSPARENT);
+                paint.setStrokeWidth(shadow.mStrokeWidth);
+                paint.setShadowLayer(shadow.mRadius, 0f, shadow.mDy, shadow.mColor);
+                canvas.drawRoundRect(mSpringTempRect, radius, radius, paint);
+            }
+            paint.clearShadowLayer();
+
+            final float radius = Math.min(mSpringBounds.width(), mSpringBounds.height()) / 2f;
+            paint.setColor(mSpringStyle.mStrokeColor);
+            paint.setStrokeWidth(mSpringStyle.mStrokeWidth * 2f);
+            canvas.drawRoundRect(mSpringBounds, radius, radius, paint);
+        }
+
+        private Paint getSpringPaint() {
+            if (mSpringPaint == null) {
+                mSpringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            }
+            return mSpringPaint;
+        }
+
+        public void setSpringState(final float scale, final float anchorY) {
+            if (mSpringStyle == null) {
+                return;
+            }
+            final boolean changed = mSpringScale != scale
+                    || (scale != 1f && mSpringAnchorY != anchorY);
+            mSpringScale = scale;
+            mSpringAnchorY = anchorY;
+            if (changed) {
+                mSpringStateDirty = true;
+                requestUpdate();
             }
         }
 
@@ -1302,6 +1718,15 @@ public final class Magnifier {
                 if (!mSurface.isValid()) {
                     // Probably #destroy() was called for the current instance, so we skip the draw.
                     return;
+                }
+                if (mBitmap == null) {
+                    mFrameDrawScheduled = false;
+                    return;
+                }
+                if (mSpringStyle != null && mSpringStateDirty) {
+                    mSpringStateDirty = false;
+                    applySpringState();
+                    drawOverlay();
                 }
 
                 final RecordingCanvas canvas =
@@ -1419,6 +1844,7 @@ public final class Magnifier {
         private boolean mIsFishEyeStyle;
         private int mSourceWidth;
         private int mSourceHeight;
+        private boolean mIsSpringStyle;
 
         /**
          * Construct a new builder for {@link Magnifier} objects.
