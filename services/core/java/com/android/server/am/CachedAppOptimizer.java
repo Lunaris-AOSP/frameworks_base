@@ -518,6 +518,8 @@ public class CachedAppOptimizer {
     private volatile boolean mIsAwake = true;
     private long mLastLoadCheckUptime = -1;
     private boolean mLastLoadWasHigh;
+    private boolean mCpuPressureAvailable = true;
+    private static final double CPU_PRESSURE_HIGH_THRESHOLD = 40.0;
 
     private volatile boolean mUseFreezer = false; // set to DEFAULT in init()
     @GuardedBy("this")
@@ -720,8 +722,13 @@ public class CachedAppOptimizer {
                 || compactProfile == null || compactProfile == CompactProfile.NONE) {
             return false;
         }
-        app.mOptRecord.setReqCompactSource(source);
-        app.mOptRecord.setReqCompactProfile(compactProfile);
+        final boolean keepPendingFull = app.mOptRecord.hasPendingCompact()
+                && app.mOptRecord.getReqCompactProfile() == CompactProfile.FULL
+                && compactProfile != CompactProfile.FULL;
+        if (!keepPendingFull) {
+            app.mOptRecord.setReqCompactSource(source);
+            app.mOptRecord.setReqCompactProfile(compactProfile);
+        }
         if (force) {
             app.mOptRecord.setForceCompact(true);
         }
@@ -823,19 +830,22 @@ public class CachedAppOptimizer {
      */
     @GuardedBy("mPhenotypeFlagLock")
     private void updateUseCompaction() {
-        mUseCompaction = DeviceConfig.getBoolean(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
-                    KEY_USE_COMPACTION, DEFAULT_USE_COMPACTION);
+        final boolean useCompaction = DeviceConfig.getBoolean(
+                DeviceConfig.NAMESPACE_ACTIVITY_MANAGER, KEY_USE_COMPACTION,
+                DEFAULT_USE_COMPACTION);
 
-        if (mUseCompaction && mCompactionHandler == null) {
+        if (useCompaction && mCompactionHandler == null) {
             if (!mCachedAppOptimizerThread.isAlive()) {
                 mCachedAppOptimizerThread.start();
             }
 
-            mCompactionHandler = new MemCompactionHandler();
             mCompactStatsManager = CompactionStatsManager.getInstance();
+            mCompactionHandler = new MemCompactionHandler();
             Process.setThreadGroupAndCpuset(mCachedAppOptimizerThread.getThreadId(),
                     Process.THREAD_GROUP_BACKGROUND);
-        } else if (!mUseCompaction && mCompactionHandler != null) {
+        }
+        mUseCompaction = useCompaction;
+        if (!useCompaction && mCompactionHandler != null) {
             cancelCompaction();
             mCompactionHandler.removeMessages(COMPACT_SYSTEM_MSG);
             mCompactionHandler.removeMessages(COMPACT_APP_SWITCH_MSG);
@@ -1563,6 +1573,14 @@ public class CachedAppOptimizer {
     void onProcessFrozen(ProcessRecord frozenProc) {
         if (useCompaction()) {
             if (mIsAwake) {
+                synchronized (mProcLock) {
+                    if (frozenProc.getSetAdj() >= ProcessList.CACHED_APP_MIN_ADJ
+                            && mCompactionHandler.hasMessages(COMPACT_APP_SWITCH_MSG, frozenProc)) {
+                        mCompactionHandler.removeMessages(COMPACT_APP_SWITCH_MSG, frozenProc);
+                        mCompactionHandler.sendMessage(mCompactionHandler.obtainMessage(
+                                COMPACT_APP_SWITCH_MSG, frozenProc));
+                    }
+                }
                 frozenProc.onProcessFrozen();
                 return;
             }
@@ -1630,6 +1648,14 @@ public class CachedAppOptimizer {
             return mLastLoadWasHigh;
         }
         mLastLoadCheckUptime = now;
+        if (mCpuPressureAvailable) {
+            final double cpuPressure = readCpuPressureAvg10();
+            if (cpuPressure >= 0) {
+                mLastLoadWasHigh = cpuPressure >= CPU_PRESSURE_HIGH_THRESHOLD;
+                return mLastLoadWasHigh;
+            }
+            mCpuPressureAvailable = false;
+        }
         try {
             String loadStr = new String(
                     Files.readAllBytes(Paths.get("/proc/loadavg")));
@@ -1640,6 +1666,25 @@ public class CachedAppOptimizer {
             mLastLoadWasHigh = false;
         }
         return mLastLoadWasHigh;
+    }
+
+    private static double readCpuPressureAvg10() {
+        try {
+            final String psi = new String(Files.readAllBytes(Paths.get("/proc/pressure/cpu")));
+            for (String line : psi.split("\n")) {
+                if (!line.startsWith("some")) {
+                    continue;
+                }
+                for (String field : line.split(" ")) {
+                    if (field.startsWith("avg10=")) {
+                        return Double.parseDouble(field.substring(6));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return -1;
+        }
+        return -1;
     }
 
     private static int getCompactionFlags(CompactProfile profile) {
@@ -2060,12 +2105,16 @@ public class CachedAppOptimizer {
                         break;
                     }
                     ProcessRecord proc = (ProcessRecord) msg.obj;
+                    if (mAm.isMemoryReclaimBatteryLow()) {
+                        break;
+                    }
                     final boolean highLoad = isSystemUnderHighLoad();
                     synchronized (mProcLock) {
                         if (!mUseCompaction || proc.getPid() <= 0 || proc.getThread() == null
                                 || proc.isKilled() || proc.isKilledByAm()
                                 || proc.getCurAdj() < ProcessList.CACHED_APP_MIN_ADJ
-                                || proc.getSetAdj() < ProcessList.CACHED_APP_MIN_ADJ) {
+                                || proc.getSetAdj() < ProcessList.CACHED_APP_MIN_ADJ
+                                || proc.mOptRecord.hasPendingCompact()) {
                             break;
                         }
                         if (highLoad) {
