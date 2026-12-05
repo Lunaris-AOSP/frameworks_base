@@ -1425,6 +1425,15 @@ class ActivityStarter {
             intentGrants = null;
         }
 
+        if (!abort && mService.mLockscreenAppSession.deferStartLocked(request.reason, intent,
+                resolvedType, aInfo, callingUid, callingPackage, callingFeatureId,
+                realCallingPid, realCallingUid,
+                resultRecord != null ? resultRecord.token : resultTo, resultWho,
+                resultRecord != null ? requestCode : -1, userId)) {
+            ActivityOptions.abort(checkedOptions);
+            return START_ABORTED;
+        }
+
         if (abort) {
             if (resultRecord != null) {
                 resultRecord.sendResult(INVALID_UID, resultWho, requestCode, RESULT_CANCELED,

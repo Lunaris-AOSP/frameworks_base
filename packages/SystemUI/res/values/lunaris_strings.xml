@@ -436,4 +436,9 @@
     <string name="lunaris_qs_folder_empty">Add tiles from the Quick Settings editor</string>
     <string name="lunaris_qs_folder_shape_panel">Use panel shape</string>
     <string name="lunaris_qs_folder_resize_hint">Select a tile, then drag its corner to resize. Tap the corner to change its width.</string>
+
+    <string name="lockscreen_app_shortcut_start">Lock screen app 1</string>
+    <string name="lockscreen_app_shortcut_end">Lock screen app 2</string>
+    <string name="lockscreen_app_open">Open <xliff:g id="app_name" example="Calculator">%1$s</xliff:g></string>
+    <string name="lockscreen_app_unlock_to_open">Unlock to open <xliff:g id="app_name" example="Calculator">%1$s</xliff:g></string>
 </resources>

@@ -438,6 +438,10 @@ final class AutofillManagerServiceImpl
             return 0;
         }
 
+        if (mActivityTaskManagerInternal.isLockscreenAppSessionUid(clientUid)) {
+            return 0;
+        }
+
         // TODO(b/376482880): remove this check once autofill service supports visible
         // background users.
         if (mUserManagerInternal.isVisibleBackgroundFullUser(mUserId)) {

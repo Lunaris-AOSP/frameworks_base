@@ -54,4 +54,5 @@
     <string name="power_insight_alarm_low_title">Low Battery Alarm</string>
     <string name="power_insight_alarm_high_title">Battery Level Alert</string>
     <string name="power_insight_alarm_level_text">Battery reached %1$d%%</string>
+    <string name="lockscreen_app_unlock_to_open">Unlock to open <xliff:g id="app_name" example="Files">%1$s</xliff:g></string>
 </resources>
