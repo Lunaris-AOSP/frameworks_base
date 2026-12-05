@@ -234,6 +234,9 @@ public abstract class AppOpsManagerInternal {
     public abstract int getOpRestrictionCount(int code, UserHandle user, String pkg,
             String attributionTag);
 
+    public abstract void setUidOpsRestriction(int uid, @Nullable int[] ops,
+            @NonNull IBinder token);
+
     /**
      * Invoke when a package is added.
      */

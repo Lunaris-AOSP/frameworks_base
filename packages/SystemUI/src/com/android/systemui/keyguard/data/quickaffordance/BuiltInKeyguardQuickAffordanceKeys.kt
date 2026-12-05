@@ -30,6 +30,8 @@ object BuiltInKeyguardQuickAffordanceKeys {
     const val DO_NOT_DISTURB = "do_not_disturb"
     const val FLASHLIGHT = "flashlight"
     const val HOME_CONTROLS = "home"
+    const val LOCKSCREEN_APP_END = "lockscreen_app_end"
+    const val LOCKSCREEN_APP_START = "lockscreen_app_start"
     const val MUTE = "mute"
     const val QR_CODE_SCANNER = "qr_code_scanner"
     const val QUICK_ACCESS_WALLET = "wallet"
