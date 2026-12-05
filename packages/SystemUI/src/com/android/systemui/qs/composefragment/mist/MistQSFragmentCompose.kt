@@ -1463,7 +1463,13 @@ constructor(
         val allTiles by editModeViewModel.tiles.collectAsStateWithLifecycle(initialValue = null)
         val showPanelSettings by editModeViewModel.isPanelSettingsOpen.collectAsStateWithLifecycle()
         var panelSettingsLayout by rememberSaveable {
-            mutableStateOf(if (viewModel.isInSplitShade) AxQsLayout.SPLIT_SHADE else AxQsLayout.QS)
+            mutableStateOf(
+                if (viewModel.isInSplitShade || axQsViewModel.useLandscapeLayout) {
+                    axQsViewModel.landscapeQsLayout
+                } else {
+                    AxQsLayout.QS
+                }
+            )
         }
         val pageState = rememberSaveableStateHolder()
         val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()

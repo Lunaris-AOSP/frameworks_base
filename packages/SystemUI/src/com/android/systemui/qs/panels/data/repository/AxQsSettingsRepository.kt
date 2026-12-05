@@ -243,6 +243,15 @@ constructor(
                     COMPACT_STYLE, 0, userRepository.getSelectedUserInfo().id
                 ) != 0,
         )
+    val independentLandscapeLayout: StateFlow<Boolean> =
+        boolSetting(
+            INDEPENDENT_LANDSCAPE_LAYOUT,
+            default = true,
+            initialValue =
+                secureSettings.getIntForUser(
+                    INDEPENDENT_LANDSCAPE_LAYOUT, 1, userRepository.getSelectedUserInfo().id
+                ) != 0,
+        )
     val sharedQqsRows: StateFlow<Int> =
         intSetting(SHARED_QQS_ROWS, 2)
             .map { it.coerceIn(2, 4) }
@@ -798,6 +807,9 @@ constructor(
     fun setCompactStyle(enabled: Boolean) = putInt(COMPACT_STYLE, enabled.toSetting())
 
     fun setSharedQqsRows(rows: Int) = putInt(SHARED_QQS_ROWS, rows.coerceIn(2, 4))
+
+    fun setIndependentLandscapeLayout(enabled: Boolean) =
+        putInt(INDEPENDENT_LANDSCAPE_LAYOUT, enabled.toSetting())
 
     fun setShowWeather(show: Boolean) = putInt(SHOW_WEATHER, show.toSetting())
 
@@ -1362,6 +1374,7 @@ constructor(
         const val SHARED_QS_LAYOUT = "lunaris_qs_shared_layout"
         const val COMPACT_STYLE = "ax_qs_compact_style"
         const val SHARED_QQS_ROWS = "lunaris_qs_shared_qqs_rows"
+        const val INDEPENDENT_LANDSCAPE_LAYOUT = "lunaris_qs_independent_landscape_layout"
         const val PORTRAIT_QQS_CONTROL_COLUMNS = "ax_qqs_control_columns"
         const val PORTRAIT_QQS_TILE_COLUMNS = "ax_qqs_tile_columns"
         const val PORTRAIT_QS_CONTROL_COLUMNS = "ax_qs_control_columns"

@@ -215,7 +215,7 @@ fun AxQsEditUi(
     var resetEpoch by remember { mutableStateOf(0) }
     var showResetDialog by remember { mutableStateOf(false) }
     val layout = when {
-        splitShade -> AxQsLayout.SPLIT_SHADE
+        splitShade || axQsViewModel.useLandscapeLayout -> axQsViewModel.landscapeQsLayout
         showSplitPagesEditor -> splitPageLayout
         editQqs && showQqsEditor -> AxQsLayout.QQS
         else -> AxQsLayout.QS
@@ -345,6 +345,7 @@ fun AxQsEditUi(
                                 axQsViewModel = axQsViewModel,
                                 controlPreview = controlPreview,
                                 layout = currentLayout,
+                                sideBySide = landscape && !splitShade,
                                 scrollState = scrollState,
                                 viewportBounds = viewportBounds,
                                 animateItemBounds = animateItemBounds && !isSwitchingLayout,
@@ -508,6 +509,7 @@ private fun AxEditableGrid(
     controlPreview:
         @Composable (AxQsControl, AxQsSpan, Int, LunarisQsSliderStyle) -> Unit,
     layout: AxQsLayout,
+    sideBySide: Boolean,
     scrollState: ScrollState,
     viewportBounds: Rect,
     animateItemBounds: Boolean,
@@ -535,9 +537,7 @@ private fun AxEditableGrid(
         }
     val currentTiles = allTiles.filter(EditTileViewModel::isCurrent)
     val qqs = layout == AxQsLayout.QQS
-    val splitShade = layout == AxQsLayout.SPLIT_SHADE
-    val boundedRows = qqs || splitShade
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val boundedRows = qqs || layout == AxQsLayout.SPLIT_SHADE
     val controlGridLayout = AxQsGridLayout.from(layout, AxQsGridSection.CONTROLS)
     val tileGridLayout = AxQsGridLayout.from(layout, AxQsGridSection.TILES)
     val controlColumns = axQsViewModel.columns(controlGridLayout)
@@ -928,7 +928,7 @@ private fun AxEditableGrid(
                 )
             }
         }
-        if (landscape && !splitShade) {
+        if (sideBySide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement =

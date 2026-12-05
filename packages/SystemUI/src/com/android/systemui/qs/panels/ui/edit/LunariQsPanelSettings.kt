@@ -160,6 +160,8 @@ fun LunariQsPanelSettings(
     val layout =
         when {
             viewModel.useSharedQsLayout && selectedLayout == AxQsLayout.QQS -> AxQsLayout.QS
+            !viewModel.independentLandscapeLayout && selectedLayout == AxQsLayout.SPLIT_SHADE ->
+                AxQsLayout.QS
             selectedLayout.isSplitQsExtraPage && (!separate || isSplitShade || !viewModel.splitQsPages) ->
                 AxQsLayout.QS
             else -> selectedLayout
@@ -964,14 +966,28 @@ fun LunariQsPanelSettings(
                 }
                 item("layout") {
                     SettingsHeading(stringResource(R.string.ax_qs_settings_layout))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    SettingsSwitch(
+                        title = stringResource(R.string.lunaris_qs_independent_landscape_layout),
+                        summary =
+                            stringResource(
+                                R.string.lunaris_qs_independent_landscape_layout_summary
+                            ),
+                        checked = viewModel.independentLandscapeLayout,
+                        onCheckedChange = viewModel::setIndependentLandscapeLayout,
+                        position = SettingPosition.Single,
+                    )
+                    val layoutOptions =
                         AxQsLayout.entries.filter {
                             (!viewModel.useSharedQsLayout || it != AxQsLayout.QQS) &&
+                                (viewModel.independentLandscapeLayout ||
+                                    it != AxQsLayout.SPLIT_SHADE) &&
                                 (!it.isSplitQsExtraPage || (separate && !isSplitShade && viewModel.splitQsPages))
-                        }.forEach { option ->
+                        }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        layoutOptions.takeIf { it.size > 1 }.orEmpty().forEach { option ->
                             FilterChip(
                                 selected = layout == option,
                                 onClick = { selectedLayout = option },

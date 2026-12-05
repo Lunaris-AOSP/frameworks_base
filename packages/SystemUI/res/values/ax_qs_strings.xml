@@ -14,6 +14,8 @@
     <string name="lunaris_qs_shared_layout">Shared QS layout</string>
     <string name="lunaris_qs_shared_layout_summary">In portrait, keep the top tiles in place and reveal more when expanding. Uses the Full QS layout when split panels are off.</string>
     <string name="lunaris_qs_shared_qqs_rows">Collapsed QS rows</string>
+    <string name="lunaris_qs_independent_landscape_layout">Independent landscape layout</string>
+    <string name="lunaris_qs_independent_landscape_layout_summary">Arrange landscape separately from portrait in every style, including Split Quick Settings. When off, landscape follows the Full QS layout.</string>
     <string name="lunaris_qs_shared_editor_hint">Arrange once for both views. The top %1$d rows stay visible when collapsed; tall widgets are kept whole.</string>
     <string name="ax_qs_settings_weather">Show weather</string>
     <string name="ax_qs_settings_weather_summary">Show your configured weather provider in the QS header</string>
@@ -68,7 +70,7 @@
     <string name="ax_qs_settings_layout">Panel layout</string>
     <string name="ax_qs_settings_layout_top">Top QS</string>
     <string name="ax_qs_settings_layout_full">Full QS</string>
-    <string name="ax_qs_settings_layout_large">Large screen</string>
+    <string name="ax_qs_settings_layout_large">Landscape</string>
     <string name="ax_qs_settings_control_columns">Control columns</string>
     <string name="ax_qs_settings_tile_columns">Tile columns</string>
     <string name="ax_qs_settings_tile_rows">Tile rows</string>
