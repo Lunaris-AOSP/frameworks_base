@@ -27,10 +27,14 @@ public final class CapsuleRingRenderer implements RingViewRenderer {
     private final Path mOutline = new Path();
     private final PathMeasure mMeasure = new PathMeasure();
     private final Path mWorkPath = new Path();
+    private final RectF mLastBounds = new RectF();
+    private final Paint mTmpPaint = new Paint();
     private float mTotalLength = 0f;
 
     @Override
     public void updateBounds(RectF bounds) {
+        if (mTotalLength != 0f && mLastBounds.equals(bounds)) return;
+        mLastBounds.set(bounds);
         mOutline.reset();
         buildCapsule(bounds);
         mMeasure.setPath(mOutline, false);
@@ -95,7 +99,8 @@ public final class CapsuleRingRenderer implements RingViewRenderer {
             mMeasure.getSegment(start, start + segLen, mWorkPath, true);
 
             if (i == highlight || i == highlight - 1) {
-                Paint tmp = new Paint(shinePaint);
+                Paint tmp = mTmpPaint;
+                tmp.set(shinePaint);
                 tmp.setAlpha((int)(255 * alpha));
                 canvas.drawPath(mWorkPath, tmp);
             } else {

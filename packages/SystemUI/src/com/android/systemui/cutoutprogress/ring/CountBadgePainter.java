@@ -34,7 +34,7 @@ public final class CountBadgePainter {
     private static final float LIGHT_THRESHOLD = 0.40f;
     private static final int BG_ALPHA = 230;
 
-    private final float mDp;
+    private float mDp;
     private final Paint mBgPaint;
     private final Paint mTextPaint;
     private final RectF mRect = new RectF();
@@ -55,6 +55,7 @@ public final class CountBadgePainter {
     }
 
     public void applyConfig(int baseColor, float textSizeSp, float density) {
+        mDp = density;
         double lum = ColorUtils.calculateLuminance(baseColor);
         mBgPaint.setColor(darken(baseColor, DARKEN_AMOUNT));
         int textColor = lum > LIGHT_THRESHOLD

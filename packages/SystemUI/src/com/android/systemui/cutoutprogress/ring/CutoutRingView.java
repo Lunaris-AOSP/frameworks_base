@@ -59,7 +59,7 @@ public final class CutoutRingView extends View {
             0xFFFF0000,
     };
 
-    private final float mDp;
+    private float mDp;
 
     private final Path mCutoutPath = new Path();
     private final Path mScaledPath = new Path();
@@ -85,6 +85,10 @@ public final class CutoutRingView extends View {
     private SweepGradient mRainbowShader = null;
     private float mRainbowCx = Float.NaN;
     private float mRainbowCy = Float.NaN;
+    private final Matrix mRainbowMatrix = new Matrix();
+    private int mAccentColor = 0xFF2196F3;
+    private float mOffsetPxX;
+    private float mOffsetPxY;
     private final Paint mMusicPaint = makePaint();
 
     private int mProgress = 0;
@@ -169,7 +173,6 @@ public final class CutoutRingView extends View {
         mAnim = new OverlayAnimationHelper(this);
         mRenderer = new CircleRingRenderer();
         mBadge = new CountBadgePainter(mDp);
-        setLayerType(LAYER_TYPE_HARDWARE, null);
         initPaints();
     }
 
@@ -228,11 +231,6 @@ public final class CutoutRingView extends View {
             mRenderer = new CircleRingRenderer();
         }
 
-        if (!sCfgChargingRing && mIsCharging) {
-            stopChargingAnimations();
-        }
-        mChargingPulseEnabled = sCfgChargingPulse;
-
         if (sCfgRingColorMode != CutoutProgressSettings.RING_COLOR_MODE_RAINBOW) {
             mRainbowShader = null;
             mRainbowCx = Float.NaN;
@@ -281,7 +279,7 @@ public final class CutoutRingView extends View {
     private int resolveRingColor() {
         switch (sCfgRingColorMode) {
             case CutoutProgressSettings.RING_COLOR_MODE_ACCENT:
-                return resolveAccentColor();
+                return mAccentColor;
             case CutoutProgressSettings.RING_COLOR_MODE_RAINBOW:
                 return RAINBOW_COLORS[0];
             default:
@@ -329,9 +327,8 @@ public final class CutoutRingView extends View {
 
     private void applyRainbowShader(Paint paint, float cx, float cy) {
         SweepGradient shader = requireRainbowShader(cx, cy);
-        Matrix m = new Matrix();
-        m.setRotate(-90f, cx, cy);
-        shader.setLocalMatrix(m);
+        mRainbowMatrix.setRotate(-90f, cx, cy);
+        shader.setLocalMatrix(mRainbowMatrix);
         paint.setShader(shader);
     }
 
@@ -489,6 +486,11 @@ public final class CutoutRingView extends View {
         if (prev == 0 && pct > 0) {
             mDownloadStartMs = System.currentTimeMillis();
             cancelPendingFinish();
+            mAnim.cancelGeometryPreview();
+            if (mAnim.isDynamicPreviewActive()) {
+                mAnim.cancelFinish();
+                mAnim.cancelDynamicPreview();
+            }
         }
 
         if (pct == 100 && !mAnim.isFinishAnimating) {
@@ -516,6 +518,57 @@ public final class CutoutRingView extends View {
 
     public void setFilenameHint(String hint) {
         if (!Objects.equals(mFilenameHint, hint)) { mFilenameHint = hint; invalidate(); }
+    }
+
+    public void showSettingsPreview(boolean finishPreview) {
+        if (mProgress > 0 || mPendingFinish != null || mAnim.isErrorAnimating) return;
+        if (mAnim.isFinishAnimating && !mAnim.isDynamicPreviewActive()) return;
+        if (finishPreview) {
+            mAnim.cancelGeometryPreview();
+            mAnim.cancelFinish();
+            mAnim.cancelDynamicPreview();
+            mAnim.startDynamicPreview(sCfgFinishStyle, sCfgFinishHoldMs,
+                    sCfgFinishExitMs, sCfgPulse);
+        } else if (!mAnim.isDynamicPreviewActive()) {
+            mAnim.showGeometryPreview(true);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refreshDensity();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(mBurnInHide);
+        mAnim.cancelGeometryPreview();
+        if (mAnim.isDynamicPreviewActive()) {
+            mAnim.cancelFinish();
+            mAnim.cancelDynamicPreview();
+        }
+        stopChargingAnimations();
+        stopBatteryIndicatorAnim();
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        refreshDensity();
+    }
+
+    private void refreshDensity() {
+        mDp = getResources().getDisplayMetrics().density;
+        refreshPaints();
+        refreshMusicPaint();
+        invalidate();
+    }
+
+    public void onThemeChanged() {
+        refreshPaints();
+        invalidate();
     }
 
     public void showError() {
@@ -830,9 +883,9 @@ public final class CutoutRingView extends View {
 
     private void computeArcBounds() {
         mScaledPath.computeBounds(mArcBounds, true);
-        float[] offRotated = rotateOffset(sCfgOffsetXDp, sCfgOffsetYDp);
-        float cx = mArcBounds.centerX() + offRotated[0];
-        float cy = mArcBounds.centerY() + offRotated[1];
+        rotateOffset(sCfgOffsetXDp, sCfgOffsetYDp);
+        float cx = mArcBounds.centerX() + mOffsetPxX;
+        float cy = mArcBounds.centerY() + mOffsetPxY;
 
         float halfW, halfH;
         if (sCfgPathMode) {
@@ -846,13 +899,13 @@ public final class CutoutRingView extends View {
         mArcBounds.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
     }
 
-    private float[] rotateOffset(float dx, float dy) {
+    private void rotateOffset(float dx, float dy) {
         int rot = getDisplay() != null ? getDisplay().getRotation() : Surface.ROTATION_0;
         switch (rot) {
-            case Surface.ROTATION_90: return new float[]{ dy * mDp, -dx * mDp};
-            case Surface.ROTATION_180: return new float[]{-dx * mDp, -dy * mDp};
-            case Surface.ROTATION_270: return new float[]{-dy * mDp,  dx * mDp};
-            default: return new float[]{ dx * mDp, dy * mDp};
+            case Surface.ROTATION_90: mOffsetPxX = dy * mDp; mOffsetPxY = -dx * mDp; break;
+            case Surface.ROTATION_180: mOffsetPxX = -dx * mDp; mOffsetPxY = -dy * mDp; break;
+            case Surface.ROTATION_270: mOffsetPxX = -dy * mDp; mOffsetPxY = dx * mDp; break;
+            default: mOffsetPxX = dx * mDp; mOffsetPxY = dy * mDp; break;
         }
     }
 
@@ -889,6 +942,7 @@ public final class CutoutRingView extends View {
     }
 
     private void refreshPaints() {
+        mAccentColor = resolveAccentColor();
         float stroke = sCfgStrokeDp * mDp;
         int baseColor = (sCfgRingColorMode == CutoutProgressSettings.RING_COLOR_MODE_CUSTOM)
                 ? sCfgRingColor : resolveRingColor();

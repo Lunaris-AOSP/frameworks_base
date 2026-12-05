@@ -68,9 +68,6 @@ public final class MusicRingColorManager {
     private int mCachedColor = DEFAULT_FALLBACK;
     private Drawable mLastArt = null;
 
-    private int mCachedAccent = DEFAULT_FALLBACK;
-    private int mLastUiMode = -1;
-
     private int mCurrentColor = DEFAULT_FALLBACK;
 
     public MusicRingColorManager(Context context, Handler mainHandler) {
@@ -88,8 +85,14 @@ public final class MusicRingColorManager {
     }
 
     public void setCustomColor(int argb) {
+        if (mCustomColor == argb) return;
         mCustomColor = argb;
         if (mMode == MODE_CUSTOM) emit(argb);
+    }
+
+    public void refresh() {
+        mCachedColor = DEFAULT_FALLBACK;
+        resolve(mLastArt, mCachedTrackId);
     }
 
     public int getMode() {
@@ -137,17 +140,11 @@ public final class MusicRingColorManager {
     }
 
     private int resolveAccent() {
-        int curMode = mContext.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK;
-        if (curMode == mLastUiMode) return mCachedAccent;
-        mLastUiMode = curMode;
         TypedValue tv = new TypedValue();
         boolean ok = mContext.getTheme()
                 .resolveAttribute(android.R.attr.colorAccent, tv, true);
         int accent = ok ? tv.data : DEFAULT_FALLBACK;
-        mCachedAccent = ensureVisible(accent,
-                curMode == Configuration.UI_MODE_NIGHT_YES);
-        return mCachedAccent;
+        return ensureVisible(accent, isDarkMode());
     }
 
     private void resolveAlbumIcon(Drawable art, String trackId) {
