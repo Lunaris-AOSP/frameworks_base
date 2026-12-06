@@ -36,6 +36,7 @@ import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import com.android.systemui.Dependency
 import com.android.systemui.biometrics.UdfpsFpIconDrawable
+import com.android.systemui.biometrics.UdfpsGlowRingDrawable
 import com.android.systemui.biometrics.UdfpsIconDrawable
 import com.android.systemui.common.ui.view.TouchHandlingView
 import com.android.systemui.log.TouchHandlingViewLogger
@@ -79,6 +80,11 @@ constructor(
             "system:" + Settings.System.UDFPS_ICON_AOD
 
     private val fingerprintDrawable: UdfpsIconDrawable = UdfpsFpIconDrawable(context)
+    private val glowRingDrawable: UdfpsGlowRingDrawable =
+        UdfpsGlowRingDrawable(context).apply { onShownChanged = { updateGlowRingClipping() } }
+
+    private var glowRingClipLifted = false
+    private var parentClipOverridden = false
 
     private val packageInstalled = com.android.internal.util.lunaris.Utils.isPackageInstalled(
         context, "com.lunaris.udfps.icons"
@@ -109,6 +115,39 @@ constructor(
             }
             else -> return
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateGlowRingClipping()
+    }
+
+    override fun onDetachedFromWindow() {
+        restoreParentClipping()
+        super.onDetachedFromWindow()
+    }
+
+    override fun hasOverlappingRendering(): Boolean =
+        !glowRingClipLifted && super.hasOverlappingRendering()
+
+    private fun updateGlowRingClipping() {
+        glowRingClipLifted = glowRingDrawable.isVisible
+        clipChildren = !glowRingClipLifted
+        if (!glowRingClipLifted) {
+            restoreParentClipping()
+            return
+        }
+        val p = parent as? ViewGroup ?: return
+        if (p.clipChildren) {
+            p.clipChildren = false
+            parentClipOverridden = true
+        }
+    }
+
+    private fun restoreParentClipping() {
+        if (!parentClipOverridden) return
+        (parent as? ViewGroup)?.clipChildren = true
+        parentClipOverridden = false
     }
 
     private fun setupAccessibilityDelegate() {
@@ -172,6 +211,7 @@ constructor(
             aodFpDrawable.setComposition(result)
         }
         if (customUdfpsIcon) {
+            glowRingDrawable.setVisible(false, false)
             fingerprintDrawable.setBounds(0, 0, bgView.width, bgView.height)
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, false),
@@ -181,7 +221,7 @@ constructor(
         } else {
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, false),
-                aodFpDrawable,
+                glowRingDrawable,
                 R.id.locked_fp,
             )
         }
