@@ -55,6 +55,7 @@ import com.android.systemui.statusbar.notification.interruption.VisualInterrupti
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionProvider
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionProviderImpl.DecisionImpl
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionType
+import com.android.systemui.statusbar.notification.liquidisland.LiquidIslandController
 import com.android.systemui.statusbar.notification.logKey
 import com.android.systemui.statusbar.notification.promoted.PromotedNotificationUi
 import com.android.systemui.statusbar.notification.row.NotificationActionClickManager
@@ -103,6 +104,7 @@ constructor(
     @IncomingHeader private val mIncomingHeaderController: NodeController,
     @Main private val mExecutor: DelayableExecutor,
     private val dynamicIslandStateRepository: DynamicIslandStateRepository,
+    private val liquidIslandController: LiquidIslandController,
 ) : Coordinator {
     private val mEntriesBindingUntil = ArrayMap<String, Long>()
     private val mEntriesUpdateTimes = ArrayMap<String, Long>()
@@ -216,6 +218,12 @@ constructor(
             mEntriesBindingUntil.remove(entry.key)
             mHeadsUpViewBinder.unbindHeadsUpView(entry)
             mNotifPromoter.invalidateList("call shown in Dynamic Island")
+            return
+        }
+        if (liquidIslandController.tryShow(entry, isPinnedByUser)) {
+            mEntriesBindingUntil.remove(entry.key)
+            mHeadsUpViewBinder.unbindHeadsUpView(entry)
+            mNotifPromoter.invalidateList("shown in liquid island")
             return
         }
         mHeadsUpManager.showNotification(entry, isPinnedByUser)
