@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 Lunaris AOSP
+  ~ SPDX-License-Identifier: Apache-2.0
+  ~
+  ~ ColorOS-style padlock. Generated geometry, 92x130 viewport mapped onto the
+  ~ AOSP 46x65dp lock icon frame.
+  -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="46dp"
+            android:height="65dp"
+            android:viewportWidth="92"
+            android:viewportHeight="130">
+            <group android:name="fp"
+                android:pivotX="46"
+                android:pivotY="65"
+                android:scaleX="1"
+                android:scaleY="1">
+                <group android:scaleX="2" android:scaleY="2">
+                    <group android:translateX="3.75" android:translateY="8.25">
+                        <path android:name="fp_0"
+                            android:pathData="M27.52 38.98 C26.49,39.95 25.29,40.73 23.98,41.29 C23.17,41.65 22.31,41.91 21.41,42.07 C20.74,42.19 20.05,42.25 19.34,42.25 C18.44,42.25 17.56,42.15 16.72,41.96 C15.93,41.77 15.16,41.51 14.43,41.18 C13.23,40.63 12.13,39.88 11.16,38.98"
+                            android:strokeAlpha="1"
+                            android:strokeColor="#FF000000"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                        <path android:name="fp_1"
+                            android:pathData="M8.64 34.07 C7.89,31.97 7.89,29.85 7.89,29.85 C7.89,24.05 12.81,19.34 19.34,19.34 C25.87,19.34 30.8,24.05 30.8,29.85 C30.8,29.85 30.8,30.16 30.8,30.16 C30.8,32.32 29.04,34.07 26.89,34.07 C25.28,34.07 23.86,33.1 23.27,31.61 C23.27,31.61 21.96,28.34 21.96,28.34 C21.37,26.85 19.93,25.89 18.34,25.89 C16.18,25.89 14.43,27.64 14.43,29.8 C14.43,31.42 14.87,32.99 15.68,34.36 C16.22,35.26 16.93,36.08 17.77,36.75 C17.77,36.75 18.52,37.34 18.52,37.34"
+                            android:strokeAlpha="1"
+                            android:strokeColor="#FF000000"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                        <path android:name="fp_2"
+                            android:pathData="M6.25 19.34 C7.48,17.3 9.46,15.58 11.9,14.42 C12.93,13.94 14.03,13.55 15.2,13.27 C16.51,12.96 17.9,12.8 19.34,12.8 C20.77,12.8 22.14,12.96 23.45,13.26 C24.9,13.6 26.26,14.12 27.48,14.78 C29.6,15.92 31.32,17.5 32.43,19.34"
+                            android:strokeAlpha="1"
+                            android:strokeColor="#FF000000"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                        <path android:name="fp_3"
+                            android:pathData="M9.52 8.7 C10.98,7.91 12.58,7.28 14.28,6.86 C15.89,6.46 17.58,6.25 19.34,6.25 C21.06,6.25 22.72,6.45 24.3,6.83 C26.04,7.25 27.67,7.89 29.16,8.7"
+                            android:strokeAlpha="1"
+                            android:strokeColor="#FF000000"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                    </group>
+                </group>
+            </group>
+            <group android:name="padlock"
+                android:pivotX="46"
+                android:pivotY="65"
+                android:scaleX="0.7"
+                android:scaleY="0.7">
+                <path android:name="shackle"
+                    android:pathData="M 32.7 59.4 L 32.7 49.5 C 32.7 42.82 38.65 37.4 46 37.4 C 53.35 37.4 59.3 42.82 59.3 49.5 L 59.3 59.4"
+                    android:strokeAlpha="0"
+                    android:strokeColor="#FF000000"
+                    android:strokeLineCap="butt"
+                    android:strokeLineJoin="round"
+                    android:strokeWidth="6" />
+                <path android:name="body"
+                    android:fillAlpha="0"
+                    android:fillColor="#FF000000"
+                    android:pathData="M 27.5 61.5 L 64.5 61.5 C 67.26 61.5 69.5 63.74 69.5 66.5 L 69.5 87.5 C 69.5 91.92 65.92 95.5 61.5 95.5 L 30.5 95.5 C 26.08 95.5 22.5 91.92 22.5 87.5 L 22.5 66.5 C 22.5 63.74 24.74 61.5 27.5 61.5 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="fp">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="scaleX"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0.7"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="scaleY"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0.7"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="padlock">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="250"
+                    android:propertyName="scaleX"
+                    android:startOffset="100"
+                    android:valueFrom="0.7"
+                    android:valueTo="1"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0,0 0.2,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+                <objectAnimator
+                    android:duration="250"
+                    android:propertyName="scaleY"
+                    android:startOffset="100"
+                    android:valueFrom="0.7"
+                    android:valueTo="1"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0,0 0.2,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="shackle">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="250"
+                    android:propertyName="strokeAlpha"
+                    android:startOffset="100"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0,0 0.2,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="pathData"
+                    android:startOffset="250"
+                    android:valueFrom="M 32.7 59.4 L 32.7 49.5 C 32.7 42.82 38.65 37.4 46 37.4 C 53.35 37.4 59.3 42.82 59.3 49.5 L 59.3 59.4"
+                    android:valueTo="M 32.7 54.4 L 32.7 44.5 C 32.7 37.82 38.65 32.4 46 32.4 C 53.35 32.4 59.3 37.82 59.3 44.5 L 59.3 59.4"
+                    android:valueType="pathType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 0.6,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+                <objectAnimator
+                    android:duration="300"
+                    android:propertyName="pathData"
+                    android:startOffset="383"
+                    android:valueFrom="M 32.7 54.4 L 32.7 44.5 C 32.7 37.82 38.65 32.4 46 32.4 C 53.35 32.4 59.3 37.82 59.3 44.5 L 59.3 59.4"
+                    android:valueTo="M 85.9 54.4 L 85.9 44.5 C 85.9 37.82 79.95 32.4 72.6 32.4 C 65.25 32.4 59.3 37.82 59.3 44.5 L 59.3 59.4"
+                    android:valueType="pathType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.15,0.25 0.25,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="body">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="250"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="100"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0,0 0.2,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fp_0">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="strokeAlpha"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fp_1">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="strokeAlpha"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fp_2">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="strokeAlpha"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fp_3">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="133"
+                    android:propertyName="strokeAlpha"
+                    android:startOffset="0"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType">
+                    <aapt:attr name="android:interpolator">
+                        <pathInterpolator android:pathData="M 0,0 C 0.4,0 1,1 1,1" />
+                    </aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

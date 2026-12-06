@@ -158,13 +158,13 @@ constructor(
         // LOCK
         animatedIconDrawable.addState(
             getIconState(IconType.LOCK, false),
-            context.getDrawable(R.drawable.ic_lock)!!,
+            context.getDrawable(R.drawable.padlock_locked)!!,
             R.id.locked,
         )
         // UNLOCK
         animatedIconDrawable.addState(
             getIconState(IconType.UNLOCK, false),
-            context.getDrawable(R.drawable.ic_unlocked)!!,
+            context.getDrawable(R.drawable.padlock_unlocked)!!,
             R.id.unlocked,
         )
         // FINGERPRINT
@@ -190,13 +190,13 @@ constructor(
         // LOCK
         animatedIconDrawable.addState(
             getIconState(IconType.LOCK, true),
-            context.getDrawable(R.drawable.ic_lock_aod)!!,
+            context.getDrawable(R.drawable.padlock_locked_aod)!!,
             R.id.locked_aod,
         )
         // UNLOCK
         animatedIconDrawable.addState(
             getIconState(IconType.UNLOCK, true),
-            context.getDrawable(R.drawable.ic_unlocked_aod)!!,
+            context.getDrawable(R.drawable.padlock_unlocked_aod)!!,
             R.id.unlocked_aod,
         )
         // FINGERPRINT - AOD
@@ -234,13 +234,13 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.locked_fp,
             R.id.unlocked,
-            context.getDrawable(R.drawable.fp_to_unlock) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_fp_to_unlock) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
         animatedIconDrawable.addTransition(
             R.id.unlocked,
             R.id.locked_fp,
-            context.getDrawable(R.drawable.unlock_to_fp) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_unlock_to_fp) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
 
@@ -248,13 +248,13 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.locked_aod,
             R.id.locked,
-            context.getDrawable(R.drawable.lock_aod_to_ls) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_locked_aod_to_ls) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
         animatedIconDrawable.addTransition(
             R.id.locked,
             R.id.locked_aod,
-            context.getDrawable(R.drawable.lock_ls_to_aod) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_locked_ls_to_aod) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
 
@@ -262,13 +262,13 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.unlocked_aod,
             R.id.unlocked,
-            context.getDrawable(R.drawable.unlocked_aod_to_ls) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_unlocked_aod_to_ls) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
         animatedIconDrawable.addTransition(
             R.id.unlocked,
             R.id.unlocked_aod,
-            context.getDrawable(R.drawable.unlocked_ls_to_aod) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_unlocked_ls_to_aod) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
 
@@ -276,13 +276,13 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.locked,
             R.id.unlocked,
-            context.getDrawable(R.drawable.lock_to_unlock) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_lock_to_unlock) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
         animatedIconDrawable.addTransition(
             R.id.unlocked,
             R.id.locked,
-            context.getDrawable(R.drawable.unlocked_to_locked) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_unlock_to_lock) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
 
@@ -290,7 +290,7 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.locked_fp,
             R.id.locked,
-            context.getDrawable(R.drawable.fp_to_locked) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_fp_to_locked) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
 
@@ -298,7 +298,7 @@ constructor(
         animatedIconDrawable.addTransition(
             R.id.unlocked,
             R.id.locked_aod,
-            context.getDrawable(R.drawable.unlocked_to_aod_lock) as AnimatedVectorDrawable,
+            context.getDrawable(R.drawable.padlock_unlocked_to_aod_lock) as AnimatedVectorDrawable,
             /* reversible */ false,
         )
     }

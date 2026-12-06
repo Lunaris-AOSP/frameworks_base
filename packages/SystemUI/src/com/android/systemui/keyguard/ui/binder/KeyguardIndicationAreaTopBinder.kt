@@ -5,6 +5,7 @@
 
 package com.android.systemui.keyguard.ui.binder
 
+import android.graphics.drawable.Animatable
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -40,6 +41,7 @@ constructor(
                 val icon = view.lockIconView
                 val model = viewModel.get()
                 var showLockIcon = false
+                var shownUnlocked: Boolean? = null
                 fun updateVisibility() {
                     icon.isVisible = showLockIcon && !view.faceIconView.isVisible
                 }
@@ -82,14 +84,28 @@ constructor(
                         }
                         .collect { (type, alpha, visible) ->
                             val unlocked = type == IconType.UNLOCK
-                            icon.setImageResource(
-                                if (unlocked) R.drawable.ic_unlocked else R.drawable.ic_lock
-                            )
-                            icon.contentDescription =
-                                icon.resources.getString(
-                                    if (unlocked) R.string.accessibility_unlock_button
-                                    else R.string.accessibility_lock_icon
+                            if (unlocked != shownUnlocked) {
+                                // Only play the shackle animation when the icon is already on
+                                // screen and stays there; otherwise just snap to the new state.
+                                val animate = shownUnlocked != null && visible && icon.isShown
+                                shownUnlocked = unlocked
+                                icon.setImageDrawable(
+                                    icon.context.getDrawable(
+                                        when {
+                                            !animate && unlocked -> R.drawable.padlock_unlocked
+                                            !animate -> R.drawable.padlock_locked
+                                            unlocked -> R.drawable.padlock_lock_to_unlock
+                                            else -> R.drawable.padlock_unlock_to_lock
+                                        }
+                                    )
                                 )
+                                if (animate) (icon.drawable as? Animatable)?.start()
+                                icon.contentDescription =
+                                    icon.resources.getString(
+                                        if (unlocked) R.string.accessibility_unlock_button
+                                        else R.string.accessibility_lock_icon
+                                    )
+                            }
                             icon.alpha = alpha * 0.8f
                             showLockIcon = visible
                             updateVisibility()
