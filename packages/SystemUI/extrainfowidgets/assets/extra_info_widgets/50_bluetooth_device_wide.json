@@ -1,0 +1,138 @@
+{
+  "name": "Bluetooth device 2×1",
+  "category": "medium",
+  "span": 2,
+  "layers": [
+    {
+      "id": "bg",
+      "type": "CARD",
+      "color": "#E61C1C1E",
+      "effect": "SOLID",
+      "aspect": 2.1842,
+      "radius": 0.3,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "HIDE"
+    },
+    {
+      "id": "icon",
+      "type": "BT_DEVICE_ICON",
+      "color": "#FFFFFF",
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN"
+    },
+    {
+      "id": "name",
+      "type": "BT_DEVICE_NAME",
+      "color": "#FFFFFF",
+      "weight": 600,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN",
+      "maxEms": 7.6
+    },
+    {
+      "id": "status",
+      "type": "BT_DEVICE_STATUS",
+      "color": "#A6FFFFFF",
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN",
+      "maxEms": 10
+    }
+  ],
+  "large": {
+    "stack": {
+      "width": 0.3735,
+      "height": 0.171,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.3735,
+          "anchor": "CENTER"
+        },
+        {
+          "row": {
+            "gap": 0.0144,
+            "align": "CENTER",
+            "children": [
+              {
+                "layer": "icon",
+                "size": 0.0756
+              },
+              {
+                "column": {
+                  "gap": 0.0036,
+                  "align": "START",
+                  "children": [
+                    {
+                      "layer": "name",
+                      "size": 0.0288
+                    },
+                    {
+                      "layer": "status",
+                      "size": 0.0216
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "anchor": "START",
+          "x": 0.0234
+        }
+      ]
+    },
+    "x": 0.5,
+    "anchor": "CENTER"
+  },
+  "small": {
+    "stack": {
+      "width": 0.2316,
+      "height": 0.106,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.2316,
+          "anchor": "CENTER"
+        },
+        {
+          "row": {
+            "gap": 0.0089,
+            "align": "CENTER",
+            "children": [
+              {
+                "layer": "icon",
+                "size": 0.0469
+              },
+              {
+                "column": {
+                  "gap": 0.0022,
+                  "align": "START",
+                  "children": [
+                    {
+                      "layer": "name",
+                      "size": 0.0179
+                    },
+                    {
+                      "layer": "status",
+                      "size": 0.0134
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "anchor": "START",
+          "x": 0.0145
+        }
+      ]
+    },
+    "x": 0.0225,
+    "anchor": "START"
+  }
+}
