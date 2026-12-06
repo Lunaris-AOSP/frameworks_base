@@ -205,6 +205,9 @@ fun AxDynamicBarKeyguardChip(
     val isKeyguardMusicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
     val keyguardBatteryChipMode by viewModel.keyguardBatteryChipMode.collectAsStateWithLifecycle()
     val batteryInfo by viewModel.keyguardBatteryInfo.collectAsStateWithLifecycle()
+    val chargingChip by viewModel.keyguardExpansion.chargingChip.collectAsStateWithLifecycle()
+    val isChargingSelected by
+        viewModel.keyguardExpansion.isChargingSelected.collectAsStateWithLifecycle()
     val isKeyguardExpanded by viewModel.isKeyguardExpanded.collectAsStateWithLifecycle()
     val panelEvent by viewModel.keyguardExpansion.panelEvent.collectAsStateWithLifecycle()
     val isKeyguardColorOsActive by viewModel.isKeyguardColorOsActive.collectAsStateWithLifecycle()
@@ -353,8 +356,8 @@ fun AxDynamicBarKeyguardChip(
                             if (!change.pressed) {
                                 if (dragging && !canceled && !change.isConsumed) {
                                     change.consume()
-                                    if (totalDx > 0f) viewModel.cyclePrev()
-                                    else viewModel.cycleNext()
+                                    if (totalDx > 0f) viewModel.cycleKeyguardPrev()
+                                    else viewModel.cycleKeyguardNext()
                                 }
                                 break
                             }
@@ -376,6 +379,7 @@ fun AxDynamicBarKeyguardChip(
                 val rawEvent = chipState.notificationAlert ?: chipState.event
                 val displayEvent: com.android.systemui.islandevents.model.IslandEvent? =
                     when {
+                        isChargingSelected -> chargingChip
                         !isKeyguardDynamicBarEnabled -> chipState.allEvents.firstOrNull {
                             isKeyguardMusicPillEnabled && it is IslandEvent.Media
                         }
@@ -413,6 +417,16 @@ fun AxDynamicBarKeyguardChip(
                     contentKey = { it::class.simpleName },
                     label = "keyguard_chip_event",
                 ) { event ->
+                    if (event is IslandEvent.Charging) {
+                        KeyguardBatteryChip(
+                            event,
+                            keyguardBatteryChipMode,
+                            batteryString,
+                            viewModel.keyguardExpansion::expandCharging,
+                            modifier,
+                        )
+                        return@AnimatedContent
+                    }
                     val rawAccent = chipAccentColorFor(event)
                     val accent by animateColorAsState(
                         rawAccent,
@@ -442,8 +456,10 @@ fun AxDynamicBarKeyguardChip(
                         onClick = null,
                         defaultMinSize = false,
                     ) { expandable ->
-                        val keyguardEventCount = remember(chipState.allEvents, isKeyguardMusicPillEnabled) {
-                            chipState.allEvents.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media }
+                        val hasChargingSlot = chargingChip != null
+                        val keyguardEventCount = remember(chipState.allEvents, isKeyguardMusicPillEnabled, hasChargingSlot) {
+                            chipState.allEvents.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media } +
+                                if (hasChargingSlot) 1 else 0
                         }
                         val totalNotificationCount = remember(activeNotificationCount, chipState.allEvents) {
                             maxOf(

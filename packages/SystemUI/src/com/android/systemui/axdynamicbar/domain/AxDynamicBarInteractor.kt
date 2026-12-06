@@ -43,8 +43,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -73,6 +76,9 @@ constructor(
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
+    private val _keyguardArrivals = MutableSharedFlow<Set<String>>(extraBufferCapacity = 8)
+    val keyguardArrivals: SharedFlow<Set<String>> = _keyguardArrivals.asSharedFlow()
+    private var eventsBuiltForKeyguard = false
     override val chargerReadings = repository.system.chargerReadings
 
     private val _lockscreenPrivacyTick = MutableStateFlow(0)
@@ -311,6 +317,7 @@ constructor(
                     autoDismissJobs.clear()
                     dismissedEventIds.value = emptySet()
                     repository.clearAllIndicationEvents()
+                    eventsBuiltForKeyguard = false
                     _uiState.value = IslandUiState()
                 }
             }
@@ -377,6 +384,18 @@ constructor(
                 val current = _uiState.value
 
                 val hasNewEvents = events.any { e -> current.events.none { it.id == e.id } }
+                if (hasNewEvents && onKeyguard && eventsBuiltForKeyguard) {
+                    val currentIds = current.events.mapTo(HashSet()) { it.id }
+                    val arrivals = events.mapNotNullTo(HashSet()) { e ->
+                        e.id.takeIf {
+                            it !in currentIds &&
+                                (e !is IslandEvent.KeyguardIndication ||
+                                    e.behavior.autoDismissMs != null)
+                        }
+                    }
+                    if (arrivals.isNotEmpty()) _keyguardArrivals.tryEmit(arrivals)
+                }
+                eventsBuiltForKeyguard = onKeyguard
 
                 val userInitiatedRefresh =
                     events.any { e ->

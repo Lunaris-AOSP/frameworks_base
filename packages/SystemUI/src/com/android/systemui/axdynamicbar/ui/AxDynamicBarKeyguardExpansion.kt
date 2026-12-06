@@ -70,7 +70,7 @@ constructor(
             IslandEvent.Charging(level = 0, isWireless = false, isCharging = false),
         )
 
-    private val chargingChip =
+    val chargingChip: StateFlow<IslandEvent.Charging?> =
         combine(
             batteryInfo,
             interactor.settings.isKeyguardEnabled,
@@ -78,6 +78,14 @@ constructor(
         ) { battery, enabled, mode ->
             battery.takeIf { enabled && mode > 0 && it.isCharging }
         }.stateIn(applicationScope, SharingStarted.Eagerly, null)
+
+    private val chargingSelected = MutableStateFlow(false)
+    private var preemptingIds = emptySet<String>()
+
+    val isChargingSelected: StateFlow<Boolean> =
+        combine(chargingSelected, chargingChip) { selected, chip -> selected && chip != null }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     // The lock-screen battery chip has no entry in uiState. Keep its card selected after a tap.
     val panelEvent: StateFlow<IslandEvent?> =
@@ -143,6 +151,57 @@ constructor(
         interactor.isOnKeyguard
             .onEach { if (!it) collapse() }
             .launchIn(applicationScope)
+
+        chargingChip
+            .map { it != null }
+            .distinctUntilChanged()
+            .onEach {
+                preemptingIds = emptySet()
+                chargingSelected.value = it
+            }
+            .launchIn(applicationScope)
+
+        interactor.keyguardArrivals
+            .onEach { ids ->
+                if (chargingSelected.value) {
+                    chargingSelected.value = false
+                    preemptingIds = ids
+                } else if (preemptingIds.isNotEmpty()) {
+                    preemptingIds = preemptingIds + ids
+                }
+            }
+            .launchIn(applicationScope)
+
+        interactor.uiState
+            .onEach { state ->
+                if (preemptingIds.isNotEmpty() && state.events.none { it.id in preemptingIds }) {
+                    preemptingIds = emptySet()
+                    chargingSelected.value = chargingChip.value != null
+                }
+            }
+            .launchIn(applicationScope)
+    }
+
+    fun cycle(forward: Boolean) {
+        preemptingIds = emptySet()
+        val state = interactor.uiState.value
+        val events = if (state.shouldShow) state.events else emptyList()
+        if (chargingChip.value == null || events.isEmpty()) {
+            chargingSelected.value = false
+            if (forward) interactor.cycleNext() else interactor.cyclePrev()
+            return
+        }
+        if (chargingSelected.value) {
+            chargingSelected.value = false
+            interactor.pinEventAt(if (forward) 0 else events.lastIndex)
+            return
+        }
+        val index = state.pinnedEventIndex.coerceIn(0, events.lastIndex)
+        if (index == (if (forward) events.lastIndex else 0)) {
+            chargingSelected.value = true
+        } else {
+            interactor.pinEventAt(if (forward) index + 1 else index - 1)
+        }
     }
 
     fun expand() {
