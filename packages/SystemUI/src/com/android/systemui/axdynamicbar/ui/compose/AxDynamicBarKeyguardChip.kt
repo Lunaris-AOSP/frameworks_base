@@ -42,7 +42,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -537,7 +536,6 @@ private fun KeyguardChipBody(
             modifier = Modifier
                 .height(dynamicHeight)
                 .widthIn(min = dynamicMinWidth, max = 180.dp)
-                .border(BorderStroke(0.3.dp, chipStrokeColor()), ChipShape)
                 .clip(ChipShape)
                 .squishAnimation(toggleCount)
                 .background(Color.Transparent)
@@ -1065,7 +1063,6 @@ private fun KeyguardBatteryChip(
             modifier = modifier
                 .height(dynamicHeight)
                 .widthIn(min = 48.dp, max = 180.dp)
-                .border(BorderStroke(0.3.dp, chipStrokeColor()), ChipShape)
                 .clip(ChipShape)
                 .background(Color.Transparent)
                 .then(if (info.isCharging) Modifier.clickable(onClick = onChargingClick) else Modifier)
@@ -1605,12 +1602,6 @@ private fun ActionButton(
             )
         }
     }
-}
-
-@Composable
-private fun chipStrokeColor(): Color {
-    val base = if (isSystemInDarkTheme()) Color.White else Color.Black
-    return base.copy(alpha = 0.3f)
 }
 
 @Composable
