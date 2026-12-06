@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -76,6 +78,7 @@ internal fun LunarisBarStackedPopupMotion(
     val shadowPadPx = with(density) { shadowPadDp.roundToPx() }
     val fallback = with(density) { 32.dp.toPx() }
     val slideOffsetPx = with(density) { 26.dp.toPx() }
+    val itemMaxHeight = LocalConfiguration.current.screenHeightDp.dp
     val screenLocation = remember(view) { IntArray(2) }
     var screenOffset by remember { mutableStateOf<Offset?>(null) }
     var stackHeightPx by remember { mutableIntStateOf(0) }
@@ -306,18 +309,22 @@ internal fun LunarisBarStackedPopupMotion(
                         }
                         Box(
                             modifier =
-                                Modifier.fillMaxWidth().graphicsLayer {
-                                    val cardFraction =
-                                        (itemProgress.value * progress.value).coerceIn(0f, 1.15f)
-                                    val cardAlpha = (itemProgress.value * alpha.value).coerceIn(0f, 1f)
-                                    val cardScale = 0.90f + 0.10f * cardFraction
-                                    this.alpha = cardAlpha
-                                    scaleX = cardScale
-                                    scaleY = cardScale
-                                    translationY =
-                                        (1f - cardFraction.coerceAtMost(1f)) * -slideOffsetPx
-                                    transformOrigin = TransformOrigin(0.5f, 0f)
-                                }
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = itemMaxHeight)
+                                    .graphicsLayer {
+                                        val cardFraction =
+                                            (itemProgress.value * progress.value)
+                                                .coerceIn(0f, 1.15f)
+                                        val cardAlpha =
+                                            (itemProgress.value * alpha.value).coerceIn(0f, 1f)
+                                        val cardScale = 0.90f + 0.10f * cardFraction
+                                        this.alpha = cardAlpha
+                                        scaleX = cardScale
+                                        scaleY = cardScale
+                                        translationY =
+                                            (1f - cardFraction.coerceAtMost(1f)) * -slideOffsetPx
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
                         ) {
                             LunarisBarContentTheme(chip.popupContent, chip.chipId) {
                                 LunarisBarSurface(

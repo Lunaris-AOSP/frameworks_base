@@ -443,10 +443,15 @@ private fun LunarisBarContainer(
         }
     }
 
-    val dismissPopup: () -> Unit = { (shownChip ?: popupAnchorChip)?.hidePopup() }
+    val currentShownChip by rememberUpdatedState(shownChip)
+    val dismissPopup: () -> Unit = remember {
+        { (currentShownChip ?: popupAnchorChip)?.hidePopup() }
+    }
+    val stackedAnchorId =
+        if (stackedModeActive && shownChip != null) stackAnchorId ?: shownChip.chipId else null
     val liveStackedChips =
-        if (stackedModeActive && shownChip != null) {
-            val anchorId = stackAnchorId ?: shownChip.chipId
+        remember(chips, stackedAnchorId) {
+            if (stackedAnchorId == null) return@remember emptyList<PopupChipModel.Shown>()
             val eligible =
                 chips.filter { chip ->
                     (chip.popupContent as? PopupContentModel.SystemEvent)?.kind !=
@@ -456,13 +461,13 @@ private fun LunarisBarContainer(
                 }
             val ordered =
                 buildList {
-                    eligible.firstOrNull { it.chipId == anchorId }?.let { add(it) }
-                    eligible.forEach { if (it.chipId != anchorId) add(it) }
+                    eligible.firstOrNull { it.chipId == stackedAnchorId }?.let { add(it) }
+                    eligible.forEach { if (it.chipId != stackedAnchorId) add(it) }
                 }
             ordered.map { chip ->
                 withIslandLaunch(chip, dismissPopup = dismissPopup).copy(hidePopup = dismissPopup)
             }
-        } else emptyList()
+        }
 
     LaunchedEffect(liveStackedChips, stackedModeActive, popupVisible) {
         if (stackedModeActive && popupVisible && liveStackedChips.isNotEmpty()) {
@@ -645,7 +650,7 @@ private fun LunarisBarContainer(
                         liveStackedChips.ifEmpty { retainedStackedChips }
                     } else emptyList()
                 StatusBarPopup(
-                    viewModel = withIslandLaunch(shownChip ?: anchoredChip),
+                    viewModel = rememberLaunchableChip(shownChip ?: anchoredChip),
                     isVisible = popupVisible,
                     chipIsCompanion =
                         anchoredChip.chipId == measuredCompanionChipId &&
