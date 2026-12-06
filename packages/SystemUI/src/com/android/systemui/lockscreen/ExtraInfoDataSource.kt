@@ -4,6 +4,10 @@ package com.android.systemui.lockscreen
 import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.usage.NetworkStatsManager
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -35,9 +39,13 @@ import android.provider.CalendarContract
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import com.android.internal.util.lunaris.OmniJawsClient
+import com.android.settingslib.bluetooth.BluetoothUtils
+import com.android.settingslib.bluetooth.CachedBluetoothDevice
 import com.android.systemui.media.NotificationMediaManager
+import com.android.systemui.statusbar.policy.BluetoothController
 import java.time.LocalDate
 import java.util.Calendar
+import org.lunaris.extrainfowidgets.InfoBluetooth
 import org.lunaris.extrainfowidgets.InfoData
 import org.lunaris.extrainfowidgets.InfoWeather
 import org.lunaris.extrainfowidgets.InfoWidget
@@ -46,6 +54,7 @@ internal class ExtraInfoDataSource(
     private val context: Context,
     private val userId: Int,
     widgets: List<InfoWidget>,
+    private val bluetooth: BluetoothController,
     private val onData: (InfoData) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -118,6 +127,21 @@ internal class ExtraInfoDataSource(
                 }
             }
     private val needsWeather = types.any { it.startsWith("WEATHER_") }
+    private val needsBluetooth =
+        types.any { it.startsWith("BT_DEVICE_") } ||
+            widgets.any { widget ->
+                val layers = widget.design.getJSONArray("layers")
+                (0 until layers.length()).any {
+                    layers.getJSONObject(it).optString("format") == "bluetooth"
+                }
+            }
+    private var lastBluetoothName: String? = null
+    private val bluetoothUpdate = Runnable {
+        if (running) {
+            current = current.copy(bluetooth = readBluetooth())
+            publish()
+        }
+    }
     private var weatherObserved = false
     private val weatherClient by lazy { OmniJawsClient() }
     private val weatherUpdate = Runnable {
@@ -253,6 +277,7 @@ internal class ExtraInfoDataSource(
                     )
             }
         }
+        refreshBluetooth()
         if (needsMedia) {
             runCatching {
                 mediaSessions?.addOnActiveSessionsChangedListener(
@@ -288,6 +313,12 @@ internal class ExtraInfoDataSource(
             worker.removeCallbacks(update)
             if (running && awake) worker.post(update)
         }
+    }
+
+    fun refreshBluetooth() {
+        if (!running || !needsBluetooth) return
+        worker.removeCallbacks(bluetoothUpdate)
+        worker.post(bluetoothUpdate)
     }
 
     fun stop() {
@@ -391,6 +422,79 @@ internal class ExtraInfoDataSource(
             alarmText = alarm?.let { DateFormat.getTimeFormat(context).format(it) },
         )
     }
+
+    private fun readBluetooth(): InfoBluetooth? =
+        runCatching {
+                if (!bluetooth.isBluetoothEnabled)
+                    return@runCatching InfoBluetooth(name = lastBluetoothName, enabled = false)
+                val device =
+                    bluetooth.connectedDevices
+                        .filter { it.isConnected }
+                        .maxByOrNull(::bluetoothPriority)
+                        ?: return@runCatching InfoBluetooth(
+                            name = lastBluetoothName ?: recentBluetoothName()
+                        )
+                val name = device.name.also { lastBluetoothName = it }
+                val raw = device.device
+                InfoBluetooth(
+                    name = name,
+                    connected = true,
+                    battery = bluetoothBattery(device),
+                    charging =
+                        listOf(
+                                BluetoothDevice.METADATA_MAIN_CHARGING,
+                                BluetoothDevice.METADATA_UNTETHERED_LEFT_CHARGING,
+                                BluetoothDevice.METADATA_UNTETHERED_RIGHT_CHARGING,
+                            )
+                            .any { BluetoothUtils.getBooleanMetaData(raw, it) },
+                )
+            }
+            .getOrNull()
+
+    private fun recentBluetoothName(): String? {
+        val recent =
+            context
+                .getSystemService(BluetoothManager::class.java)
+                ?.adapter
+                ?.mostRecentlyConnectedDevices
+                .orEmpty()
+        val device =
+            recent.firstOrNull {
+                it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO
+            } ?: recent.firstOrNull()
+        return device?.let { it.alias ?: it.name }?.also { lastBluetoothName = it }
+    }
+
+    private fun bluetoothBattery(device: CachedBluetoothDevice): Int? {
+        val raw = device.device
+        fun meta(key: Int) = BluetoothUtils.getIntMetaData(raw, key).takeIf { it in 0..100 }
+        if (
+            BluetoothUtils.getBooleanMetaData(raw, BluetoothDevice.METADATA_IS_UNTETHERED_HEADSET)
+        ) {
+            val buds =
+                listOfNotNull(
+                    meta(BluetoothDevice.METADATA_UNTETHERED_LEFT_BATTERY),
+                    meta(BluetoothDevice.METADATA_UNTETHERED_RIGHT_BATTERY),
+                )
+            (buds.minOrNull() ?: meta(BluetoothDevice.METADATA_UNTETHERED_CASE_BATTERY))?.let {
+                return it
+            }
+        }
+        return device.minBatteryLevelWithMemberDevices.takeIf { it in 0..100 }
+            ?: meta(BluetoothDevice.METADATA_MAIN_BATTERY)
+    }
+
+    private fun bluetoothPriority(device: CachedBluetoothDevice): Int =
+        when {
+            device.isActiveDevice(BluetoothProfile.A2DP) ||
+                device.isActiveDevice(BluetoothProfile.LE_AUDIO) ||
+                device.isActiveDevice(BluetoothProfile.HEADSET) -> 3
+            device.isConnectedA2dpDevice ||
+                device.isConnectedLeAudioDevice ||
+                device.isConnectedHfpDevice -> 2
+            device.minBatteryLevelWithMemberDevices >= 0 -> 1
+            else -> 0
+        }
 
     private fun extractTitle(metadata: MediaMetadata?): String? =
         metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.takeIf { it.isNotBlank() }
@@ -504,6 +608,7 @@ internal class ExtraInfoDataSource(
                 next = next.copy(steps = 0)
         }
         if (types.any { it.startsWith("ALARM_") }) next = withAlarm(next)
+        if (needsBluetooth) next = next.copy(bluetooth = readBluetooth())
         if (needsMedia) {
             val controller = mediaController()
             val isPlaying =

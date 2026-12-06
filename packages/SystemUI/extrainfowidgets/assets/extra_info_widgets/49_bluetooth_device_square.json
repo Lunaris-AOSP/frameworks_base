@@ -1,0 +1,92 @@
+{
+  "name": "Bluetooth device square",
+  "category": "small",
+  "span": 1,
+  "layers": [
+    {
+      "id": "bg",
+      "type": "CARD",
+      "color": "#E61C1C1E",
+      "effect": "SOLID",
+      "aspect": 1.0,
+      "radius": 0.3,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "HIDE"
+    },
+    {
+      "id": "ring",
+      "type": "GAUGE",
+      "format": "bluetooth",
+      "color": "#FFFFFF",
+      "aspect": 1.0,
+      "start": -90,
+      "sweep": 360,
+      "strokeWidth": 0.08,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN"
+    },
+    {
+      "id": "icon",
+      "type": "BT_DEVICE_ICON",
+      "color": "#FFFFFF",
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN"
+    }
+  ],
+  "large": {
+    "stack": {
+      "width": 0.171,
+      "height": 0.171,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.171,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "ring",
+          "size": 0.112,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "icon",
+          "size": 0.054,
+          "anchor": "CENTER"
+        }
+      ]
+    },
+    "x": 0.5,
+    "anchor": "CENTER"
+  },
+  "small": {
+    "stack": {
+      "width": 0.106,
+      "height": 0.106,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.106,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "ring",
+          "size": 0.0694,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "icon",
+          "size": 0.0335,
+          "anchor": "CENTER"
+        }
+      ]
+    },
+    "x": 0.0225,
+    "anchor": "START"
+  }
+}

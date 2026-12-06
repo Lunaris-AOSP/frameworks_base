@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="extra_info_no_alarm">No alarm</string>
     <string name="extra_info_charged">Charged</string>
     <string name="extra_info_charging">Charging</string>
@@ -9,4 +9,10 @@
     <string name="extra_info_previous">Previous track</string>
     <string name="extra_info_next">Next track</string>
     <string name="extra_info_play_pause">Play or pause</string>
+    <string name="extra_info_bt_no_device">Bluetooth</string>
+    <string name="extra_info_bt_off">Bluetooth off</string>
+    <string name="extra_info_bt_not_connected">Not connected</string>
+    <string name="extra_info_bt_connected">Connected</string>
+    <string name="extra_info_bt_connected_level">Connected · <xliff:g id="level" example="80%">%1$s</xliff:g></string>
+    <string name="extra_info_bt_charging_level">Charging · <xliff:g id="level" example="80%">%1$s</xliff:g></string>
 </resources>

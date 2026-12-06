@@ -15,6 +15,14 @@ data class InfoWeather(
     val icon: Drawable? = null,
 )
 
+data class InfoBluetooth(
+    val name: String? = null,
+    val enabled: Boolean = true,
+    val connected: Boolean = false,
+    val battery: Int? = null,
+    val charging: Boolean = false,
+)
+
 data class InfoData(
     val battery: Int? = null,
     val charging: Boolean = false,
@@ -31,6 +39,7 @@ data class InfoData(
     val eventTime: String? = null,
     val tiles: Map<String, Int> = emptyMap(),
     val weather: InfoWeather? = null,
+    val bluetooth: InfoBluetooth? = null,
 ) {
     fun tile(name: String) =
         if (name == "MEDIA") {
@@ -64,6 +73,23 @@ data class InfoData(
             "WEATHER_ICON" ->
                 if (weather == null) context.getString(R.string.extra_info_weather_unavailable)
                 else weather.condition.orEmpty()
+            "BT_DEVICE_NAME" ->
+                bluetooth?.name?.takeIf(String::isNotBlank)
+                    ?: context.getString(R.string.extra_info_bt_no_device)
+            "BT_DEVICE_STATUS" -> {
+                val device = bluetooth ?: InfoBluetooth()
+                val level = device.battery?.let { "$it%" }
+                when {
+                    !device.enabled -> context.getString(R.string.extra_info_bt_off)
+                    !device.connected -> context.getString(R.string.extra_info_bt_not_connected)
+                    device.charging && level != null ->
+                        context.getString(R.string.extra_info_bt_charging_level, level)
+                    device.charging -> context.getString(R.string.extra_info_charging)
+                    level != null ->
+                        context.getString(R.string.extra_info_bt_connected_level, level)
+                    else -> context.getString(R.string.extra_info_bt_connected)
+                }
+            }
             "BATTERY_ICON" -> {
                 val index = (((battery ?: 100).coerceIn(0, 100) * 7 + 50) / 100)
                 (if (charging) CHARGING else BATTERY)[index].toString()
@@ -136,6 +162,13 @@ data class InfoData(
                 eventTime = "10:30",
                 tiles = mapOf("WIFI" to 1, "BLUETOOTH" to 1, "MOBILE_DATA" to 1, "RINGER" to 1),
                 weather = InfoWeather(temperature = "23°C", condition = "Clear", conditionCode = 32),
+                bluetooth =
+                    InfoBluetooth(
+                        name = "Wireless earbuds",
+                        connected = true,
+                        battery = 80,
+                        charging = true,
+                    ),
             )
     }
 }
