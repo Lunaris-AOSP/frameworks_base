@@ -8227,6 +8227,26 @@ public final class Settings {
         public static final String AMBIENT_SHOW_SETTINGS_ICONS = "ambient_show_settings_icons";
 
         /**
+         * Custom always-on display brightness, 1-255. 0 or unset uses the device default.
+         * @hide
+         */
+        public static final String DOZE_BRIGHTNESS = "doze_brightness";
+
+        /**
+         * Custom ambient display (pulse) brightness, 1-255. 0 or unset uses
+         * config_screenBrightnessPulse, or the device default if that is not set.
+         * @hide
+         */
+        public static final String PULSE_BRIGHTNESS = "pulse_brightness";
+
+        /**
+         * Whether to apply the custom doze/pulse brightness as is instead of
+         * limiting it to the current screen brightness.
+         * @hide
+         */
+        public static final String DOZE_BRIGHTNESS_FORCE = "doze_brightness_force";
+
+        /**
          * Show Settings icon in QS Footer
          * @hide
          */

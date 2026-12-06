@@ -122,4 +122,8 @@
         screen-on memory reclaim in PhoneWindowManager are skipped, to
         avoid extra CPU/wakeup cost while battery is low. -->
     <integer name="config_lowBatteryReclaimSkipThreshold">10</integer>
+
+    <!-- Default ambient display (pulse) screen brightness, 1-255. Overrides the
+         light sensor during pulses. -1 keeps the regular doze brightness behaviour. -->
+    <integer name="config_screenBrightnessPulse">-1</integer>
 </resources>

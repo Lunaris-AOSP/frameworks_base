@@ -112,6 +112,10 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     private int mDevicePosture;
     private boolean mRegistered;
     private final float mDefaultDozeBrightness;
+    /** Device default pulse brightness from config_screenBrightnessPulse, NaN if unset. */
+    private final float mDefaultPulseBrightness;
+    /** Whether the brightness currently applied is a custom doze/pulse brightness. */
+    private boolean mCustomBrightnessApplied;
     private boolean mPaused = false;
     private boolean mScreenOff = false;
     private int mLastSensorValue = -1;
@@ -170,6 +174,8 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
                 R.dimen.config_screenBrightnessMinimumDimAmountFloat);
 
         mDefaultDozeBrightness = mDisplayManager.getDefaultDozeBrightness(mContext.getDisplayId());
+        mDefaultPulseBrightness = intToBrightness(context.getResources().getInteger(
+                R.integer.config_screenBrightnessPulse));
         mScreenBrightnessDim = alwaysOnDisplayPolicy.dimBrightness;
         float[] sensorToBrightness =
                 mDisplayManager.getDozeBrightnessSensorValueToBrightness(mContext.getDisplayId());
@@ -201,7 +207,24 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             case DOZE_REQUEST_PULSE:
             case DOZE_AOD_DOCKED:
             case DOZE_AOD_MINMODE:
-                setLightSensorEnabled(true);
+                if (hasCustomBrightness()) {
+                    setLightSensorEnabled(false);
+                    updateBrightnessAndReady(true /* force */);
+                } else {
+                    if (mCustomBrightnessApplied) {
+                        resetBrightnessToDefault();
+                    }
+                    setLightSensorEnabled(true);
+                }
+                break;
+            case DOZE_PULSING:
+            case DOZE_PULSING_BRIGHT:
+            case DOZE_PULSING_WITHOUT_UI:
+            case DOZE_PULSING_AUTH_UI:
+                if (hasCustomBrightness()) {
+                    setLightSensorEnabled(false);
+                    updateBrightnessAndReady(true /* force */);
+                }
                 break;
             case DOZE:
             case DOZE_SUSPEND_TRIGGERS:
@@ -246,6 +269,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
 
     public void updateBrightnessAndReady(boolean force) {
         if (applyAuroraBrightness()) return;
+        if (applyCustomBrightness()) return;
         if (force || mRegistered || mDebugBrightnessBucket != -1) {
             int sensorValue = mDebugBrightnessBucket == -1
                     ? mLastSensorValue : mDebugBrightnessBucket;
@@ -253,6 +277,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             float brightness = computeBrightness(sensorValue);
             brightnessReady = brightness >= 0;
             if (brightnessReady) {
+                mCustomBrightnessApplied = false;
                 mDozeService.setDozeScreenBrightness(
                         clampToDimBrightnessForScreenOff(clampToUserSetting(brightness)));
             }
@@ -335,6 +360,8 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
 
     private void resetBrightnessToDefault() {
         if (applyAuroraBrightness()) return;
+        if (applyCustomBrightness()) return;
+        mCustomBrightnessApplied = false;
         mDozeService.setDozeScreenBrightness(clampToDimBrightnessForScreenOff(
                 clampToUserSettingOrAutoBrightness(mDefaultDozeBrightness)));
         mDozeHost.setAodDimmingScrim(0f);
@@ -348,6 +375,69 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
         mDozeHost.setAodDimmingScrim(0f);
         mDozeHost.setAodWallpaperDimmingScrim(0f);
         return true;
+    }
+
+    /**
+     * Applies the user configured brightness for the current state, if there is one.
+     *
+     * @return true if a custom brightness was applied.
+     */
+    private boolean applyCustomBrightness() {
+        final float brightness = getCustomBrightness(mState);
+        if (Float.isNaN(brightness)) return false;
+        final boolean force = mSystemSettings.getIntForUser(
+                Settings.System.DOZE_BRIGHTNESS_FORCE, 0, UserHandle.USER_CURRENT) == 1;
+        final float clamped;
+        if (mState == DozeMachine.State.INITIALIZED) {
+            clamped = clampToUserSettingOrAutoBrightness(brightness);
+        } else {
+            clamped = force ? brightness : clampToUserSetting(brightness);
+        }
+        mDozeService.setDozeScreenBrightness(clampToDimBrightnessForScreenOff(clamped));
+        mDozeHost.setAodDimmingScrim(0f);
+        mDozeHost.setAodWallpaperDimmingScrim(0f);
+        mCustomBrightnessApplied = true;
+        return true;
+    }
+
+    private boolean hasCustomBrightness() {
+        return !Float.isNaN(getCustomBrightness(mState));
+    }
+
+    /**
+     * Returns the custom brightness for the given state, or NaN to use the regular
+     * sensor / default doze brightness.
+     */
+    private float getCustomBrightness(DozeMachine.State state) {
+        switch (state) {
+            case INITIALIZED:
+            case DOZE_AOD:
+            case DOZE_AOD_PAUSING:
+            case DOZE_AOD_PAUSED:
+            case DOZE_AOD_DOCKED:
+            case DOZE_AOD_MINMODE:
+                return intToBrightness(mSystemSettings.getIntForUser(
+                        Settings.System.DOZE_BRIGHTNESS, 0, UserHandle.USER_CURRENT));
+            case DOZE:
+            case DOZE_SUSPEND_TRIGGERS:
+            case DOZE_REQUEST_PULSE:
+            case DOZE_PULSING:
+            case DOZE_PULSING_BRIGHT:
+            case DOZE_PULSING_WITHOUT_UI:
+            case DOZE_PULSING_AUTH_UI:
+            case DOZE_PULSE_DONE:
+                final float pulse = intToBrightness(mSystemSettings.getIntForUser(
+                        Settings.System.PULSE_BRIGHTNESS, 0, UserHandle.USER_CURRENT));
+                return Float.isNaN(pulse) ? mDefaultPulseBrightness : pulse;
+            default:
+                return Float.NaN;
+        }
+    }
+
+    /** Converts a 1-255 brightness value to float, NaN if it is not set. */
+    private static float intToBrightness(int brightness) {
+        if (brightness <= 0) return Float.NaN;
+        return BrightnessSynchronizer.brightnessIntToFloat(Math.min(brightness, 255));
     }
 
     private float clampToUserSetting(float brightness) {
@@ -461,6 +551,8 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
                 + Arrays.toString(mSensorToWallpaperScrimOpacity));
         idpw.println("screenBrightnessDim=" + mScreenBrightnessDim);
         idpw.println("mDefaultDozeBrightness=" + mDefaultDozeBrightness);
+        idpw.println("mDefaultPulseBrightness=" + mDefaultPulseBrightness);
+        idpw.println("mCustomBrightnessApplied=" + mCustomBrightnessApplied);
         idpw.println("mLastSensorValue=" + mLastSensorValue);
     }
 
