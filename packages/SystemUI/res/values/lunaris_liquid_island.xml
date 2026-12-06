@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Lunaris AOSP
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <dimen name="liquid_island_pill_height">44dp</dimen>
+    <dimen name="liquid_island_pill_min_width">168dp</dimen>
+    <dimen name="liquid_island_pill_max_width">340dp</dimen>
+    <dimen name="liquid_island_pill_icon_size">30dp</dimen>
+
+    <dimen name="liquid_island_card_max_width">400dp</dimen>
+    <dimen name="liquid_island_card_max_height">360dp</dimen>
+    <dimen name="liquid_island_card_radius">28dp</dimen>
+    <dimen name="liquid_island_card_padding">16dp</dimen>
+    <dimen name="liquid_island_large_icon_size">44dp</dimen>
+    <dimen name="liquid_island_action_height">40dp</dimen>
+    <dimen name="liquid_island_action_spacing">8dp</dimen>
+    <dimen name="liquid_island_reply_send_size">32dp</dimen>
+
+    <dimen name="liquid_island_side_margin">12dp</dimen>
+    <dimen name="liquid_island_cutout_gap">4dp</dimen>
+    <dimen name="liquid_island_top_without_cutout">6dp</dimen>
+    <dimen name="liquid_island_virtual_source_radius">9dp</dimen>
+    <dimen name="liquid_island_window_padding">40dp</dimen>
+    <dimen name="liquid_island_touch_slop">4dp</dimen>
+    <dimen name="liquid_island_highlight_band">3dp</dimen>
+
+    <color name="liquid_island_call_answer">#FF1E9E4A</color>
+    <color name="liquid_island_call_decline">#FFE5484D</color>
+</resources>

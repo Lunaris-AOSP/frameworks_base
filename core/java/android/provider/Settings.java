@@ -7992,6 +7992,19 @@ public final class Settings {
          */
         public static final String HEADS_UP_TIMEOUT = "heads_up_timeout";
 
+        /** @hide */
+        public static final String HEADS_UP_LIQUID_ISLAND = "heads_up_liquid_island";
+
+        /** @hide */
+        public static final String HEADS_UP_LIQUID_ISLAND_STYLE = "heads_up_liquid_island_style";
+
+        /** @hide */
+        public static final String HEADS_UP_LIQUID_ISLAND_TIMEOUT = "heads_up_liquid_island_timeout";
+
+        /** @hide */
+        public static final String HEADS_UP_LIQUID_ISLAND_HIDE_GAMING =
+                "heads_up_liquid_island_hide_gaming";
+
         /**
          * Whether to show the kill app button in notification guts
          * @hide
