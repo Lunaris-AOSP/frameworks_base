@@ -234,6 +234,10 @@ constructor(
 
     fun cyclePrev() = interactor.cyclePrev()
 
+    fun cycleKeyguardNext() = keyguardExpansion.cycle(forward = true)
+
+    fun cycleKeyguardPrev() = keyguardExpansion.cycle(forward = false)
+
     fun switchToPreviousApp(event: IslandEvent.AppSwitch) = interactor.switchToPreviousApp(event)
 
     fun dismissEvent(event: IslandEvent) = interactor.dismissEvent(event)
