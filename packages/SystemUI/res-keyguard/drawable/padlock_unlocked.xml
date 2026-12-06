@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 Lunaris AOSP
+  ~ SPDX-License-Identifier: Apache-2.0
+  ~
+  ~ ColorOS-style padlock. Generated geometry, 92x130 viewport mapped onto the
+  ~ AOSP 46x65dp lock icon frame.
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="46dp"
+    android:height="65dp"
+    android:viewportWidth="92"
+    android:viewportHeight="130">
+    <group
+        android:pivotX="46"
+        android:pivotY="65"
+        android:scaleX="1"
+        android:scaleY="1">
+        <path
+            android:pathData="M 85.9 54.4 L 85.9 44.5 C 85.9 37.82 79.95 32.4 72.6 32.4 C 65.25 32.4 59.3 37.82 59.3 44.5 L 59.3 59.4"
+            android:strokeAlpha="1"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="butt"
+            android:strokeLineJoin="round"
+            android:strokeWidth="6" />
+        <path
+            android:fillAlpha="1"
+            android:fillColor="#FF000000"
+            android:pathData="M 27.5 61.5 L 64.5 61.5 C 67.26 61.5 69.5 63.74 69.5 66.5 L 69.5 87.5 C 69.5 91.92 65.92 95.5 61.5 95.5 L 30.5 95.5 C 26.08 95.5 22.5 91.92 22.5 87.5 L 22.5 66.5 C 22.5 63.74 24.74 61.5 27.5 61.5 Z" />
+    </group>
+</vector>
