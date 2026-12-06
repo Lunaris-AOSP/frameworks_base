@@ -231,7 +231,8 @@ constructor(
         if (!resolvedSettings.isStackedCompact || currentShownPopupIsStandalone) return null
         return visiblePopupChips
             .firstOrNull { chip ->
-                !chip.popupContent.isNotificationPopup &&
+                chip.chipId != currentShownPopupChipId &&
+                    !chip.popupContent.isNotificationPopup &&
                     (chip.popupContent as? PopupContentModel.SystemEvent)?.kind !=
                         SystemEventKind.Unlock &&
                     !(chip.popupContent == PopupContentModel.None &&

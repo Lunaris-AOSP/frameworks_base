@@ -6,6 +6,7 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.content.Intent
+import android.graphics.drawable.Drawable
 import android.media.projection.MediaProjectionManager
 import android.media.projection.StopReason
 import android.os.SystemClock
@@ -186,35 +187,6 @@ private fun CompactMediaPopup(
     val artwork = (model.artworkIcon as? IconModel.Loaded)?.drawable
     val accent = rememberAlbumArtAccent(artwork, fallback = colors.accent)
     val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
-    var scrubbing by remember(model.packageName, model.songName) { mutableStateOf(false) }
-    var position by
-        remember(model.packageName, model.songName) { mutableLongStateOf(model.currentPositionMs()) }
-
-    LaunchedEffect(
-        model.packageName,
-        model.songName,
-        model.positionMs,
-        model.positionUpdateTimeMs,
-        model.durationMs,
-        model.isPlaying,
-        model.playbackSpeed,
-        scrubbing,
-    ) {
-        if (scrubbing) return@LaunchedEffect
-        val basePosition = model.currentPositionMs()
-        val start = SystemClock.elapsedRealtime()
-        do {
-            position =
-                (basePosition +
-                        if (model.isPlaying)
-                            ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
-                        else 0L)
-                    .coerceIn(0L, model.durationMs.coerceAtLeast(0L))
-            if (!model.isPlaying) break
-            delay(200)
-        } while (true)
-    }
-
     val prevAction = model.transportActions?.prevOrCustom ?: model.previousAction
     val playPauseAction = model.transportActions?.playOrPause ?: model.playOrPause
     val nextAction = model.transportActions?.nextOrCustom ?: model.nextAction
@@ -351,64 +323,108 @@ private fun CompactMediaPopup(
                 }
             }
             if (showSliderRow) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (settings.isSliderVisible && model.durationMs > 0L) {
-                        Text(
-                            text = DateUtils.formatElapsedTime(position / 1000L),
-                            style =
-                                MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                            color = colors.content.copy(alpha = 0.65f),
-                        )
-                        StyledMediaSeekBar(
-                            style = seekBarStyle,
-                            contentColor = accent.toArgb(),
-                            artwork = artwork,
-                            positionMs = position,
-                            durationMs = model.durationMs,
-                            isPlaying = model.isPlaying,
-                            isScrubbing = scrubbing,
-                            interactive = model.canBeScrubbed,
-                            onScrubStart = { scrubbing = true },
-                            onScrubStop = { scrubbing = false },
-                            onSeek = {
-                                position = it
-                                model.seekTo?.invoke(it)
-                            },
-                            modifier = Modifier.weight(1f).height(26.dp),
-                        )
-                        Text(
-                            text = DateUtils.formatElapsedTime(model.durationMs / 1000L),
-                            style =
-                                MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                            color = colors.content.copy(alpha = 0.65f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    model.openOutput?.let { openOutput ->
-                        CompactCircleIconButton(
-                            icon = Icons.Outlined.Sensors,
-                            contentDescription = stringResource(R.string.lunaris_bar_media_output),
-                            containerColor = colors.content.copy(alpha = 0.14f),
-                            iconTint = colors.content,
-                            size = 30.dp,
-                            iconSize = 16.dp,
-                            onClick = {
-                                onDismiss()
-                                openOutput()
-                            },
-                        )
-                    }
-                }
+                CompactMediaProgressRow(
+                    model = model,
+                    seekBarStyle = seekBarStyle,
+                    accent = accent,
+                    artwork = artwork,
+                    onDismiss = onDismiss,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactMediaProgressRow(
+    model: MediaControlChipModel,
+    seekBarStyle: MediaSeekBarStyle,
+    accent: Color,
+    artwork: Drawable?,
+    onDismiss: () -> Unit,
+) {
+    val settings = LocalLunarisBarState.current.settings
+    val colors = LocalLunarisBarColors.current
+    val showSlider = settings.isSliderVisible && model.durationMs > 0L
+    var scrubbing by remember(model.packageName, model.songName) { mutableStateOf(false) }
+    var position by
+        remember(model.packageName, model.songName) { mutableLongStateOf(model.currentPositionMs()) }
+
+    LaunchedEffect(
+        model.packageName,
+        model.songName,
+        model.positionMs,
+        model.positionUpdateTimeMs,
+        model.durationMs,
+        model.isPlaying,
+        model.playbackSpeed,
+        scrubbing,
+        showSlider,
+    ) {
+        if (scrubbing || !showSlider) return@LaunchedEffect
+        val basePosition = model.currentPositionMs()
+        val start = SystemClock.elapsedRealtime()
+        do {
+            position =
+                (basePosition +
+                        if (model.isPlaying)
+                            ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
+                        else 0L)
+                    .coerceIn(0L, model.durationMs.coerceAtLeast(0L))
+            if (!model.isPlaying) break
+            delay(200)
+        } while (true)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (showSlider) {
+            Text(
+                text = DateUtils.formatElapsedTime(position / 1000L),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.content.copy(alpha = 0.65f),
+            )
+            StyledMediaSeekBar(
+                style = seekBarStyle,
+                contentColor = accent.toArgb(),
+                artwork = artwork,
+                positionMs = position,
+                durationMs = model.durationMs,
+                isPlaying = model.isPlaying,
+                isScrubbing = scrubbing,
+                interactive = model.canBeScrubbed,
+                onScrubStart = { scrubbing = true },
+                onScrubStop = { scrubbing = false },
+                onSeek = {
+                    position = it
+                    model.seekTo?.invoke(it)
+                },
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+            Text(
+                text = DateUtils.formatElapsedTime(model.durationMs / 1000L),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.content.copy(alpha = 0.65f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        model.openOutput?.let { openOutput ->
+            CompactCircleIconButton(
+                icon = Icons.Outlined.Sensors,
+                contentDescription = stringResource(R.string.lunaris_bar_media_output),
+                containerColor = colors.content.copy(alpha = 0.14f),
+                iconTint = colors.content,
+                size = 30.dp,
+                iconSize = 16.dp,
+                onClick = {
+                    onDismiss()
+                    openOutput()
+                },
+            )
         }
     }
 }
@@ -1095,7 +1111,6 @@ private fun CompactBluetoothPopup(model: PopupContentModel.SystemEvent, onDismis
 private fun CompactTimerPopup(model: PopupContentModel.SystemEvent) {
     val colors = LocalLunarisBarColors.current
     val remaining = rememberTimerText(model)
-    val progress = rememberTimerProgress(model) ?: model.progress
     val canInline = model.actions.isNotEmpty() && model.actions.size <= 3 &&
         model.actions.all { compactActionIcon(it) != null }
     Column(
@@ -1129,13 +1144,17 @@ private fun CompactTimerPopup(model: PopupContentModel.SystemEvent) {
                 InlineCompactActionCircles(model.actions)
             }
         }
-        if (progress != null) {
-            CompactProgressBar(progress = progress, indeterminate = false)
-        }
+        CompactTimerProgressBar(model)
         if (!canInline && model.actions.isNotEmpty()) {
             PopupActionChips(model.actions, colors.accent, compact = true)
         }
     }
+}
+
+@Composable
+private fun CompactTimerProgressBar(model: PopupContentModel.SystemEvent) {
+    val progress = rememberTimerProgress(model) ?: model.progress ?: return
+    CompactProgressBar(progress = progress, indeterminate = false)
 }
 
 @Composable
