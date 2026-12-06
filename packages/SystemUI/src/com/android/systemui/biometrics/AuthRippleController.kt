@@ -105,6 +105,7 @@ constructor(
 
     private var udfpsController: UdfpsController? = null
     private var udfpsRadius: Float = -1f
+    private var udfpsIconsInstalled = false
 
     private val isRippleEnabled: Boolean
         get() = Settings.System.getIntForUser(context.contentResolver,
@@ -148,6 +149,9 @@ constructor(
 
     @VisibleForTesting
     public override fun onViewAttached() {
+        udfpsIconsInstalled = com.android.internal.util.lunaris.Utils.isPackageInstalled(
+            sysuiContext, "com.lunaris.udfps.icons"
+        )
         authController.addCallback(authControllerCallback)
         updateRippleColor()
         updateUdfpsDependentParams()
@@ -314,6 +318,7 @@ constructor(
 
     override fun onStartedGoingToSleep() {
         mView.cancelUnlockedRipple()
+        mView.cancelPressRipple()
         // reset the light reveal start in case we were pending an unlock
         startLightRevealScrimOnKeyguardFadingAway = false
     }
@@ -342,10 +347,23 @@ constructor(
         }
     }
 
+    private fun shouldShowPressRipple(): Boolean =
+        !statusBarStateController.isDozing &&
+            UdfpsGlowRingDrawable.isDefaultIcon(sysuiContext, udfpsIconsInstalled)
+
+    private fun showPressRipple() {
+        updateSensorLocation()
+        fingerprintSensorLocation?.let {
+            mView.setFingerprintSensorLocation(it, udfpsRadius)
+            mView.startPressRipple(isUnlockEffectHfr)
+        }
+    }
+
     private val keyguardUpdateMonitorCallback =
         object : KeyguardUpdateMonitorCallback() {
             override fun onUserSwitching(userId: Int) {
                 mView.cancelUnlockedRipple()
+                mView.cancelPressRipple()
             }
 
             override fun onBiometricAuthenticated(
@@ -380,6 +398,7 @@ constructor(
 
             override fun onKeyguardBouncerStateChanged(bouncerIsOrWillBeShowing: Boolean) {
                 if (bouncerIsOrWillBeShowing) {
+                    mView.cancelPressRipple()
                     mView.fadeDwellRipple()
                 }
             }
@@ -402,7 +421,7 @@ constructor(
                 // only show dwell ripple for device entry
                 if (keyguardUpdateMonitor.isFingerprintDetectionRunning &&
                         udfpsController?.isAnimationEnabled() == false) {
-                    showDwellRipple()
+                    if (shouldShowPressRipple()) showPressRipple() else showDwellRipple()
                 }
             }
 

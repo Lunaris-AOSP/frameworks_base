@@ -185,9 +185,7 @@ constructor(
      * - Drawable properties can be updated using ImageView properties like imageTintList.
      */
     private fun setupIconStates() {
-        val customUdfpsIcon = packageInstalled && (Settings.System.getIntForUser(
-            mContext.contentResolver, Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT
-        ) != 0)
+        val customUdfpsIcon = !UdfpsGlowRingDrawable.isDefaultIcon(mContext, packageInstalled)
 
         val customAodUdfpsIcon = Settings.System.getIntForUser(
             mContext.contentResolver, Settings.System.UDFPS_ICON_AOD, 0, UserHandle.USER_CURRENT

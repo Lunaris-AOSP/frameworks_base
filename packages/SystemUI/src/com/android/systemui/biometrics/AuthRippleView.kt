@@ -36,9 +36,12 @@ import com.android.app.animation.Interpolators
 import com.android.settingslib.Utils
 import com.android.systemui.surfaceeffects.ripple.GlowRippleShader
 import com.android.systemui.surfaceeffects.ripple.RippleShader
+import kotlin.math.roundToInt
 
 private const val RIPPLE_SPARKLE_STRENGTH: Float = 0.7f
 private const val FULLSCREEN_WATER_DURATION: Long = 1400L
+private const val PRESS_WATER_DURATION: Long = 850L
+private const val PRESS_WATER_EXTENT: Float = 5.4f
 
 /**
  * Handles two ripple effects: dwell ripple and unlocked ripple
@@ -70,6 +73,9 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
     private val glowPaint = Paint()
     private var unlockedRippleAnimator: Animator? = null
     private var waterRipple: WaterRippleView? = null
+    private var pressRipple: WaterRippleView? = null
+    private var pressFingerDown = false
+    private var fingerprintSensorRadius = 0f
     private var unlockCompletion: Runnable? = null
     private var fadeDwellAnimator: Animator? = null
     private var retractDwellAnimator: Animator? = null
@@ -122,12 +128,14 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         radius = maxOf(location.x, location.y, width - location.x, height - location.y).toFloat()
         dwellOrigin = location
         dwellRadius = sensorRadius * 1.7f
+        fingerprintSensorRadius = sensorRadius
     }
 
     /**
      * Animate dwell ripple inwards back to radius 0
      */
     fun retractDwellRipple() {
+        pressFingerDown = false
         if (retractDwellAnimator?.isRunning == true || fadeDwellAnimator?.isRunning == true) {
             return // let the animation finish
         }
@@ -218,7 +226,8 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
      * Plays a ripple animation that grows to the dwellRadius with distortion.
      */
     fun startDwellRipple(isDozing: Boolean) {
-        if (waterRipple != null || drawGlow || unlockedRippleAnimator?.isRunning == true ||
+        if (waterRipple != null || pressRipple != null || drawGlow ||
+                unlockedRippleAnimator?.isRunning == true ||
                 dwellPulseOutAnimator?.isRunning == true) {
             return
         }
@@ -272,6 +281,65 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         }
     }
 
+    fun startPressRipple(highFrameRate: Boolean) {
+        if (waterRipple != null || drawGlow || unlockedRippleAnimator?.isRunning == true) {
+            return
+        }
+        removePressRipple()
+        val half = fingerprintSensorRadius * PRESS_WATER_EXTENT
+        val x = dwellOrigin.x
+        val y = dwellOrigin.y
+        val maxWidth = rootView.width.takeIf { it > 0 } ?: Int.MAX_VALUE
+        val maxHeight = rootView.height.takeIf { it > 0 } ?: Int.MAX_VALUE
+        val rippleLeft = (x - half).roundToInt().coerceAtLeast(0)
+        val rippleTop = (y - half).roundToInt().coerceAtLeast(0)
+        val rippleRight = (x + half).roundToInt().coerceAtMost(maxWidth)
+        val rippleBottom = (y + half).roundToInt().coerceAtMost(maxHeight)
+        if (half <= 0f || rippleRight <= rippleLeft || rippleBottom <= rippleTop) {
+            startDwellRipple(false)
+            return
+        }
+        pressFingerDown = true
+        visibility = VISIBLE
+        val effect = WaterRippleView(context)
+        pressRipple = effect
+        addView(effect, LayoutParams(rippleRight - rippleLeft, rippleBottom - rippleTop).apply {
+            leftMargin = rippleLeft
+            topMargin = rippleTop
+        })
+        effect.play(
+            x.toFloat(),
+            y.toFloat(),
+            PRESS_WATER_DURATION,
+            WaterRippleView.EFFECT_WATER,
+            highFrameRate,
+            false,
+            { if (pressRipple === effect) removePressRipple() },
+            {
+                if (pressRipple === effect) {
+                    val fingerDown = pressFingerDown
+                    removePressRipple()
+                    if (fingerDown) startDwellRipple(false)
+                }
+            },
+        )
+    }
+
+    fun cancelPressRipple() {
+        removePressRipple()
+    }
+
+    private fun removePressRipple() {
+        val effect = pressRipple ?: return
+        pressRipple = null
+        pressFingerDown = false
+        effect.cancel()
+        removeView(effect)
+        if (!drawDwell && !drawRipple && !drawGlow && waterRipple == null) {
+            visibility = GONE
+        }
+    }
+
     /**
      * Ripple that bursts outwards from the position of the sensor to the edges of the screen
      */
@@ -289,6 +357,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         fullscreen: Boolean = false,
     ) {
         cancelUnlockedRipple()
+        removePressRipple()
         unlockCompletion = onAnimationEnd
         visibility = VISIBLE
         val effect = WaterRippleView(context)
@@ -397,6 +466,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
 
     override fun onDetachedFromWindow() {
         cancelUnlockedRipple()
+        removePressRipple()
         super.onDetachedFromWindow()
     }
 
