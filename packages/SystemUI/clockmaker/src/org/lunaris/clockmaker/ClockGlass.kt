@@ -47,23 +47,12 @@ class ClockGlass private constructor(val clear: Bitmap, private val referenceWid
                     setScale(clear.width.toFloat() / bitmap.width, clear.height.toFloat() / bitmap.height)
                 })
             }
-        fun maskShader(bitmap: Bitmap) = BitmapShader(bitmap, Shader.TileMode.DECAL, Shader.TileMode.DECAL).apply {
-            setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
-            setLocalMatrix(Matrix().apply {
-                setScale(mask.width.toFloat() / bitmap.width, mask.height.toFloat() / bitmap.height)
-                postTranslate(originX, originY)
-            })
-        }
-        val shadowMask = Bitmap.createScaledBitmap(mask, (mask.width / 4).coerceAtLeast(1),
-            (mask.height / 4).coerceAtLeast(1), true)
         val angle = Math.toRadians(s.rimRotation.toDouble())
         return RuntimeShader(ClockGlassShader.SOURCE).apply {
             setInputShader("clear", bitmapShader(clear))
             setInputShader("blurred", bitmapShader(blur.bitmap))
             setInputShader("blurSides", bitmapShader(blur.sides))
             setFloatUniform("blurAmount", 1f)
-            setInputShader("glyph", maskShader(mask))
-            setInputShader("shadowGlyph", maskShader(shadowMask))
             setFloatUniform("refraction", (if (s.separateRefraction) s.clockRefraction else s.refraction) / 1000f)
             setFloatUniform("refractionWidth", (if (s.separateRefraction) s.clockRefractionWidth else s.refractionWidth) / 1000f)
             setFloatUniform("chromatic", s.chromaticAberration / 1000f)
@@ -79,8 +68,25 @@ class ClockGlass private constructor(val clear: Bitmap, private val referenceWid
             setColorUniform("tint", tint or 0xFF000000.toInt())
             setFloatUniform("tintOpacity", s.tintOpacity / 100f)
             setFloatUniform("wallpaperSize", clear.width.toFloat(), clear.height.toFloat())
-            setFloatUniform("glyphSize", mask.width.toFloat(), mask.height.toFloat())
-            setFloatUniform("glyphOrigin", originX, originY)
+            bindMask(mask, originX, originY, this)
+        }
+    }
+
+    internal fun bindMask(mask: Bitmap, originX: Float, originY: Float, vararg shaders: RuntimeShader) {
+        fun maskShader(bitmap: Bitmap) = BitmapShader(bitmap, Shader.TileMode.DECAL, Shader.TileMode.DECAL).apply {
+            setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+            setLocalMatrix(Matrix().apply {
+                setScale(mask.width.toFloat() / bitmap.width, mask.height.toFloat() / bitmap.height)
+                postTranslate(originX, originY)
+            })
+        }
+        val shadowMask = Bitmap.createScaledBitmap(mask, (mask.width / 4).coerceAtLeast(1),
+            (mask.height / 4).coerceAtLeast(1), true)
+        shaders.forEach {
+            it.setInputShader("glyph", maskShader(mask))
+            it.setInputShader("shadowGlyph", maskShader(shadowMask))
+            it.setFloatUniform("glyphSize", mask.width.toFloat(), mask.height.toFloat())
+            it.setFloatUniform("glyphOrigin", originX, originY)
         }
     }
 

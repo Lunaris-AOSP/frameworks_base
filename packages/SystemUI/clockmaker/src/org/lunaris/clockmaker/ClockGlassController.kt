@@ -32,10 +32,14 @@ import kotlin.math.roundToInt
 class ClockGlassController(private val host: View) :
     View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
     private class Entry(val view: TextView, val style: ClockGlassStyle, val date: Boolean,
-        private val ready: Runnable) {
+        private val ready: Runnable, private val scaled: Runnable) {
         val originalShader = view.paint.shader
         private val originalShadow = floatArrayOf(view.shadowRadius, view.shadowDx, view.shadowDy)
-        private val originalShadowColor = view.shadowColor
+        private var originalShadowColor = view.shadowColor
+        private var shadowCleared = false
+        var scale = 1f
+            private set
+        var settling = false
         var background: ClockGlass? = null
         var shader: RuntimeShader? = null
         var aodProgress = 0f
@@ -43,6 +47,7 @@ class ClockGlassController(private val host: View) :
         private var outlineShader: RuntimeShader? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val maskPaint = TextPaint()
+        private val scalePaint = TextPaint()
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var explicitShadow: Bitmap? = null
         private val shadowOffsets = IntArray(2)
@@ -87,17 +92,28 @@ class ClockGlassController(private val host: View) :
             if (!applied) return
             if (view is ClockOutlineTextView) view.glassFill = null else view.overlay.remove(drawable)
             view.paint.shader = originalShader
-            view.setShadowLayer(originalShadow[0], originalShadow[1], originalShadow[2], originalShadowColor)
+            if (shadowCleared) view.setShadowLayer(0f, 0f, 0f, 0)
+            else view.setShadowLayer(originalShadow[0], originalShadow[1], originalShadow[2], originalShadowColor)
             applied = false
             view.invalidate()
         }
 
         fun matches(view: TextView, style: ClockGlassStyle, date: Boolean, enabled: Boolean): Boolean {
             if (this.view !== view || this.style != style || this.date != date) return false
-            if (!enabled) return true
-            return originalShader === view.paint.shader && originalShadowColor == view.shadowColor &&
-                originalShadow[0] == view.shadowRadius && originalShadow[1] == view.shadowDx &&
-                originalShadow[2] == view.shadowDy
+            return !enabled || originalShader === view.paint.shader
+        }
+
+        fun syncShadow() {
+            originalShadowColor = view.shadowColor
+            shadowCleared = view.shadowRadius == 0f && view.shadowDx == 0f && view.shadowDy == 0f &&
+                originalShadow[0] > 0f
+            if (shadowCleared) return
+            if (originalShadow[0] == view.shadowRadius && originalShadow[1] == view.shadowDx &&
+                originalShadow[2] == view.shadowDy) return
+            originalShadow[0] = view.shadowRadius
+            originalShadow[1] = view.shadowDx
+            originalShadow[2] = view.shadowDy
+            settling = true
         }
 
         private fun releaseMaterial() {
@@ -115,6 +131,8 @@ class ClockGlassController(private val host: View) :
             layout = null
             text = null
             failed = false
+            scale = 1f
+            settling = false
         }
 
         private fun fail(error: Throwable) {
@@ -129,7 +147,9 @@ class ClockGlassController(private val host: View) :
             val shader = shader ?: return
             val opacity = (Color.alpha(tint) * alpha).roundToInt().coerceIn(0, 255)
             if (opacity <= 0) return
-            explicitShadow?.let {
+            val save = canvas.save()
+            if (scale != 1f) canvas.scale(scale, scale)
+            if (!shadowCleared) explicitShadow?.let {
                 shadowPaint.color = originalShadowColor
                 shadowPaint.alpha = (Color.alpha(originalShadowColor) * opacity / 255f).roundToInt()
                 canvas.drawBitmap(it, shadowOffsets[0] + maskLeft + originalShadow[1],
@@ -138,6 +158,70 @@ class ClockGlassController(private val host: View) :
             paint.shader = shader
             paint.alpha = opacity
             canvas.drawRect(maskLeft, maskTop, maskLeft + mask.width, maskTop + mask.height, paint)
+            canvas.restoreToCount(save)
+        }
+
+        private fun syncTint() {
+            if (failed || tint == view.currentTextColor) return
+            tint = view.currentTextColor
+            shader?.setColorUniform("tint", tint or 0xFF000000.toInt())
+            outlineShader?.setColorUniform("tint", tint or 0xFF000000.toInt())
+            dirty = true
+        }
+
+        private fun scaleTo(currentText: String, left: Int, top: Int, width: Int, height: Int): Boolean {
+            if (view is ClockOutlineTextView || mask == null || currentText != text ||
+                left != 0 || top != 0 || viewport.left != 0 || viewport.top != 0) return false
+            val base = maskPaint.textSize
+            if (!(base > 0f)) return false
+            val next = view.paint.textSize / base
+            if (!(next in MIN_SCALE..MAX_SCALE)) return false
+            scalePaint.set(view.paint)
+            scalePaint.textSize = base
+            if (!scalePaint.equalsForTextMeasurement(maskPaint)) return false
+            val tolerance = maxOf(2f, maxOf(width, height) * 0.02f)
+            if (kotlin.math.abs(viewport.width() * next - width) > tolerance ||
+                kotlin.math.abs(viewport.height() * next - height) > tolerance) return false
+            if (scale != next) {
+                scale = next
+                dirty = true
+                if (next != 1f) scaled.run()
+            }
+            return true
+        }
+
+        private fun buildMask(currentLayout: Layout, left: Int, top: Int, width: Int, height: Int) {
+            maskPaint.set(view.paint)
+            inset = ceil(maxOf(style.glyphBlur / 10f * 3f, originalShadow[0] * 3f,
+                kotlin.math.abs(originalShadow[1]), kotlin.math.abs(originalShadow[2]), 16f)).toInt()
+            val bitmapWidth = width.toLong() + inset.toLong() * 2
+            val bitmapHeight = height.toLong() + inset.toLong() * 2
+            require(bitmapWidth in 1..MAX_MASK_DIMENSION && bitmapHeight in 1..MAX_MASK_DIMENSION &&
+                bitmapWidth * bitmapHeight <= MAX_MASK_PIXELS) {
+                "Glyph mask is too large: ${bitmapWidth}x${bitmapHeight}"
+            }
+            maskLeft = left.toFloat() - inset
+            maskTop = top.toFloat() - inset
+            val bitmap = Bitmap.createBitmap(bitmapWidth.toInt(), bitmapHeight.toInt(), Bitmap.Config.ARGB_8888)
+            val saved = TextPaint(view.paint)
+            try {
+                view.paint.shader = null
+                view.paint.color = Color.WHITE
+                view.paint.alpha = 255
+                view.paint.style = Paint.Style.FILL
+                view.paint.clearShadowLayer()
+                view.paint.maskFilter = if (style.glyphBlur > 0)
+                    BlurMaskFilter(style.glyphBlur / 10f, BlurMaskFilter.Blur.NORMAL) else null
+                val canvas = Canvas(bitmap)
+                canvas.translate(-maskLeft, -maskTop)
+                currentLayout.draw(canvas)
+            } finally {
+                view.paint.set(saved)
+            }
+            mask = bitmap
+            explicitShadow = if (originalShadow[0] > 0f) bitmap.extractAlpha(Paint().apply {
+                maskFilter = BlurMaskFilter(originalShadow[0], BlurMaskFilter.Blur.NORMAL)
+            }, shadowOffsets) else null
         }
 
         fun prepare(requestedBackground: ClockGlass): Boolean {
@@ -151,17 +235,37 @@ class ClockGlassController(private val host: View) :
                 .coerceIn(1, currentLayout.height.coerceAtLeast(1))
             val left = view.scrollX
             val top = view.scrollY
-            val maskChanged = layout !== currentLayout || text != currentText ||
+            val maskChanged = settling || layout !== currentLayout || text != currentText ||
                 !maskPaint.equalsForTextMeasurement(view.paint) ||
                 viewport.left != left || viewport.top != top ||
                 viewport.width() != width || viewport.height() != height
             val changed = maskChanged || this.background !== background
             if (!changed && (failed || shader != null)) {
-                if (!failed && tint != view.currentTextColor) {
-                    tint = view.currentTextColor
-                    shader?.setColorUniform("tint", tint or 0xFF000000.toInt())
-                    outlineShader?.setColorUniform("tint", tint or 0xFF000000.toInt())
+                syncTint()
+                return !failed && shader != null
+            }
+            val current = shader
+            if (!failed && current != null && this.background === background) {
+                if (!settling && scaleTo(currentText, left, top, width, height)) {
+                    layout = currentLayout
+                    syncTint()
+                    return true
+                }
+                try {
+                    buildMask(currentLayout, left, top, width, height)
+                    layout = currentLayout
+                    text = currentText
+                    viewport.set(left, top, left + width, top + height)
+                    scale = 1f
+                    settling = false
+                    background.bindMask(mask ?: return false, maskLeft, maskTop,
+                        *listOfNotNull(current, outlineShader).toTypedArray())
+                    syncTint()
                     dirty = true
+                } catch (error: OutOfMemoryError) {
+                    fail(error)
+                } catch (error: Exception) {
+                    fail(error)
                 }
                 return !failed && shader != null
             }
@@ -170,6 +274,8 @@ class ClockGlassController(private val host: View) :
             shader = null
             outlineShader = null
             failed = false
+            scale = 1f
+            settling = false
             layout = currentLayout
             text = currentText
             this.background = background
@@ -178,37 +284,7 @@ class ClockGlassController(private val host: View) :
             try {
                 if (maskChanged || mask == null) {
                     releaseMaterial()
-                    maskPaint.set(view.paint)
-                    inset = ceil(maxOf(style.glyphBlur / 10f * 3f, originalShadow[0] * 3f,
-                        kotlin.math.abs(originalShadow[1]), kotlin.math.abs(originalShadow[2]), 16f)).toInt()
-                    val bitmapWidth = width.toLong() + inset.toLong() * 2
-                    val bitmapHeight = height.toLong() + inset.toLong() * 2
-                    require(bitmapWidth in 1..MAX_MASK_DIMENSION && bitmapHeight in 1..MAX_MASK_DIMENSION &&
-                        bitmapWidth * bitmapHeight <= MAX_MASK_PIXELS) {
-                        "Glyph mask is too large: ${bitmapWidth}x${bitmapHeight}"
-                    }
-                    maskLeft = left.toFloat() - inset
-                    maskTop = top.toFloat() - inset
-                    val bitmap = Bitmap.createBitmap(bitmapWidth.toInt(), bitmapHeight.toInt(), Bitmap.Config.ARGB_8888)
-                    val saved = TextPaint(view.paint)
-                    try {
-                        view.paint.shader = null
-                        view.paint.color = Color.WHITE
-                        view.paint.alpha = 255
-                        view.paint.style = Paint.Style.FILL
-                        view.paint.clearShadowLayer()
-                        view.paint.maskFilter = if (style.glyphBlur > 0)
-                            BlurMaskFilter(style.glyphBlur / 10f, BlurMaskFilter.Blur.NORMAL) else null
-                        val canvas = Canvas(bitmap)
-                        canvas.translate(-maskLeft, -maskTop)
-                        currentLayout.draw(canvas)
-                    } finally {
-                        view.paint.set(saved)
-                    }
-                    mask = bitmap
-                    explicitShadow = if (originalShadow[0] > 0f) bitmap.extractAlpha(Paint().apply {
-                        maskFilter = BlurMaskFilter(originalShadow[0], BlurMaskFilter.Blur.NORMAL)
-                    }, shadowOffsets) else null
+                    buildMask(currentLayout, left, top, width, height)
                 }
                 val bitmap = mask ?: return false
                 val material = background.shader(bitmap, style, tint, date, maskLeft, maskTop, ready) ?: return false
@@ -285,6 +361,8 @@ class ClockGlassController(private val host: View) :
         companion object {
             private const val MAX_MASK_DIMENSION = 4096L
             private const val MAX_MASK_PIXELS = 4L * 1024 * 1024
+            private const val MIN_SCALE = 0.5f
+            private const val MAX_SCALE = 2f
             private val hidden: Shader = LinearGradient(0f, 0f, 0f, 1f,
                 Color.TRANSPARENT, Color.TRANSPARENT, Shader.TileMode.CLAMP)
         }
@@ -304,6 +382,16 @@ class ClockGlassController(private val host: View) :
     private var previewBackground: ClockGlass? = null
     private var coordinateRoot: View? = null
     private val changed = Runnable { update() }
+    private val settle = Runnable {
+        if (enabled) {
+            entries.forEach { if (it.scale != 1f) it.settling = true }
+            update()
+        }
+    }
+    private val scaled = Runnable {
+        host.removeCallbacks(settle)
+        host.postDelayed(settle, SETTLE_DELAY_MS)
+    }
     val hasGlassElements: Boolean
         get() = entries.any { it.view.visibility == View.VISIBLE && it.view.alpha > 0f }
     var enabled = true
@@ -311,6 +399,7 @@ class ClockGlassController(private val host: View) :
             if (field == value) return
             field = value
             if (!value) entries.forEach { it.restore() }
+            else if (entries.any { it.scale != 1f }) scaled.run()
             host.invalidate()
         }
     var aodProgress = 0f
@@ -370,8 +459,11 @@ class ClockGlassController(private val host: View) :
     fun add(view: TextView, style: ClockGlassStyle, date: Boolean = isDate(view)) {
         val normalized = style.normalized()
         val cached = previousEntries.firstOrNull { it.matches(view, normalized, date, enabled) }
-        if (cached != null) previousEntries.remove(cached)
-        entries.add((cached ?: Entry(view, normalized, date, changed)).also {
+        if (cached != null) {
+            previousEntries.remove(cached)
+            cached.syncShadow()
+        }
+        entries.add((cached ?: Entry(view, normalized, date, changed, scaled)).also {
             it.aodProgress = aodProgress
             it.setBlur(blurAmount, false)
         })
@@ -414,6 +506,7 @@ class ClockGlassController(private val host: View) :
     }
 
     override fun onViewDetachedFromWindow(view: View) {
+        host.removeCallbacks(settle)
         observing?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
         observing = null
         if (listening) ClockGlassWallpaper.unlisten(changed)
@@ -467,6 +560,7 @@ class ClockGlassController(private val host: View) :
             if (!ClockViewTransform.toGlobal(view, textToScreen)) continue
             textToScreen.preTranslate((view.compoundPaddingLeft - view.scrollX).toFloat(),
                 (view.totalPaddingTop - view.scrollY).toFloat())
+            if (entry.scale != 1f) textToScreen.preScale(entry.scale, entry.scale)
             if (!textToScreen.invert(bitmapToText)) continue
             bitmapToText.preConcat(spaceToScreen)
             if (!bitmapToText.invert(textToBitmap)) continue
@@ -479,6 +573,8 @@ class ClockGlassController(private val host: View) :
     }
 
     companion object {
+        private const val SETTLE_DELAY_MS = 150L
+
         fun isDate(view: TextView): Boolean {
             val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrDefault("")
             if (name.contains("date", true) || name.contains("day", true) || name.contains("month", true)) return true
