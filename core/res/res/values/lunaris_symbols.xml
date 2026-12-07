@@ -135,6 +135,7 @@
     <java-symbol type="string" name="power_insight_alarm_high_title" />
     <java-symbol type="string" name="power_insight_alarm_level_text" />
     <java-symbol type="drawable" name="ic_power_insight_notify" />
+    <java-symbol type="drawable" name="ic_power_insight_notify_charging" />
     <java-symbol type="string" name="lockscreen_app_unlock_to_open" />
 
     <!-- Pulse brightness -->
