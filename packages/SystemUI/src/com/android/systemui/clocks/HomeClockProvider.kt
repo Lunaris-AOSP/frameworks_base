@@ -24,6 +24,7 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Matrix
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.hardware.display.DisplayManager
@@ -799,8 +800,15 @@ class HomeClockProvider : ContentProvider() {
         private var contentVisible = true
         private val shadeTransaction = SurfaceControl.Transaction()
         private var appliedShadeAlpha = Float.NaN
+        private val cropTransaction = SurfaceControl.Transaction()
+        private val cropBounds = RectF()
+        private val cropContent = RectF()
+        private val cropRect = Rect()
+        private val appliedCrop = Rect()
+        private var cropped = false
         private val preDraw = ViewTreeObserver.OnPreDrawListener {
             syncTransition()
+            updateCrop()
             true
         }
 
@@ -868,6 +876,7 @@ class HomeClockProvider : ContentProvider() {
                 request = transition
             }
             val current = request ?: return
+            clearCrop()
             clock.setGlassTransitionAmount(unlockBlurAmount(current))
             val movement = current.clocks[displayId] ?: return
             if (target == null) {
@@ -943,6 +952,43 @@ class HomeClockProvider : ContentProvider() {
         fun capturePicture(): HomeClockPicture? =
             ClockSnapshot.capture(clock, viewport.x, viewport.y, clockAlpha)?.capturePicture()
 
+        private fun updateCrop() {
+            if (closed || request != null) return
+            val surface = surfacePackage?.surfaceControl?.takeIf { it.isValid } ?: return
+            if (!measureCrop()) {
+                clearCrop()
+                return
+            }
+            if (cropped && appliedCrop == cropRect) return
+            appliedCrop.set(cropRect)
+            cropped = true
+            cropTransaction.setCrop(surface, cropRect)
+            root.rootSurfaceControl?.applyTransactionOnDraw(cropTransaction) ?: cropTransaction.apply()
+        }
+
+        private fun measureCrop(): Boolean {
+            if (clock.visibility != View.VISIBLE || !clock.isLaidOut || clock.width <= 0 ||
+                clock.height <= 0 || root.width <= 0 || root.height <= 0) return false
+            cropBounds.set(clock.left.toFloat(), clock.top.toFloat(),
+                clock.right.toFloat(), clock.bottom.toFloat())
+            clock.clockBounds(bounds = cropContent)?.let(cropBounds::union)
+            val margin = clock.transitionPadding +
+                CROP_MARGIN_DP * clock.resources.displayMetrics.density
+            cropBounds.inset(-margin, -margin)
+            cropBounds.roundOut(cropRect)
+            if (!cropRect.intersect(0, 0, root.width, root.height)) return false
+            return cropRect.width() < root.width || cropRect.height() < root.height
+        }
+
+        private fun clearCrop() {
+            if (!cropped) return
+            cropped = false
+            val surface = surfacePackage?.surfaceControl?.takeIf { it.isValid } ?: return
+            cropTransaction.setCrop(surface, null)
+            root.rootSurfaceControl?.applyTransactionOnDraw(cropTransaction) ?: cropTransaction.apply()
+            root.invalidate()
+        }
+
         fun resetTransition(animateBlur: Boolean = false) {
             clock.resetHomeClockTransition()
             morphs = false
@@ -968,6 +1014,7 @@ class HomeClockProvider : ContentProvider() {
             surfacePackage?.release()
             surfacePackage = null
             shadeTransaction.close()
+            cropTransaction.close()
             host.release()
         }
     }
@@ -982,6 +1029,7 @@ class HomeClockProvider : ContentProvider() {
         private const val DYNAMIC_SCALE_MIN = 0.92f
         private const val DYNAMIC_DRIFT_FACTOR = 0.15f
         private const val UNLOCK_DURATION = 633L
+        private const val CROP_MARGIN_DP = 16f
         private const val UNLOCK_BOOST_DURATION_MS = 800
         private const val GLASS_UNLOCK_BOOST_DURATION_MS = 1000
         private val main = Handler(Looper.getMainLooper())
