@@ -132,15 +132,6 @@ constructor(
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
-    private val onKeyguardWithoutBouncer: Flow<Boolean> =
-        combine(
-            interactor.isOnKeyguard,
-            interactor.isBouncerShowing,
-        ) { onKeyguard, bouncer ->
-            onKeyguard && !bouncer
-        }
-            .distinctUntilChanged()
-
     private val shadeClosedForNotifications: Flow<Boolean> =
         combine(
             interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
@@ -153,7 +144,7 @@ constructor(
     private val isHidingNotificationsOnly: StateFlow<Boolean> =
         combine(
             isHideNotificationsWithoutColorOsActive,
-            onKeyguardWithoutBouncer,
+            interactor.isOnKeyguard,
             shadeClosedForNotifications,
         ) { modeActive, onKg, closed ->
             modeActive && onKg && closed
@@ -165,7 +156,7 @@ constructor(
         val lockscreenOrAod =
             combine(
                 isModeActive,
-                onKeyguardWithoutBouncer,
+                interactor.isOnKeyguard,
             ) { modeActive, onKg ->
                 modeActive && onKg
             }
@@ -200,7 +191,7 @@ constructor(
         val lockscreenOrAod =
             combine(
                 isModeActive,
-                onKeyguardWithoutBouncer,
+                interactor.isOnKeyguard,
             ) { modeActive, onKg ->
                 modeActive && onKg
             }
