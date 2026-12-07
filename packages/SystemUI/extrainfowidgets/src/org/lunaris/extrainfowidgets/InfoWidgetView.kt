@@ -18,6 +18,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.HapticFeedbackConstants
@@ -63,8 +64,16 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                             (it.constantState?.newDrawable(resources) ?: it).mutate()
                         }
                 }
+                val lyricsOnly =
+                    !usesLyrics &&
+                        field ==
+                            value.copy(
+                                lyrics = field.lyrics,
+                                lyricLine = field.lyricLine,
+                                lyricNext = field.lyricNext,
+                            )
                 field = value
-                refresh()
+                if (!lyricsOnly) refresh()
             }
         }
 
@@ -111,6 +120,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 array.getJSONObject(i).let { it.getString("id") to it }
             }
         }
+    private val usesLyrics = layers.values.any { it.optString("type").startsWith("LYRIC_") }
     private val actions =
         layers.values.mapNotNull { it.optString("tile").takeIf(String::isNotEmpty) }.distinct()
     private val hits = mutableMapOf<String, RectF>()
@@ -123,6 +133,9 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     private val ripple = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, rippleMask)
     private val mediaPlaceholder = JSONObject().put("type", "MEDIA_ICON").put("weight", 500)
     private var weatherIcon: Drawable? = null
+    private val shown = mutableMapOf<String, String>()
+    private val changes = mutableMapOf<String, Pair<String, Long>>()
+    private val slideInterpolator = DecelerateInterpolator(1.6f)
     private val weatherSampleIcon by lazy {
         context.getDrawable(R.drawable.extra_info_weather_sunny)!!.mutate()
     }
@@ -184,6 +197,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         scaleY = 1f
         isPressed = false
         tap = null
+        shown.clear()
+        changes.clear()
         blurs.values.forEach { it.onDetachedFromWindow() }
         glass.onDetachedFromWindow()
         super.onDetachedFromWindow()
@@ -226,7 +241,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                     } +
                     layers.values
                         .filter {
-                            it.optString("type") !in
+                            !(it.optBoolean("hideIdle") && data.idle(it.optString("type"))) &&
+                                it.optString("type") !in
                                 setOf("TEXT", "CARD", "GAUGE", "TILE", "MEDIA_ART") &&
                                 (!it.optString("type").endsWith("_ICON") ||
                                     it.optString("type") == "WEATHER_ICON")
@@ -289,6 +305,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         val children: List<Frame> = emptyList(),
         val text: String = "",
         val cap: Float = height,
+        val content: Float = width,
     )
 
     private fun measure(node: JSONObject): Frame {
@@ -318,12 +335,18 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                     layer.optString("type") == "TILE" ||
                     layer.optString("font").startsWith("res:symbols")
             val cap = size * if (icon) 1f else rect.height() / 1000f
+            val content = paint.measureText(value) / 1000f * size
+            val reserved =
+                if (layer.optString("type").startsWith("LYRIC_"))
+                    layer.optDouble("maxEms", 0.0).toFloat() * size
+                else 0f
             return Frame(
                 node,
-                paint.measureText(value) / 1000f * size,
+                maxOf(content, reserved),
                 cap + size * 0.24f,
                 text = value,
                 cap = cap,
+                content = content,
             )
         }
         val kind = listOf("stack", "row", "column").first { node.has(it) }
@@ -380,10 +403,17 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             else -> 0f
         }
 
-    private fun drawFrame(canvas: Canvas, frame: Frame, x: Float, y: Float, unit: Float) {
+    private fun drawFrame(
+        canvas: Canvas,
+        frame: Frame,
+        x: Float,
+        y: Float,
+        unit: Float,
+        align: String = "START",
+    ) {
         val node = frame.node
         if (node.has("layer")) {
-            drawLayer(canvas, frame, x, y, unit)
+            drawLayer(canvas, frame, x, y, unit, align)
             return
         }
         val kind = listOf("stack", "row", "column").first { node.has(it) }
@@ -396,15 +426,22 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             val left =
                 when (kind) {
                     "row" -> cursor
-                    else -> offset(align, frame.width, child.width)
+                    else -> offset(align, frame.width, child.content)
                 } + child.node.optDouble("x", 0.0).toFloat()
             val top =
                 when (kind) {
                     "column" -> cursor
                     "stack" -> (frame.height - child.cap) / 2f
                     else -> offset(align, frame.height, child.height)
-                }
-            drawFrame(canvas, child, x + left * unit, y + top * unit, unit)
+                } + child.node.optDouble("y", 0.0).toFloat()
+            drawFrame(
+                canvas,
+                child,
+                x + left * unit,
+                y + top * unit,
+                unit,
+                if (kind == "row") "START" else align,
+            )
             cursor +=
                 (if (kind == "row") child.width else child.height) +
                     group.optDouble("gap", 0.0).toFloat()
@@ -427,11 +464,25 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         return (original and -0x1000000) or (tint and 0xFFFFFF)
     }
 
-    private fun drawLayer(canvas: Canvas, frame: Frame, x: Float, y: Float, unit: Float) {
+    private fun drawLayer(
+        canvas: Canvas,
+        frame: Frame,
+        x: Float,
+        y: Float,
+        unit: Float,
+        align: String,
+    ) {
         val id = frame.node.getString("layer")
         val layer = layers.getValue(id)
-        if (appearance.dozing && layer.optString("sleepStyle") == "HIDE") return
         val type = layer.getString("type")
+        if (
+            (appearance.dozing && layer.optString("sleepStyle") == "HIDE") ||
+                (layer.optBoolean("hideIdle") && data.idle(type))
+        ) {
+            shown.remove(id)
+            changes.remove(id)
+            return
+        }
         val box = RectF(x, y, x + frame.width * unit, y + frame.cap * unit)
         var ink = color(layer.optString("color", "#FFFFFF"))
         val tile = layer.optString("tile")
@@ -580,11 +631,47 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 canvas.restore()
             }
             else -> {
-                prepare(layer, frame.node.getDouble("size").toFloat() * unit)
+                val size = frame.node.getDouble("size").toFloat() * unit
+                prepare(layer, size)
                 paint.color = ink
-                canvas.drawText(frame.text, x, y + frame.cap * unit, paint)
+                val baseline = y + frame.cap * unit
+                val slide = slide(id, layer, frame.text)
+                if (slide == null) {
+                    canvas.drawText(frame.text, x, baseline, paint)
+                } else {
+                    val (old, progress) = slide
+                    val shift = size * 0.4f
+                    val alpha = Color.alpha(ink)
+                    paint.alpha = (alpha * (1f - progress)).roundToInt()
+                    canvas.drawText(
+                        old,
+                        x + offset(align, frame.content * unit, paint.measureText(old)),
+                        baseline - shift * progress,
+                        paint,
+                    )
+                    paint.alpha = (alpha * progress).roundToInt()
+                    canvas.drawText(frame.text, x, baseline + shift * (1f - progress), paint)
+                    postInvalidateOnAnimation()
+                }
             }
         }
+    }
+
+    private fun slide(id: String, layer: JSONObject, text: String): Pair<String, Float>? {
+        val previous = shown.put(id, text)
+        if (layer.optString("change") != "SLIDE_UP" || appearance.dozing || !isAttachedToWindow) {
+            changes.remove(id)
+            return null
+        }
+        val now = SystemClock.uptimeMillis()
+        if (previous != null && previous != text) changes[id] = previous to now
+        val (old, start) = changes[id] ?: return null
+        val elapsed = (now - start) / SLIDE_MS
+        if (elapsed >= 1f) {
+            changes.remove(id)
+            return null
+        }
+        return old to slideInterpolator.getInterpolation(elapsed.coerceAtLeast(0f))
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -691,5 +778,9 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             }
         }
         return super.performAccessibilityAction(action, arguments)
+    }
+
+    private companion object {
+        const val SLIDE_MS = 420f
     }
 }

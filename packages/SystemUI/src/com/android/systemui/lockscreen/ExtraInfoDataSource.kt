@@ -42,6 +42,7 @@ import com.android.internal.util.lunaris.OmniJawsClient
 import com.android.settingslib.bluetooth.BluetoothUtils
 import com.android.settingslib.bluetooth.CachedBluetoothDevice
 import com.android.systemui.media.NotificationMediaManager
+import com.android.systemui.statusbar.phone.LyricsFetcher
 import com.android.systemui.statusbar.policy.BluetoothController
 import java.time.LocalDate
 import java.util.Calendar
@@ -127,6 +128,27 @@ internal class ExtraInfoDataSource(
                 }
             }
     private val needsWeather = types.any { it.startsWith("WEATHER_") }
+    private val needsLyrics = types.any { it.startsWith("LYRIC_") }
+    private val lyricsFetcher by lazy { LyricsFetcher.getInstance(context) }
+    @Volatile private var lyricsRegistered = false
+    private val lyricsCallback =
+        object : LyricsFetcher.Callback {
+            override fun onLyricPosition(
+                lines: List<LyricsFetcher.LyricLine>,
+                index: Int,
+                advance: Boolean,
+            ) {
+                setLyrics(
+                    lines.isNotEmpty(),
+                    lines.getOrNull(index)?.text,
+                    if (index >= 0) lines.getOrNull(index + 1)?.text else null,
+                )
+            }
+
+            override fun onPlainLyricsAvailable(plainLyrics: String) = setLyrics(false, null, null)
+
+            override fun onLyricsCleared() = setLyrics(false, null, null)
+        }
     private val needsBluetooth =
         types.any { it.startsWith("BT_DEVICE_") } ||
             widgets.any { widget ->
@@ -288,12 +310,14 @@ internal class ExtraInfoDataSource(
                 )
             }
         }
+        updateLyrics()
         refresh()
     }
 
     fun setAwake(value: Boolean) {
         val waking = value && !awake
         awake = value
+        updateLyrics()
         if (running) {
             if (waking) {
                 observeWeather()
@@ -324,6 +348,7 @@ internal class ExtraInfoDataSource(
     fun stop() {
         if (!running) return
         running = false
+        updateLyrics()
         context.unregisterReceiver(receiver)
         if (needsWeather) {
             runCatching { context.contentResolver.unregisterContentObserver(weatherObserver) }
@@ -339,6 +364,34 @@ internal class ExtraInfoDataSource(
             observedMedia = null
             clearArtwork()
             thread.quitSafely()
+        }
+    }
+
+    private fun updateLyrics() {
+        val register = needsLyrics && running && awake
+        if (register == lyricsRegistered) return
+        lyricsRegistered = register
+        if (register) {
+            lyricsFetcher.addCallback(lyricsCallback)
+        } else {
+            lyricsFetcher.removeCallback(lyricsCallback)
+            setLyrics(false, null, null)
+        }
+    }
+
+    private fun setLyrics(available: Boolean, line: String?, next: String?) {
+        if (!running) return
+        worker.post {
+            if (!running) return@post
+            val updated =
+                current.copy(
+                    lyrics = available && lyricsRegistered,
+                    lyricLine = line?.takeIf { available },
+                    lyricNext = next?.takeIf { available },
+                )
+            if (updated == current) return@post
+            current = updated
+            publish()
         }
     }
 

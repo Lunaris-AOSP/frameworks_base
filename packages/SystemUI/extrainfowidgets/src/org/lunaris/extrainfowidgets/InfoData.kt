@@ -40,6 +40,9 @@ data class InfoData(
     val tiles: Map<String, Int> = emptyMap(),
     val weather: InfoWeather? = null,
     val bluetooth: InfoBluetooth? = null,
+    val lyrics: Boolean = false,
+    val lyricLine: String? = null,
+    val lyricNext: String? = null,
 ) {
     fun tile(name: String) =
         if (name == "MEDIA") {
@@ -69,6 +72,10 @@ data class InfoData(
             "NOTIFICATION_COUNT" -> notifications?.toString() ?: "—"
             "EVENT_TITLE" -> eventTitle ?: context.getString(R.string.extra_info_no_events)
             "EVENT_TIME" -> eventTime.orEmpty()
+            "LYRIC_LINE" ->
+                if (!lyrics) context.getString(R.string.extra_info_no_lyrics)
+                else lyricLine?.takeIf(String::isNotBlank) ?: "\u266A"
+            "LYRIC_NEXT" -> if (lyrics) lyricNext.orEmpty() else ""
             "WEATHER_TEMPERATURE" -> weather?.temperature ?: "—"
             "WEATHER_ICON" ->
                 if (weather == null) context.getString(R.string.extra_info_weather_unavailable)
@@ -100,6 +107,17 @@ data class InfoData(
             "NOTIFICATION_ICON" -> "\uE7F7"
             "EVENT_ICON" -> "\uE878"
             else -> ""
+        }
+
+    fun idle(type: String): Boolean =
+        when (type) {
+            "ALARM_TIME", "ALARM_ICON" -> alarm == null && alarmText == null
+            "CHARGE_STATUS", "CHARGE_ICON" -> !charging
+            "MEDIA_TITLE", "MEDIA_ARTIST", "MEDIA_ICON", "MEDIA_ART" -> mediaTitle == null
+            "NOTIFICATION_COUNT", "NOTIFICATION_ICON" -> (notifications ?: 0) == 0
+            "EVENT_TITLE", "EVENT_TIME", "EVENT_ICON" -> eventTitle == null
+            "LYRIC_LINE", "LYRIC_NEXT" -> !lyrics
+            else -> false
         }
 
     fun glyph(tile: String): String {
@@ -169,6 +187,9 @@ data class InfoData(
                         battery = 80,
                         charging = true,
                     ),
+                lyrics = true,
+                lyricLine = "Here comes the morning light",
+                lyricNext = "Waking up the city lights",
             )
     }
 }
