@@ -877,7 +877,7 @@ public class PowerInsightService extends SystemService {
                 .setContentText(s.level + "% • " + currentStr)
                 .setContentIntent(createSettingsPendingIntent(NOTIF_ID))
                 .setStyle(new Notification.BigTextStyle().bigText(content.toString()))
-                .setSmallIcon(generateNotificationIcon())
+                .setSmallIcon(generateNotificationIcon(s.isCharging))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -1664,8 +1664,10 @@ public class PowerInsightService extends SystemService {
         return Math.max(min, Math.min(max, value));
     }
 
-    private Icon generateNotificationIcon() {
-        return Icon.createWithResource(mContext, com.android.internal.R.drawable.ic_power_insight_notify);
+    private Icon generateNotificationIcon(boolean charging) {
+        return Icon.createWithResource(mContext, charging
+                ? com.android.internal.R.drawable.ic_power_insight_notify_charging
+                : com.android.internal.R.drawable.ic_power_insight_notify);
     }
 
     private final class BinderService extends IPowerInsightService.Stub {
