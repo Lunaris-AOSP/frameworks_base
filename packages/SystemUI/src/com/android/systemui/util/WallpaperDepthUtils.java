@@ -119,7 +119,8 @@ public class WallpaperDepthUtils {
     private boolean mShowingAmbientWallpaper;
     private LightRevealScrim mLightRevealScrim;
     private final Runnable mAmbientScrimChangedListener = () -> {
-        if (canShowAmbientWallpaper()) {
+        if (canShowAmbientWallpaper()
+                || mLockScreenSubject.getVisibility() == View.VISIBLE) {
             mLockScreenSubject.invalidate();
         }
     };
@@ -931,9 +932,11 @@ public class WallpaperDepthUtils {
 
         @Override
         public void draw(Canvas canvas) {
-            if (!canShowAmbientWallpaper() || mLightRevealScrim == null
+            if (mLightRevealScrim == null
                     || mLightRevealScrim.getVisibility() != View.VISIBLE
-                    || mLightRevealScrim.getAlpha() == 0f) {
+                    || mLightRevealScrim.getAlpha() == 0f
+                    || (mLightRevealScrim.getRevealAmount() >= 1f
+                            && !canShowAmbientWallpaper())) {
                 super.draw(canvas);
                 return;
             }
