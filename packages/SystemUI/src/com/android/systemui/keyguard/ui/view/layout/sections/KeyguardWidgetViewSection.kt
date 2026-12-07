@@ -28,6 +28,7 @@ import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import com.android.systemui.util.WallpaperDepthUtils
 import javax.inject.Inject
 import com.android.systemui.shared.R as SharedR
 
@@ -145,6 +146,7 @@ class KeyguardWidgetViewSection @Inject constructor(
                 constrainWidth(id, ConstraintSet.MATCH_CONSTRAINT)
                 constrainHeight(id, ConstraintSet.WRAP_CONTENT)
                 setVisibilityMode(id, ConstraintSet.VISIBILITY_MODE_IGNORE)
+                setElevation(id, WallpaperDepthUtils.ABOVE_DEPTH_SUBJECT_Z)
             }
             constrainMaxWidth(R.id.keyguard_app_widgets,
                 context.resources.getDimensionPixelSize(R.dimen.shade_panel_width))

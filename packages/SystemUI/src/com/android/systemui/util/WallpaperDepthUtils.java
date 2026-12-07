@@ -46,9 +46,12 @@ import android.util.MathUtils;
 import android.view.IWallpaperZoomListener;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
 import android.widget.FrameLayout;
+
+import androidx.constraintlayout.widget.ConstraintLayout;
 
 import com.android.systemui.Dependency;
 import com.android.systemui.broadcast.BroadcastDispatcher;
@@ -80,9 +83,13 @@ public class WallpaperDepthUtils {
     private static final int DEFAULT_BOTTOM_FADE_DP = 100;
     private static final int DEFAULT_BOTTOM_INSET_DP = 180;
 
+    public static final float DEPTH_SUBJECT_Z = 10f;
+    public static final float ABOVE_DEPTH_SUBJECT_Z = DEPTH_SUBJECT_Z + 1f;
+
     private static WallpaperDepthUtils instance;
     private FrameLayout mLockScreenBackground;
     private FrameLayout mLockScreenSubject;
+    private FrameLayout mDepthLayer;
 
     private final Context mContext;
     private final ScrimController mScrimController;
@@ -172,10 +179,7 @@ public class WallpaperDepthUtils {
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
                 applyWallpaperZoom();
-                ViewGroup parent = (ViewGroup) getParent();
-                if (parent != null && mLockScreenBackground.getParent() == null) {
-                    parent.addView(mLockScreenBackground, 0);
-                }
+                attachBackgroundView();
             }
 
             @Override
@@ -212,7 +216,64 @@ public class WallpaperDepthUtils {
         mLockScreenSubject.setFocusable(false);
         mLockScreenSubject.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         mLockScreenSubject.setVisibility(View.GONE);
+
+        mDepthLayer = new FrameLayout(mContext) {
+            private final ViewTreeObserver.OnPreDrawListener mCounterScale = () -> {
+                counterDepthLayerParentScale();
+                return true;
+            };
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                getViewTreeObserver().addOnPreDrawListener(mCounterScale);
+                counterDepthLayerParentScale();
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                getViewTreeObserver().removeOnPreDrawListener(mCounterScale);
+                super.onDetachedFromWindow();
+            }
+        };
+        mDepthLayer.setId(R.id.keyguard_depth_wallpaper_layer);
+        ConstraintLayout.LayoutParams layerLp = new ConstraintLayout.LayoutParams(0, 0);
+        layerLp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
+        layerLp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
+        layerLp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
+        layerLp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
+        mDepthLayer.setLayoutParams(layerLp);
+        mDepthLayer.setClipChildren(false);
+        mDepthLayer.setClipToPadding(false);
+        mDepthLayer.setClickable(false);
+        mDepthLayer.setFocusable(false);
+        mDepthLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mDepthLayer.setOutlineProvider(null);
+        mDepthLayer.setElevation(DEPTH_SUBJECT_Z);
+        mDepthLayer.addView(mLockScreenSubject);
         registerTunable();
+    }
+
+    private void counterDepthLayerParentScale() {
+        if (!(mDepthLayer.getParent() instanceof View)) return;
+        View parent = (View) mDepthLayer.getParent();
+        float scaleX = parent.getScaleX() != 0f ? 1f / parent.getScaleX() : 1f;
+        float scaleY = parent.getScaleY() != 0f ? 1f / parent.getScaleY() : 1f;
+        if (mDepthLayer.getScaleX() == scaleX && mDepthLayer.getScaleY() == scaleY) return;
+        mDepthLayer.setScaleX(scaleX);
+        mDepthLayer.setScaleY(scaleY);
+        mSpatialEffectController.onLayersChanged();
+    }
+
+    private void attachBackgroundView() {
+        if (mLockScreenBackground.getParent() != null
+                || !mLockScreenSubject.isAttachedToWindow()) {
+            return;
+        }
+        View root = mLockScreenSubject.getRootView();
+        if (root instanceof ViewGroup && root != mDepthLayer) {
+            ((ViewGroup) root).addView(mLockScreenBackground, 0);
+        }
     }
 
     private void registerTunable() {
@@ -550,6 +611,10 @@ public class WallpaperDepthUtils {
         }
     }
 
+    public FrameLayout getDepthWallpaperLayer() {
+        return mDepthLayer;
+    }
+
     public FrameLayout getBackgroundView() {
         return mLockScreenBackground;
     }
@@ -598,10 +663,7 @@ public class WallpaperDepthUtils {
         }
 
         mLockScreenSubject.post(() -> {
-            ViewGroup parent = (ViewGroup) mLockScreenSubject.getParent();
-            if (parent != null && mLockScreenBackground.getParent() == null) {
-                parent.addView(mLockScreenBackground, 0);
-            }
+            attachBackgroundView();
             boolean showDepth = canShowDepthWallpaper();
             boolean showAmbient = canShowAmbientWallpaper();
             if (mShowingAmbientWallpaper != showAmbient) {
