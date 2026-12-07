@@ -216,9 +216,16 @@ internal fun <T> ContentScope.AxQS(
     val pagerState = rememberAxQsTilePagerState(tileItems, tileColumns, tileRows)
     val elementMotion = LocalLunarisQsElementMotion.current
     val swipeOverflow = qsPanelSwipeOverflow()
-    val entranceOverflow = qsMiuiEntranceOverflow()
-    val overScrollOverflow = qsOverScrollOverflow()
+    val entranceOverflowState = rememberQsMiuiEntranceOverflowState()
+    val overScrollOverflowState = rememberQsOverScrollOverflowState()
+    val entranceOverflow = entranceOverflowState.value
     val scrollOverflow = maxOf(swipeOverflow, entranceOverflow)
+    val edgeOverflow =
+        rememberQsScrollEdgeOverflow(
+            scrollState,
+            top = { maxOf(entranceOverflowState.value, overScrollOverflowState.value) },
+            bottom = { overScrollOverflowState.value },
+        )
     Column(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -245,8 +252,8 @@ internal fun <T> ContentScope.AxQS(
                         .dynamicPadding(
                             start = { -scrollOverflow.roundToPx() },
                             end = { -scrollOverflow.roundToPx() },
-                            top = { -maxOf(entranceOverflow, overScrollOverflow).roundToPx() },
-                            bottom = { -overScrollOverflow.roundToPx() },
+                            top = { -edgeOverflow.top.value.roundToPx() },
+                            bottom = { -edgeOverflow.bottom.value.roundToPx() },
                         )
                         .clipScrollableContainer(Orientation.Vertical)
                         .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
@@ -256,11 +263,10 @@ internal fun <T> ContentScope.AxQS(
                     modifier =
                         Modifier.fillMaxWidth()
                             .heightIn(min = minContentHeight)
-                            .padding(
-                                start = scrollOverflow,
-                                end = scrollOverflow,
-                                top = maxOf(entranceOverflow, overScrollOverflow),
-                                bottom = overScrollOverflow,
+                            .padding(start = scrollOverflow, end = scrollOverflow)
+                            .dynamicPadding(
+                                top = { edgeOverflow.top.value.roundToPx() },
+                                bottom = { edgeOverflow.bottom.value.roundToPx() },
                             )
                             .then(if (attachSceneElement) Modifier.element(AxQsGridContent) else Modifier),
                     verticalArrangement =

@@ -96,8 +96,21 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
         val tileGridWidth =
             tileCellSize * visibleTileColumns + spacing * (visibleTileColumns - 1)
         val elementMotion = LocalLunarisQsElementMotion.current
-        val overScrollOverflow = qsOverScrollOverflow()
-        val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
+        val overScrollOverflowState = rememberQsOverScrollOverflowState()
+        val tilePaneScrollState =
+            if (controlItems.isEmpty()) scrollState else tileScrollState
+        val controlEdgeOverflow =
+            rememberQsScrollEdgeOverflow(
+                scrollState,
+                top = { maxOf(entranceOverflow, overScrollOverflowState.value) },
+                bottom = { overScrollOverflowState.value },
+            )
+        val tileEdgeOverflow =
+            rememberQsScrollEdgeOverflow(
+                tilePaneScrollState,
+                top = { maxOf(entranceOverflow, overScrollOverflowState.value) },
+                bottom = { overScrollOverflowState.value },
+            )
         Row(
             modifier = Modifier.fillMaxSize().element(AxQsGridContent),
             horizontalArrangement = Arrangement.spacedBy(paneSpacing),
@@ -110,8 +123,8 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         .dynamicPadding(
                             start = { -scrollOverflow.roundToPx() },
                             end = { -scrollOverflow.roundToPx() },
-                            top = { -verticalTopOverflow.roundToPx() },
-                            bottom = { -overScrollOverflow.roundToPx() },
+                            top = { -controlEdgeOverflow.top.value.roundToPx() },
+                            bottom = { -controlEdgeOverflow.bottom.value.roundToPx() },
                         )
                         .clipScrollableContainer(Orientation.Vertical)
                         .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
@@ -131,19 +144,16 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         squareCells = true,
                         modifier =
                             Modifier.fillMaxWidth()
-                                .padding(
-                                    start = scrollOverflow,
-                                    end = scrollOverflow,
-                                    top = verticalTopOverflow,
-                                    bottom = overScrollOverflow,
+                                .padding(start = scrollOverflow, end = scrollOverflow)
+                                .dynamicPadding(
+                                    top = { controlEdgeOverflow.top.value.roundToPx() },
+                                    bottom = { controlEdgeOverflow.bottom.value.roundToPx() },
                                 ),
                         content = controlContent,
                     )
                 }
             }
             if (tileItems.isNotEmpty()) {
-                val tilePaneScrollState =
-                    if (controlItems.isEmpty()) scrollState else tileScrollState
                 Box(
                     modifier =
                         Modifier.weight(1f)
@@ -152,8 +162,8 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                             .dynamicPadding(
                                 start = { -scrollOverflow.roundToPx() },
                                 end = { -scrollOverflow.roundToPx() },
-                                top = { -verticalTopOverflow.roundToPx() },
-                                bottom = { -overScrollOverflow.roundToPx() },
+                                top = { -tileEdgeOverflow.top.value.roundToPx() },
+                                bottom = { -tileEdgeOverflow.bottom.value.roundToPx() },
                             )
                             .clipScrollableContainer(Orientation.Vertical)
                             .onePlusQsScrollOverscroll(
@@ -172,12 +182,11 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
-                        Modifier.padding(
-                            start = scrollOverflow,
-                            end = scrollOverflow,
-                            top = verticalTopOverflow,
-                            bottom = overScrollOverflow,
-                        )
+                        Modifier.padding(start = scrollOverflow, end = scrollOverflow)
+                            .dynamicPadding(
+                                top = { tileEdgeOverflow.top.value.roundToPx() },
+                                bottom = { tileEdgeOverflow.bottom.value.roundToPx() },
+                            )
                             .width(tileGridWidth)
                     ) {
                         AxQsTileGrid(

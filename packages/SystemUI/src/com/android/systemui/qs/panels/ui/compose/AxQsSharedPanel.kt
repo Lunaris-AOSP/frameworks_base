@@ -129,6 +129,12 @@ internal fun <T> ContentScope.AxQsSharedPanel(
         }
         val elementMotion = LocalLunarisQsElementMotion.current
         val overScrollOverflowState = rememberQsOverScrollOverflowState()
+        val edgeOverflow =
+            rememberQsScrollEdgeOverflow(
+                scrollState,
+                top = { maxOf(entranceOverflowState.value, overScrollOverflowState.value) },
+                bottom = { overScrollOverflowState.value },
+            )
         Column(Modifier.fillMaxSize()) {
             if (!compactStyle) {
                 AxQsDateHeader(
@@ -152,11 +158,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     .dynamicPadding(
                         start = { -entranceOverflowState.value.roundToPx() },
                         end = { -entranceOverflowState.value.roundToPx() },
-                        top = {
-                            -maxOf(entranceOverflowState.value, overScrollOverflowState.value)
-                                .roundToPx()
-                        },
-                        bottom = { -overScrollOverflowState.value.roundToPx() },
+                        top = { -edgeOverflow.top.value.roundToPx() },
+                        bottom = { -edgeOverflow.bottom.value.roundToPx() },
                     )
                     .clipScrollableContainer(Orientation.Vertical)
                     .onePlusQsScrollOverscroll(elementMotion?.onePlusOverScroll, scrollState)
@@ -168,11 +171,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     .dynamicPadding(
                         start = { entranceOverflowState.value.roundToPx() },
                         end = { entranceOverflowState.value.roundToPx() },
-                        top = {
-                            maxOf(entranceOverflowState.value, overScrollOverflowState.value)
-                                .roundToPx()
-                        },
-                        bottom = { overScrollOverflowState.value.roundToPx() },
+                        top = { edgeOverflow.top.value.roundToPx() },
+                        bottom = { edgeOverflow.bottom.value.roundToPx() },
                     ),
                 verticalArrangement = Arrangement.spacedBy(spacing),
             ) {

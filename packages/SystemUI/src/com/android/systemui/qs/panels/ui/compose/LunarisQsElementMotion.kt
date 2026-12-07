@@ -5,11 +5,13 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -94,6 +96,27 @@ internal fun rememberQsOverScrollOverflowState(): State<Dp> {
 
 @Composable
 internal fun qsOverScrollOverflow(): Dp = rememberQsOverScrollOverflowState().value
+
+internal class QsScrollEdgeOverflow(val top: State<Dp>, val bottom: State<Dp>)
+
+@Composable
+internal fun rememberQsScrollEdgeOverflow(
+    scrollState: ScrollState,
+    top: () -> Dp,
+    bottom: () -> Dp,
+): QsScrollEdgeOverflow {
+    val currentTop by rememberUpdatedState(top)
+    val currentBottom by rememberUpdatedState(bottom)
+    return remember(scrollState) {
+        QsScrollEdgeOverflow(
+            top = derivedStateOf { if (scrollState.value <= 0) currentTop() else 0.dp },
+            bottom =
+                derivedStateOf {
+                    if (scrollState.value >= scrollState.maxValue) currentBottom() else 0.dp
+                },
+        )
+    }
+}
 
 internal fun Modifier.lunarisQsElementMotion(
     motion: LunarisQsElementMotion?,
