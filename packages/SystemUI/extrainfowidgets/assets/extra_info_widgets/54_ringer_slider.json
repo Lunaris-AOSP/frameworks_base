@@ -1,0 +1,75 @@
+{
+  "name": "Ringer slider",
+  "category": "controls",
+  "span": 2,
+  "layers": [
+    {
+      "id": "bg",
+      "type": "CARD",
+      "color": "#E61C1C1E",
+      "effect": "SOLID",
+      "aspect": 2.1842,
+      "radius": 0.5,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN",
+      "tile": "DND",
+      "activeColor": "accent1",
+      "activeTint": 0.45
+    },
+    {
+      "id": "slider",
+      "type": "RINGER_SLIDER",
+      "aspect": 2.1842,
+      "color": "#FFFFFF",
+      "activeColor": "accent1",
+      "iconColor": "#1C1C1E",
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN",
+      "tile": "RINGER_SLIDER"
+    }
+  ],
+  "large": {
+    "stack": {
+      "width": 0.3735,
+      "height": 0.171,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.3735,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "slider",
+          "size": 0.3735,
+          "anchor": "CENTER"
+        }
+      ]
+    },
+    "x": 0.5,
+    "anchor": "CENTER"
+  },
+  "small": {
+    "stack": {
+      "width": 0.2316,
+      "height": 0.106,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.2316,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "slider",
+          "size": 0.2316,
+          "anchor": "CENTER"
+        }
+      ]
+    },
+    "x": 0.0225,
+    "anchor": "START"
+  }
+}

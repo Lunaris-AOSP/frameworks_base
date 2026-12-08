@@ -16,4 +16,8 @@
     <string name="extra_info_bt_connected">Connected</string>
     <string name="extra_info_bt_connected_level">Connected · <xliff:g id="level" example="80%">%1$s</xliff:g></string>
     <string name="extra_info_bt_charging_level">Charging · <xliff:g id="level" example="80%">%1$s</xliff:g></string>
+    <string name="extra_info_ringer_silent">Silent</string>
+    <string name="extra_info_ringer_vibrate">Vibrate</string>
+    <string name="extra_info_ringer_normal">Ring</string>
+    <string name="extra_info_ringer_dnd">Do not disturb</string>
 </resources>

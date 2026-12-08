@@ -19,6 +19,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.Vibrator
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.HapticFeedbackConstants
@@ -64,6 +65,10 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                             (it.constantState?.newDrawable(resources) ?: it).mutate()
                         }
                 }
+                val ringerOnlyUnchanged =
+                    hasRingerSlider &&
+                        field.tile("RINGER") == value.tile("RINGER") &&
+                        field.tile("DND") == value.tile("DND")
                 val lyricsOnly =
                     !usesLyrics &&
                         field ==
@@ -73,6 +78,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                                 lyricNext = field.lyricNext,
                             )
                 field = value
+                if (ringerOnlyUnchanged) return
+                if (hasRingerSlider) syncRingerTarget()
                 if (!lyricsOnly) refresh()
             }
         }
@@ -93,6 +100,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 scaleY = 1f
                 isPressed = false
                 tap = null
+                cancelRingerGesture()
             }
             updateClickability()
             refresh()
@@ -121,6 +129,42 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             }
         }
     private val usesLyrics = layers.values.any { it.optString("type").startsWith("LYRIC_") }
+    private val hasRingerSlider = layers.values.any { it.optString("type") == "RINGER_SLIDER" }
+    private val ringerModes: List<Int> by lazy {
+        val vibrator = context.getSystemService(Vibrator::class.java)
+        if (vibrator?.hasVibrator() == true) listOf(RINGER_SILENT, RINGER_VIBRATE, RINGER_NORMAL)
+        else listOf(RINGER_SILENT, RINGER_NORMAL)
+    }
+    private val ringerBox = RectF()
+    private var ringerDragging = false
+    private var ringerLongPressed = false
+    private var ringerDragPos = 0f
+    private var ringerDragStartPos = 0f
+    private var ringerDragStartX = 0f
+    private var ringerAnimStartPos = 0f
+    private var ringerAnimTargetPos = 0f
+    private var ringerAnimStartTime = 0L
+    private var ringerAnimInitialized = false
+    private var ringerLastMode = -1
+    private val touchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop }
+    private val ringerInterpolator = DecelerateInterpolator(1.5f)
+    private val ringerSecondTick = Runnable {
+        performHapticFeedback(
+            HapticFeedbackConstants.CLOCK_TICK,
+            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+        )
+    }
+    private val ringerLongPress = Runnable {
+        if (!appearance.dozing && onAction != null) {
+            ringerLongPressed = true
+            ringerDragging = false
+            performHapticFeedback(
+                HapticFeedbackConstants.LONG_PRESS,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+            )
+            onAction?.invoke("RINGER_DND")
+        }
+    }
     private val actions =
         layers.values.mapNotNull { it.optString("tile").takeIf(String::isNotEmpty) }.distinct()
     private val hits = mutableMapOf<String, RectF>()
@@ -145,6 +189,18 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     private val earbudsIcon by lazy {
         context.getDrawable(R.drawable.extra_info_earbuds)!!.mutate()
     }
+    private val ringerSilentIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_ringer_silent)!!.mutate()
+    }
+    private val ringerVibrateIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_ringer_vibrate)!!.mutate()
+    }
+    private val ringerNormalIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_ringer_normal)!!.mutate()
+    }
+    private val ringerDndIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_ringer_dnd)!!.mutate()
+    }
     private val weatherDozeFilter by lazy {
         ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
     }
@@ -157,7 +213,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     private fun updateClickability() {
         isClickable = onAction != null && actions.isNotEmpty() && !appearance.dozing
         isFocusable = isClickable
-        foreground = if (isClickable) ripple else null
+        foreground = if (isClickable && !hasRingerSlider) ripple else null
     }
 
     fun setBlurSource(source: View?) {
@@ -197,6 +253,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         scaleY = 1f
         isPressed = false
         tap = null
+        cancelRingerGesture()
         shown.clear()
         changes.clear()
         blurs.values.forEach { it.onDetachedFromWindow() }
@@ -218,6 +275,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     override fun onVisibilityAggregated(visible: Boolean) {
         super.onVisibilityAggregated(visible)
+        if (!visible) cancelRingerGesture()
         blurs.values.forEach { it.onVisibilityAggregated(visible) }
         glass.onVisibilityAggregated(visible)
     }
@@ -236,6 +294,17 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                             it.optString("type") == "GAUGE" &&
                                 it.optString("format") == "bluetooth" ->
                                 data.text(context, "BT_DEVICE_STATUS", "")
+                            it.optString("type") == "RINGER_SLIDER" ->
+                                context.getString(
+                                    when {
+                                        data.tile("DND") != 0 -> R.string.extra_info_ringer_dnd
+                                        data.tile("RINGER") == RINGER_VIBRATE ->
+                                            R.string.extra_info_ringer_vibrate
+                                        data.tile("RINGER") == RINGER_NORMAL ->
+                                            R.string.extra_info_ringer_normal
+                                        else -> R.string.extra_info_ringer_silent
+                                    }
+                                )
                             else -> null
                         }
                     } +
@@ -243,7 +312,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                         .filter {
                             !(it.optBoolean("hideIdle") && data.idle(it.optString("type"))) &&
                                 it.optString("type") !in
-                                setOf("TEXT", "CARD", "GAUGE", "TILE", "MEDIA_ART") &&
+                                setOf("TEXT", "CARD", "GAUGE", "TILE", "MEDIA_ART", "RINGER_SLIDER") &&
                                 (!it.optString("type").endsWith("_ICON") ||
                                     it.optString("type") == "WEATHER_ICON")
                         }
@@ -314,7 +383,14 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             val size = node.getDouble("size").toFloat()
             if (
                 layer.optString("type") in
-                    setOf("CARD", "GAUGE", "MEDIA_ART", "WEATHER_ICON", "BT_DEVICE_ICON")
+                    setOf(
+                        "CARD",
+                        "GAUGE",
+                        "MEDIA_ART",
+                        "WEATHER_ICON",
+                        "BT_DEVICE_ICON",
+                        "RINGER_SLIDER",
+                    )
             ) {
                 return Frame(node, size, size / layer.optDouble("aspect", 1.0).toFloat())
             }
@@ -599,6 +675,82 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 icon.alpha = (Color.alpha(ink) * dim).roundToInt()
                 icon.draw(canvas)
             }
+            "RINGER_SLIDER" -> {
+                ringerBox.set(box)
+                if (!ringerAnimInitialized) syncRingerTarget()
+                val isDnd = data.tile("DND") != 0
+                val pos = currentRingerPosition()
+                val h = box.height()
+                val w = box.width()
+                val count = ringerModes.size
+                val step = if (count > 1) (w - h) / (count - 1) else 0f
+                val dotRadius = h * 0.0417f
+                val thumbPadding = h * 0.1111f
+                val thumbRadius = (h - 2f * thumbPadding) / 2f
+                val iconSide = h * 0.3333f
+
+                if (!isDnd) {
+                    val dotBase = if (appearance.dozing) Color.WHITE else ink
+                    paint.style = Paint.Style.FILL
+                    for (index in 0 until count) {
+                        val distance = abs(pos - index)
+                        val dotAlpha = ((distance - 0.35f) / 0.35f).coerceIn(0f, 1f) * 0.4f
+                        if (dotAlpha > 0.01f) {
+                            paint.color =
+                                (dotBase and 0xFFFFFF) or
+                                    ((Color.alpha(dotBase) * dotAlpha).roundToInt() shl 24)
+                            canvas.drawCircle(
+                                box.left + h / 2f + step * index,
+                                box.centerY(),
+                                dotRadius,
+                                paint,
+                            )
+                        }
+                    }
+                }
+
+                val thumbCx = if (isDnd) box.centerX() else box.left + h / 2f + step * pos
+                val thumbCy = box.centerY()
+                if (appearance.dozing) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = h * 0.028f
+                    paint.color = Color.WHITE
+                    canvas.drawCircle(
+                        thumbCx,
+                        thumbCy,
+                        thumbRadius - paint.strokeWidth / 2f,
+                        paint,
+                    )
+                } else if (!isDnd) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = color(layer.optString("activeColor", "accent1"))
+                    canvas.drawCircle(thumbCx, thumbCy, thumbRadius, paint)
+                }
+
+                val currentIndex = pos.roundToInt().coerceIn(0, ringerModes.lastIndex)
+                val icon =
+                    when {
+                        isDnd -> ringerDndIcon
+                        ringerModes[currentIndex] == RINGER_SILENT -> ringerSilentIcon
+                        ringerModes[currentIndex] == RINGER_VIBRATE -> ringerVibrateIcon
+                        else -> ringerNormalIcon
+                    }
+                val iconTint =
+                    if (appearance.dozing) Color.WHITE
+                    else color(layer.optString("iconColor", "#1C1C1E"))
+                val halfIcon = iconSide / 2f
+                icon.setBounds(
+                    (thumbCx - halfIcon).roundToInt(),
+                    (thumbCy - halfIcon).roundToInt(),
+                    (thumbCx + halfIcon).roundToInt(),
+                    (thumbCy + halfIcon).roundToInt(),
+                )
+                icon.setTint(iconTint or -0x1000000)
+                icon.alpha = Color.alpha(iconTint)
+                icon.draw(canvas)
+
+                if (ringerAnimStartTime != 0L) postInvalidateOnAnimation()
+            }
             "MEDIA_ART" -> {
                 canvas.save()
                 path.reset()
@@ -676,6 +828,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isClickable || appearance.dozing) return false
+        if (hasRingerSlider) return handleRingerTouch(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -731,9 +884,189 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         if (!appearance.dozing && onAction != null) {
+            if (hasRingerSlider) {
+                if (data.tile("DND") != 0) {
+                    onAction?.invoke("RINGER_DND")
+                } else {
+                    val idx = ringerModes.indexOf(data.tile("RINGER")).coerceAtLeast(0)
+                    val nextIdx = (idx + 1) % ringerModes.size
+                    animateRingerTo(currentRingerPosition(), nextIdx.toFloat())
+                    commitRingerMode(ringerModes[nextIdx])
+                }
+                return true
+            }
             performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             (tap ?: actions.firstOrNull { it == "MEDIA" } ?: actions.firstOrNull())?.let {
                 onAction?.invoke(it)
+            }
+        }
+        return true
+    }
+
+    private fun ringerTargetPosition(): Float {
+        if (data.tile("DND") != 0) return (ringerModes.size - 1) / 2f
+        val idx = ringerModes.indexOf(data.tile("RINGER"))
+        return if (idx >= 0) idx.toFloat() else 0f
+    }
+
+    private fun syncRingerTarget() {
+        val target = ringerTargetPosition()
+        if (!ringerAnimInitialized || appearance.dozing || !isAttachedToWindow) {
+            ringerAnimInitialized = true
+            ringerAnimStartPos = target
+            ringerAnimTargetPos = target
+            ringerAnimStartTime = 0L
+            ringerLastMode = data.tile("RINGER")
+            return
+        }
+        if (!ringerDragging && target != ringerAnimTargetPos) {
+            animateRingerTo(currentRingerPosition(), target)
+        }
+        ringerLastMode = data.tile("RINGER")
+    }
+
+    private fun animateRingerTo(from: Float, to: Float) {
+        ringerAnimInitialized = true
+        if (appearance.dozing || !isAttachedToWindow || abs(to - from) < 0.001f) {
+            ringerAnimStartPos = to
+            ringerAnimTargetPos = to
+            ringerAnimStartTime = 0L
+            invalidate()
+            return
+        }
+        ringerAnimStartPos = from
+        ringerAnimTargetPos = to
+        ringerAnimStartTime = SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
+    }
+
+    private fun currentRingerPosition(): Float {
+        if (ringerDragging) return ringerDragPos
+        if (ringerAnimStartTime == 0L) return ringerAnimTargetPos
+        val elapsed = (SystemClock.uptimeMillis() - ringerAnimStartTime) / RINGER_SLIDE_MS
+        if (elapsed >= 1f) {
+            ringerAnimStartTime = 0L
+            ringerAnimStartPos = ringerAnimTargetPos
+            return ringerAnimTargetPos
+        }
+        val fraction = ringerInterpolator.getInterpolation(elapsed.coerceAtLeast(0f))
+        return ringerAnimStartPos + (ringerAnimTargetPos - ringerAnimStartPos) * fraction
+    }
+
+    private fun ringerPositionForDrag(x: Float): Float {
+        val h = ringerBox.height()
+        val trackWidth = (ringerBox.width() - h).coerceAtLeast(1f)
+        val maxOffset = (ringerModes.size - 1).coerceAtLeast(1).toFloat()
+        return (ringerDragStartPos + ((x - ringerDragStartX) / trackWidth) * maxOffset)
+            .coerceIn(0f, maxOffset)
+    }
+
+    private fun commitRingerMode(mode: Int) {
+        val changed = mode != ringerLastMode
+        if (changed) {
+            ringerLastMode = mode
+            removeCallbacks(ringerSecondTick)
+            performHapticFeedback(
+                HapticFeedbackConstants.CLOCK_TICK,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+            )
+            if (mode == RINGER_VIBRATE) postDelayed(ringerSecondTick, 80L)
+        }
+        val action =
+            when (mode) {
+                RINGER_SILENT -> "RINGER_SILENT"
+                RINGER_VIBRATE -> "RINGER_VIBRATE"
+                else -> "RINGER_NORMAL"
+            }
+        onAction?.invoke(action)
+    }
+
+    private fun cancelRingerGesture() {
+        removeCallbacks(ringerLongPress)
+        removeCallbacks(ringerSecondTick)
+        ringerDragging = false
+        ringerLongPressed = false
+        if (ringerAnimInitialized) {
+            ringerAnimStartPos = ringerAnimTargetPos
+            ringerAnimStartTime = 0L
+        }
+    }
+
+    private fun handleRingerTouch(event: MotionEvent): Boolean {
+        if (ringerBox.isEmpty) return false
+        val slop = touchSlop
+        val isDnd = data.tile("DND") != 0
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!ringerBox.contains(event.x, event.y)) return false
+                downX = event.x
+                downY = event.y
+                ringerDragging = false
+                ringerLongPressed = false
+                removeCallbacks(ringerLongPress)
+                postDelayed(ringerLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (ringerLongPressed) return true
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (!ringerDragging) {
+                    if (abs(dx) > slop * 0.5f && abs(dx) >= abs(dy)) {
+                        removeCallbacks(ringerLongPress)
+                        if (!isDnd) {
+                            ringerDragging = true
+                            ringerDragStartPos = currentRingerPosition()
+                            ringerDragStartX = event.x
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            ringerDragPos = ringerPositionForDrag(event.x)
+                            invalidate()
+                        }
+                    } else if (abs(dy) > slop) {
+                        removeCallbacks(ringerLongPress)
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return false
+                    }
+                } else if (!isDnd) {
+                    ringerDragPos = ringerPositionForDrag(event.x)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(ringerLongPress)
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val wasLongPressed = ringerLongPressed
+                ringerLongPressed = false
+                if (wasLongPressed || isDnd) {
+                    ringerDragging = false
+                    return true
+                }
+                if (ringerDragging) {
+                    ringerDragging = false
+                    val targetIndex = ringerDragPos.roundToInt().coerceIn(0, ringerModes.lastIndex)
+                    animateRingerTo(ringerDragPos, targetIndex.toFloat())
+                    commitRingerMode(ringerModes[targetIndex])
+                } else if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
+                    val sectionWidth = ringerBox.width() / ringerModes.size.toFloat()
+                    val targetIndex =
+                        ((event.x - ringerBox.left) / sectionWidth)
+                            .toInt()
+                            .coerceIn(0, ringerModes.lastIndex)
+                    animateRingerTo(currentRingerPosition(), targetIndex.toFloat())
+                    commitRingerMode(ringerModes[targetIndex])
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(ringerLongPress)
+                parent?.requestDisallowInterceptTouchEvent(false)
+                ringerLongPressed = false
+                if (ringerDragging) {
+                    ringerDragging = false
+                    animateRingerTo(ringerDragPos, ringerTargetPosition())
+                }
+                return true
             }
         }
         return true
@@ -752,7 +1085,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        if (onAction == null || appearance.dozing) return
+        if (onAction == null || appearance.dozing || hasRingerSlider) return
         actions.forEachIndexed { index, action ->
             val title =
                 when (action) {
@@ -767,6 +1100,10 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         if (onAction != null && !appearance.dozing) {
+            if (hasRingerSlider && action == AccessibilityNodeInfo.ACTION_CLICK) {
+                performClick()
+                return true
+            }
             val target =
                 if (action == AccessibilityNodeInfo.ACTION_CLICK)
                     actions.firstOrNull { it == "MEDIA" } ?: actions.firstOrNull()
@@ -782,5 +1119,9 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     private companion object {
         const val SLIDE_MS = 420f
+        const val RINGER_SLIDE_MS = 250f
+        const val RINGER_SILENT = 0
+        const val RINGER_NORMAL = 1
+        const val RINGER_VIBRATE = 2
     }
 }
