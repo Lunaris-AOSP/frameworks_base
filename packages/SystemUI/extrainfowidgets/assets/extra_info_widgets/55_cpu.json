@@ -1,0 +1,119 @@
+{
+  "name": "CPU",
+  "category": "small",
+  "span": 1,
+  "layers": [
+    {
+      "id": "bg",
+      "type": "CARD",
+      "color": "#E61C1C1E",
+      "effect": "SOLID",
+      "aspect": 1.0,
+      "radius": 0.5,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "HIDE"
+    },
+    {
+      "id": "ring",
+      "type": "GAUGE",
+      "format": "cpu",
+      "color": "#FFFFFF",
+      "aspect": 1.0,
+      "start": 135,
+      "sweep": 270,
+      "strokeWidth": 0.1,
+      "weight": 500,
+      "sleepWeight": 250,
+      "change": "FADE",
+      "sleepStyle": "THIN"
+    },
+    {
+      "id": "usage",
+      "type": "CPU_USAGE",
+      "font": "res:google_sans_flex?opsz=144",
+      "weight": 600,
+      "sleepWeight": 250,
+      "color": "#FFFFFF",
+      "change": "FADE",
+      "sleepStyle": "THIN"
+    },
+    {
+      "id": "label",
+      "type": "TEXT",
+      "font": "res:google_sans_flex?opsz=144",
+      "weight": 600,
+      "sleepWeight": 250,
+      "tracking": 0.06,
+      "color": "#FFFFFF",
+      "change": "FADE",
+      "sleepStyle": "THIN",
+      "format": "CPU"
+    }
+  ],
+  "large": {
+    "stack": {
+      "width": 0.171,
+      "height": 0.171,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.171,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "ring",
+          "size": 0.135,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "usage",
+          "size": 0.036,
+          "anchor": "CENTER",
+          "y": -0.004
+        },
+        {
+          "layer": "label",
+          "size": 0.019,
+          "anchor": "CENTER",
+          "y": 0.048
+        }
+      ]
+    },
+    "x": 0.5,
+    "anchor": "CENTER"
+  },
+  "small": {
+    "stack": {
+      "width": 0.106,
+      "height": 0.106,
+      "children": [
+        {
+          "layer": "bg",
+          "size": 0.106,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "ring",
+          "size": 0.0837,
+          "anchor": "CENTER"
+        },
+        {
+          "layer": "usage",
+          "size": 0.0223,
+          "anchor": "CENTER",
+          "y": -0.0025
+        },
+        {
+          "layer": "label",
+          "size": 0.0118,
+          "anchor": "CENTER",
+          "y": 0.0298
+        }
+      ]
+    },
+    "x": 0.0225,
+    "anchor": "START"
+  }
+}

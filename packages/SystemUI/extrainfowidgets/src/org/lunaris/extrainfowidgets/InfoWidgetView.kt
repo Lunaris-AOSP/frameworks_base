@@ -101,6 +101,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 isPressed = false
                 tap = null
                 cancelRingerGesture()
+                gaugeAnims.clear()
             }
             updateClickability()
             refresh()
@@ -179,6 +180,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     private var weatherIcon: Drawable? = null
     private val shown = mutableMapOf<String, String>()
     private val changes = mutableMapOf<String, Pair<String, Long>>()
+    private val gaugeValues = mutableMapOf<String, Float>()
+    private val gaugeAnims = mutableMapOf<String, Triple<Float, Float, Long>>()
     private val slideInterpolator = DecelerateInterpolator(1.6f)
     private val weatherSampleIcon by lazy {
         context.getDrawable(R.drawable.extra_info_weather_sunny)!!.mutate()
@@ -256,6 +259,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         cancelRingerGesture()
         shown.clear()
         changes.clear()
+        gaugeValues.clear()
+        gaugeAnims.clear()
         blurs.values.forEach { it.onDetachedFromWindow() }
         glass.onDetachedFromWindow()
         super.onDetachedFromWindow()
@@ -275,7 +280,10 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     override fun onVisibilityAggregated(visible: Boolean) {
         super.onVisibilityAggregated(visible)
-        if (!visible) cancelRingerGesture()
+        if (!visible) {
+            cancelRingerGesture()
+            gaugeAnims.clear()
+        }
         blurs.values.forEach { it.onVisibilityAggregated(visible) }
         glass.onVisibilityAggregated(visible)
     }
@@ -608,16 +616,22 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 canvas.drawRoundRect(box, radius, radius, paint)
             }
             "GAUGE" -> {
+                val format = layer.optString("format")
                 val value =
-                    when (layer.optString("format")) {
+                    when (format) {
                         "steps" -> (data.steps ?: 0) / 10000f
                         "bluetooth" ->
                             data.bluetooth?.takeIf { it.connected }?.battery?.div(100f) ?: 0f
+                        "cpu" -> (data.cpu ?: 0) / 100f
+                        "ram" -> (data.ram ?: 0) / 100f
                         else -> (data.battery ?: 0) / 100f
                     }
                 val start = layer.optDouble("start", 135.0).toFloat()
                 val sweep = layer.optDouble("sweep", 270.0).toFloat()
-                val progress = value.coerceIn(0f, 1f)
+                val targetProgress = value.coerceIn(0f, 1f)
+                val progress =
+                    if (format == "cpu" || format == "ram") animateGauge(id, targetProgress)
+                    else targetProgress
                 paint.style = Paint.Style.STROKE
                 paint.strokeCap = Paint.Cap.ROUND
                 val bar = layer.optDouble("aspect", 1.0) > 4
@@ -807,6 +821,37 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 }
             }
         }
+    }
+
+    private fun animateGauge(id: String, target: Float): Float {
+        if (appearance.dozing || !isAttachedToWindow) {
+            gaugeAnims.remove(id)
+            gaugeValues[id] = target
+            return target
+        }
+        val now = SystemClock.uptimeMillis()
+        val active = gaugeAnims[id]
+        val current =
+            if (active != null) {
+                val (from, to, start) = active
+                val elapsed = ((now - start) / GAUGE_ANIM_MS).coerceIn(0f, 1f)
+                val value = from + (to - from) * ringerInterpolator.getInterpolation(elapsed)
+                if (elapsed >= 1f) gaugeAnims.remove(id)
+                value
+            } else {
+                gaugeValues[id]
+            }
+        val previous = gaugeValues.put(id, target)
+        if (previous != null && abs(previous - target) > 0.001f) {
+            gaugeAnims[id] = Triple(current ?: previous, target, now)
+            postInvalidateOnAnimation()
+            return current ?: previous
+        }
+        if (id in gaugeAnims) {
+            postInvalidateOnAnimation()
+            return current ?: target
+        }
+        return target
     }
 
     private fun slide(id: String, layer: JSONObject, text: String): Pair<String, Float>? {
@@ -1120,6 +1165,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     private companion object {
         const val SLIDE_MS = 420f
         const val RINGER_SLIDE_MS = 250f
+        const val GAUGE_ANIM_MS = 300f
         const val RINGER_SILENT = 0
         const val RINGER_NORMAL = 1
         const val RINGER_VIBRATE = 2
