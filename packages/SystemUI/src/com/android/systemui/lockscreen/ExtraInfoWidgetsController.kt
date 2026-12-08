@@ -3,7 +3,10 @@ package com.android.systemui.lockscreen
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.media.AudioManager
 import android.net.wifi.WifiManager
@@ -159,6 +162,15 @@ constructor(
                 }
             }
 
+        private val ringerReceiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (enabled && ("RINGER" in tileKinds || "DND" in tileKinds)) {
+                        main.post { if (attached) render() }
+                    }
+                }
+            }
+
         private fun refreshBluetooth() {
             if ("BLUETOOTH" in tileKinds) render()
             source?.refreshBluetooth()
@@ -196,6 +208,15 @@ constructor(
             privacy.addNotificationStateChangedListener(privacyCallback)
             flashlight.addCallback(torchCallback)
             bluetooth.addCallback(bluetoothCallback)
+            context.registerReceiver(
+                ringerReceiver,
+                IntentFilter().apply {
+                    addAction(AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION)
+                    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                    addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                },
+                Context.RECEIVER_EXPORTED,
+            )
             updateSettings()
         }
 
@@ -214,6 +235,7 @@ constructor(
             privacy.removeNotificationStateChangedListener(privacyCallback)
             flashlight.removeCallback(torchCallback)
             bluetooth.removeCallback(bluetoothCallback)
+            runCatching { context.unregisterReceiver(ringerReceiver) }
             main.removeCallbacksAndMessages(null)
             super.onDetachedFromWindow()
         }
@@ -252,8 +274,13 @@ constructor(
                 }
             tileKinds =
                 layers
-                    .map { it.optString("tile") }
-                    .filter { it.isNotEmpty() && !it.startsWith("MEDIA") }
+                    .flatMap { layer ->
+                        when (val tile = layer.optString("tile")) {
+                            "" -> emptyList()
+                            "RINGER_SLIDER" -> listOf("RINGER", "DND")
+                            else -> if (tile.startsWith("MEDIA")) emptyList() else listOf(tile)
+                        }
+                    }
                     .toSet()
             showsNotifications = layers.any { it.optString("type").startsWith("NOTIFICATION_") }
             extra.selection = layout
@@ -372,7 +399,7 @@ constructor(
                                     when (
                                         userContext
                                             .getSystemService(AudioManager::class.java)
-                                            ?.ringerMode
+                                            ?.ringerModeInternal
                                     ) {
                                         AudioManager.RINGER_MODE_NORMAL -> 1
                                         AudioManager.RINGER_MODE_VIBRATE -> 2
@@ -441,6 +468,40 @@ constructor(
             }
             if (action == "FLASHLIGHT") {
                 flashlight.setFlashlight(!flashlight.isEnabled)
+                return
+            }
+            if (action.startsWith("RINGER_")) {
+                runCatching {
+                    val userContext = users.userContext
+                    when (action) {
+                        "RINGER_SILENT" ->
+                            userContext
+                                .getSystemService(AudioManager::class.java)
+                                ?.ringerModeInternal = AudioManager.RINGER_MODE_SILENT
+                        "RINGER_VIBRATE" ->
+                            userContext
+                                .getSystemService(AudioManager::class.java)
+                                ?.ringerModeInternal = AudioManager.RINGER_MODE_VIBRATE
+                        "RINGER_NORMAL" ->
+                            userContext
+                                .getSystemService(AudioManager::class.java)
+                                ?.ringerModeInternal = AudioManager.RINGER_MODE_NORMAL
+                        "RINGER_DND" ->
+                            userContext
+                                .getSystemService(NotificationManager::class.java)
+                                ?.let {
+                                    it.setInterruptionFilter(
+                                        if (
+                                            it.currentInterruptionFilter ==
+                                                NotificationManager.INTERRUPTION_FILTER_ALL
+                                        )
+                                            NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                                        else NotificationManager.INTERRUPTION_FILTER_ALL
+                                    )
+                                }
+                    }
+                }
+                render()
                 return
             }
             val user = users.userId
