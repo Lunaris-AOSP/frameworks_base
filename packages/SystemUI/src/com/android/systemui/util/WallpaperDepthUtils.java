@@ -260,7 +260,14 @@ public class WallpaperDepthUtils {
         View parent = (View) mDepthLayer.getParent();
         float scaleX = parent.getScaleX() != 0f ? 1f / parent.getScaleX() : 1f;
         float scaleY = parent.getScaleY() != 0f ? 1f / parent.getScaleY() : 1f;
-        if (mDepthLayer.getScaleX() == scaleX && mDepthLayer.getScaleY() == scaleY) return;
+        float pivotX = parent.getPivotX();
+        float pivotY = parent.getPivotY();
+        if (mDepthLayer.getScaleX() == scaleX && mDepthLayer.getScaleY() == scaleY
+                && mDepthLayer.getPivotX() == pivotX && mDepthLayer.getPivotY() == pivotY) {
+            return;
+        }
+        mDepthLayer.setPivotX(pivotX);
+        mDepthLayer.setPivotY(pivotY);
         mDepthLayer.setScaleX(scaleX);
         mDepthLayer.setScaleY(scaleY);
         mSpatialEffectController.onLayersChanged();
