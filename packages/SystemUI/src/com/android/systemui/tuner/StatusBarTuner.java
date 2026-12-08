@@ -38,6 +38,12 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
         setPreferencesFromResource(R.xml.status_bar_prefs, rootKey);
         if (!isVoiceCapable(requireContext())) {
             removeMobilePreferences();
+        } else if (getResources().getBoolean(R.bool.config_useVo5gIcon)) {
+            Preference voNr = findPreference("vonr");
+            if (voNr != null) {
+                voNr.setIcon(R.drawable.ic_statusbar_vo5g_tuner);
+                voNr.setTitle(R.string.status_bar_vo5g);
+            }
         }
         if (!hasVibrator(requireContext())) {
             Preference pref = findPreference("volume");
@@ -70,8 +76,9 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 "system:show_fourg_icon",
                 "system:show_fiveg_for_fourg_icon",
                 "system:five_g_icon_style",
-                "status_bar_show_hd_calling",
-                "status_bar_show_vowifi"
+                "volte",
+                "vonr",
+                "vowifi"
         };
 
         PreferenceScreen screen = getPreferenceScreen();
