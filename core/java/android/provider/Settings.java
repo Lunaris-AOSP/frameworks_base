@@ -7812,21 +7812,6 @@ public final class Settings {
         public static final String QS_MEDIA_ART_DIM_AMOUNT = "qs_media_art_dim_amount";
 
         /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_CHANGE_ON = "lock_glymps_change_on";
-
-        /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_TIMER_INTERVAL = "lock_glymps_timer_interval";
-
-        /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_WALLPAPER_TARGET = "lock_glymps_wallpaper_target";
-
-        /**
          * Whether edge light is enabled
          * @hide
          */
@@ -7907,33 +7892,6 @@ public final class Settings {
 
         /** @hide */
         public static final String EDGE_LIGHT_ANIMATION_DIRECTION = "edge_light_animation_direction";
-
-        /**
-        * Lock Glymps - Dynamic lock screen wallpaper feature
-        * @hide
-        */
-        public static final String LOCK_GLYMPS_ENABLED = "lock_glymps_enabled";
-      
-        /**
-         * Lock Glymps wallpaper source (0=Random, 1=Custom URLs)
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_SOURCE = "lock_glymps_source";
-
-        /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_WIFI_ONLY = "lock_glymps_wifi_only";
-
-        /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_CACHE_SIZE = "lock_glymps_cache_size";
-
-        /**
-         * @hide
-         */
-        public static final String LOCK_GLYMPS_CUSTOM_URLS = "lock_glymps_custom_urls";
 
         /**
          * Gesture navbar length mode.
