@@ -44,6 +44,7 @@ import com.android.settingslib.bluetooth.CachedBluetoothDevice
 import com.android.systemui.media.NotificationMediaManager
 import com.android.systemui.statusbar.phone.LyricsFetcher
 import com.android.systemui.statusbar.policy.BluetoothController
+import java.io.File
 import java.time.LocalDate
 import java.util.Calendar
 import org.lunaris.extrainfowidgets.InfoBluetooth
@@ -157,6 +158,60 @@ internal class ExtraInfoDataSource(
                     layers.getJSONObject(it).optString("format") == "bluetooth"
                 }
             }
+    private val needsCpu =
+        "CPU_USAGE" in types ||
+            widgets.any { widget ->
+                val layers = widget.design.getJSONArray("layers")
+                (0 until layers.length()).any {
+                    layers.getJSONObject(it).optString("format") == "cpu"
+                }
+            }
+    private val needsRam =
+        "RAM_USAGE" in types ||
+            widgets.any { widget ->
+                val layers = widget.design.getJSONArray("layers")
+                (0 until layers.length()).any {
+                    layers.getJSONObject(it).optString("format") == "ram"
+                }
+            }
+    private val activityManager by lazy {
+        context.getSystemService(ActivityManager::class.java)
+    }
+    private val memoryInfo by lazy { ActivityManager.MemoryInfo() }
+    private val procStat = File("/proc/stat")
+    private val whitespace = Regex("\\s+")
+    private var lastCpuTotal = 0L
+    private var lastCpuIdle = 0L
+    private val cpuMaxFreqs: LongArray by lazy {
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        LongArray(cores) { core ->
+            runCatching {
+                    File("/sys/devices/system/cpu/cpu$core/cpufreq/cpuinfo_max_freq")
+                        .readText()
+                        .trim()
+                        .toLong()
+                }
+                .getOrDefault(0L)
+        }
+    }
+    private val cpuCurFreqFiles: Array<File> by lazy {
+        Array(cpuMaxFreqs.size) { core ->
+            File("/sys/devices/system/cpu/cpu$core/cpufreq/scaling_cur_freq")
+        }
+    }
+    private val statsUpdate =
+        object : Runnable {
+            override fun run() {
+                if (!running || !awake || (!needsCpu && !needsRam)) return
+                val nextCpu = if (needsCpu) readCpu() else current.cpu
+                val nextRam = if (needsRam) readRam() else current.ram
+                if (nextCpu != current.cpu || nextRam != current.ram) {
+                    current = current.copy(cpu = nextCpu, ram = nextRam)
+                    publish()
+                }
+                worker.postDelayed(this, 2000L)
+            }
+        }
     private var lastBluetoothName: String? = null
     private val bluetoothUpdate = Runnable {
         if (running) {
@@ -325,8 +380,16 @@ internal class ExtraInfoDataSource(
             }
             worker.post {
                 worker.removeCallbacks(update)
-                if (waking) clearArtwork()
-                if (running && awake) worker.post(update)
+                worker.removeCallbacks(statsUpdate)
+                if (waking) {
+                    clearArtwork()
+                    lastCpuTotal = 0L
+                    lastCpuIdle = 0L
+                }
+                if (running && awake) {
+                    worker.post(update)
+                    if (needsCpu || needsRam) worker.postDelayed(statsUpdate, 2000L)
+                }
             }
         }
     }
@@ -662,6 +725,8 @@ internal class ExtraInfoDataSource(
         }
         if (types.any { it.startsWith("ALARM_") }) next = withAlarm(next)
         if (needsBluetooth) next = next.copy(bluetooth = readBluetooth())
+        if (needsCpu) next = next.copy(cpu = readCpu())
+        if (needsRam) next = next.copy(ram = readRam())
         if (needsMedia) {
             val controller = mediaController()
             val isPlaying =
@@ -709,6 +774,66 @@ internal class ExtraInfoDataSource(
         }
         return next
     }
+
+    private fun readRam(): Int? =
+        runCatching {
+                val am = activityManager ?: return null
+                am.getMemoryInfo(memoryInfo)
+                val total = memoryInfo.totalMem
+                if (total <= 0L) return null
+                (((total - memoryInfo.availMem) * 100L) / total).toInt().coerceIn(0, 100)
+            }
+            .getOrNull()
+
+    private fun readCpu(): Int? {
+        val stat = readCpuStat()
+        if (stat != null) return stat
+        return readCpuFreq()
+    }
+
+    private fun readCpuStat(): Int? =
+        runCatching {
+                val line = procStat.bufferedReader().use { it.readLine() } ?: return null
+                if (!line.startsWith("cpu ")) return null
+                val parts = line.trim().split(whitespace)
+                if (parts.size < 5) return null
+                val user = parts[1].toLong()
+                val nice = parts[2].toLong()
+                val system = parts[3].toLong()
+                val idle = parts[4].toLong()
+                val iowait = parts.getOrNull(5)?.toLongOrNull() ?: 0L
+                val irq = parts.getOrNull(6)?.toLongOrNull() ?: 0L
+                val softirq = parts.getOrNull(7)?.toLongOrNull() ?: 0L
+                val steal = parts.getOrNull(8)?.toLongOrNull() ?: 0L
+                val totalIdle = idle + iowait
+                val total = user + nice + system + totalIdle + irq + softirq + steal
+                val prevTotal = lastCpuTotal
+                val prevIdle = lastCpuIdle
+                lastCpuTotal = total
+                lastCpuIdle = totalIdle
+                if (prevTotal == 0L || total <= prevTotal) return null
+                val deltaTotal = total - prevTotal
+                val deltaIdle = (totalIdle - prevIdle).coerceAtLeast(0L)
+                (((deltaTotal - deltaIdle) * 100L) / deltaTotal).toInt().coerceIn(0, 100)
+            }
+            .getOrNull()
+
+    private fun readCpuFreq(): Int? =
+        runCatching {
+                var sum = 0L
+                var count = 0
+                for (core in cpuMaxFreqs.indices) {
+                    val max = cpuMaxFreqs[core]
+                    if (max <= 0L) continue
+                    val cur =
+                        runCatching { cpuCurFreqFiles[core].readText().trim().toLong() }.getOrNull()
+                            ?: continue
+                    sum += ((cur * 100L) / max).coerceIn(0L, 100L)
+                    count++
+                }
+                if (count > 0) (sum / count).toInt().coerceIn(0, 100) else null
+            }
+            .getOrNull()
 
     private fun nextEvent(now: Long): Pair<String, String>? =
         runCatching {

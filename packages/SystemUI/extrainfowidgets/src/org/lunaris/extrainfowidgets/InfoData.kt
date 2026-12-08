@@ -43,6 +43,8 @@ data class InfoData(
     val lyrics: Boolean = false,
     val lyricLine: String? = null,
     val lyricNext: String? = null,
+    val cpu: Int? = null,
+    val ram: Int? = null,
 ) {
     fun tile(name: String) =
         if (name == "MEDIA") {
@@ -53,6 +55,8 @@ data class InfoData(
         when (type) {
             "TEXT" -> format
             "BATTERY_LEVEL" -> battery?.let { "$it%" } ?: "—"
+            "CPU_USAGE" -> cpu?.let { "$it%" } ?: "—"
+            "RAM_USAGE" -> ram?.let { "$it%" } ?: "—"
             "STEPS" -> steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
             "DATA_USAGE" -> usage?.let { Formatter.formatShortFileSize(context, it) } ?: "—"
             "ALARM_TIME" ->
@@ -190,6 +194,8 @@ data class InfoData(
                 lyrics = true,
                 lyricLine = "Here comes the morning light",
                 lyricNext = "Waking up the city lights",
+                cpu = 42,
+                ram = 64,
             )
     }
 }
