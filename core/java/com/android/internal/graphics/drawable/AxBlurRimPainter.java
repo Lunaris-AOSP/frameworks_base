@@ -149,7 +149,7 @@ public final class AxBlurRimPainter {
     private final RectF mRect = new RectF();
     private final Paint mPaint = new Paint();
     private final Paint mLayerPaint = new Paint();
-    private final Paint mShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mShaderPaint = new Paint();
 
     private AxBlurCustomization.Rim mCachedStyle;
     private float mCachedDensity;
@@ -334,11 +334,23 @@ public final class AxBlurRimPainter {
         shader.setFloatUniform("uDirectionalLightAngleRange",
                 Math.max(0.05f, style.lightAngleRange));
 
-        mRect.set(left, top, right, bottom);
         mShaderPaint.setShader(shader);
         mShaderPaint.setColorFilter(colorFilter);
         mShaderPaint.setAlpha(255);
-        canvas.drawRect(mRect, mShaderPaint);
+        final float halfMin = Math.min(right - left, bottom - top) * 0.5f;
+        final float edge = Math.min(edgePx, halfMin);
+        final float topBand = Math.max(edge, Math.min(Math.max(tl, tr), halfMin));
+        final float bottomBand = Math.max(edge, Math.min(Math.max(bl, br), halfMin));
+        final float innerTop = top + topBand;
+        final float innerBottom = bottom - bottomBand;
+        if (innerTop >= innerBottom || left + edge >= right - edge) {
+            canvas.drawRect(left, top, right, bottom, mShaderPaint);
+            return true;
+        }
+        canvas.drawRect(left, top, right, innerTop, mShaderPaint);
+        canvas.drawRect(left, innerBottom, right, bottom, mShaderPaint);
+        canvas.drawRect(left, innerTop, left + edge, innerBottom, mShaderPaint);
+        canvas.drawRect(right - edge, innerTop, right, innerBottom, mShaderPaint);
         return true;
     }
 
