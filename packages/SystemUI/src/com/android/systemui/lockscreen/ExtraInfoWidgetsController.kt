@@ -264,8 +264,18 @@ constructor(
                     catalog,
                     layout,
                 )
+            val smallFloating =
+                if (integer(ExtraInfoFreeformLayout.SMALL_MODE, 0) == 1)
+                    ExtraInfoFreeformLayout.parse(
+                        string(ExtraInfoFreeformLayout.SMALL_LAYOUT),
+                        catalog,
+                        floating,
+                    )
+                else null
             val selectedIds =
-                if (independent) floating.widgets.map { it.id } else layout.rows.flatten()
+                if (independent)
+                    (floating.widgets + smallFloating?.widgets.orEmpty()).map { it.id }.distinct()
+                else layout.rows.flatten()
             val selected = catalog.filter { it.id in selectedIds }
             val layers =
                 selected.flatMap { widget ->
@@ -285,6 +295,7 @@ constructor(
             showsNotifications = layers.any { it.optString("type").startsWith("NOTIFICATION_") }
             extra.selection = layout
             freeform.selection = if (enabled && independent) floating else ExtraInfoFreeformLayout()
+            freeform.smallSelection = smallFloating.takeIf { enabled && independent }
             extra.appearance =
                 InfoAppearance(
                     string("lockscreen_widgets_color_mode") ?: "default",
@@ -373,7 +384,7 @@ constructor(
                     independent &&
                     !switchingUser &&
                     !users.isUserSwitching &&
-                    freeform.selection.widgets.isNotEmpty() &&
+                    freeform.hasContent &&
                     (status.state == StatusBarState.KEYGUARD || status.isDozing)
             if (!attached || !enabled || switchingUser || users.isUserSwitching) return
             val user = users.userId
@@ -582,6 +593,8 @@ constructor(
                 InfoBackground.GLASS_SETTING,
                 ExtraInfoFreeformLayout.MODE,
                 ExtraInfoFreeformLayout.LAYOUT,
+                ExtraInfoFreeformLayout.SMALL_MODE,
+                ExtraInfoFreeformLayout.SMALL_LAYOUT,
                 "lockscreen_info_widgets_enabled",
                 "lockscreen_widgets_color_mode",
                 "lockscreen_widgets_custom_color",

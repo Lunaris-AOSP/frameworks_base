@@ -25,6 +25,7 @@ import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition.Config
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition.Type
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.lockscreen.LockscreenClockSizeTracker
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Scenes
@@ -55,6 +56,7 @@ constructor(
     private val tunerService: TunerService,
     private val blueprintInteractor: Lazy<KeyguardBlueprintInteractor>,
     private val colorOsController: AxDynamicBarColorOsController,
+    private val clockSizeTracker: LockscreenClockSizeTracker,
 ) : KeyguardSection() {
     private var clockStyleView: ClockStyle? = null
     private var disposableHandle: DisposableHandle? = null
@@ -70,8 +72,13 @@ constructor(
         for (id in listOf(R.id.clock_ls, R.id.dynamic_clock_ls)) {
             constraintLayout.findViewById<View>(id)?.let { (it.parent as? ViewGroup)?.removeView(it) }
         }
+        clockStyleView?.onClockSmallFraction = null
         installedClockId = clockViewId()
-        if (installedClockId == View.NO_ID) return
+        if (installedClockId == View.NO_ID) {
+            clockSizeTracker.setCustomClockFraction(null)
+            return
+        }
+        clockSizeTracker.setCustomClockFraction(0f)
         clockStyleView = (LayoutInflater.from(context)
             .inflate(R.layout.keyguard_clock_style, constraintLayout, false) as ClockStyle).apply {
             biometricUnlockController = biometricUnlockControllerLazy.get()
@@ -83,6 +90,7 @@ constructor(
                 blueprintInteractor.get().refreshBlueprint(Config(Type.NoTransition,
                     checkPriority = false))
             }
+            onClockSmallFraction = clockSizeTracker::setCustomClockFraction
             layoutParams = ConstraintLayout.LayoutParams(
                 ConstraintLayout.LayoutParams.MATCH_PARENT,
                 ConstraintLayout.LayoutParams.WRAP_CONTENT,
@@ -186,8 +194,10 @@ constructor(
         disposableHandle?.dispose()
         disposableHandle = null
         tunerService.removeTunable(positioningTunable)
+        clockSizeTracker.setCustomClockFraction(null)
         clockStyleView?.let {
             it.onDynamicClockLayoutChanged = null
+            it.onClockSmallFraction = null
             (it.parent as? ViewGroup)?.removeView(it)
         }
         clockStyleView = null

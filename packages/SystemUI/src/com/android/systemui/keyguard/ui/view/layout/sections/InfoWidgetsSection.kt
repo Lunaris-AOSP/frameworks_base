@@ -22,11 +22,18 @@ import android.view.ViewGroup
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
+import com.android.systemui.keyguard.shared.model.ClockSize
 import com.android.systemui.keyguard.shared.model.KeyguardSection
+import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
 import com.android.systemui.lockscreen.ExtraInfoWidgetsController
+import com.android.systemui.lockscreen.LockscreenClockSizeTracker
 import com.android.systemui.util.WallpaperDepthUtils
 import javax.inject.Inject
+import kotlinx.coroutines.DisposableHandle
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformView
 
 @SysUISingleton
@@ -35,10 +42,13 @@ class InfoWidgetsSection
 constructor(
     private val context: Context,
     private val infoWidgetsController: ExtraInfoWidgetsController,
+    private val clockInteractor: KeyguardClockInteractor,
+    private val clockSizeTracker: LockscreenClockSizeTracker,
 ) : KeyguardSection() {
     
     private var infoWidgetsView: View? = null
     private var freeformView: ExtraInfoFreeformView? = null
+    private var clockSizeHandle: DisposableHandle? = null
     
     override fun addViews(constraintLayout: ConstraintLayout) {
         
@@ -68,6 +78,30 @@ constructor(
     
     override fun bindData(constraintLayout: ConstraintLayout) {
         // ProgressImageView components handle their own data binding
+        clockSizeHandle?.dispose()
+        clockSizeHandle = null
+        val overlay = freeformView ?: return
+        var stockSmall = clockInteractor.clockSize.value == ClockSize.SMALL
+        fun follow(animate: Boolean) {
+            val fraction = clockSizeTracker.customClockFraction
+            if (fraction != null) overlay.setClockSmallFraction(fraction)
+            else overlay.setClockSmall(stockSmall, animate)
+        }
+        val listener: (Float?) -> Unit = { follow(true) }
+        clockSizeTracker.addListener(listener)
+        val collector = overlay.repeatWhenAttached {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
+                clockInteractor.clockSize.collect {
+                    stockSmall = it == ClockSize.SMALL
+                    follow(true)
+                }
+            }
+        }
+        follow(false)
+        clockSizeHandle = DisposableHandle {
+            collector.dispose()
+            clockSizeTracker.removeListener(listener)
+        }
     }
     
     override fun applyConstraints(constraintSet: ConstraintSet) {
@@ -152,6 +186,8 @@ constructor(
     }
     
     override fun removeViews(constraintLayout: ConstraintLayout) {
+        clockSizeHandle?.dispose()
+        clockSizeHandle = null
         infoWidgetsView?.let { view ->
             (view.parent as? ViewGroup)?.removeView(view)
         }
