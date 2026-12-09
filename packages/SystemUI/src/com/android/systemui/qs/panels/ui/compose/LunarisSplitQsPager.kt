@@ -238,7 +238,7 @@ internal fun ContentScope.LunarisSplitQsPager(
         CompositionLocalProvider(LocalOnePlusQsVerticalPagerEdges provides verticalPagerEdges) {
             VerticalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = LunarisSplitQsPage.entries.lastIndex,
                 flingBehavior = flingBehavior,
                 overscrollEffect = null,
                 modifier = Modifier.fillMaxSize().onePlusVerticalPagerEdgeOverscroll(pagerState),
