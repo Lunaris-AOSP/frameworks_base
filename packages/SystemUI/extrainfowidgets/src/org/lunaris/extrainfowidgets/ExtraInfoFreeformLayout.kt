@@ -72,6 +72,8 @@ data class ExtraInfoFreeformLayout(val widgets: List<InfoWidgetPosition> = empty
     companion object {
         const val MODE = "lockscreen_extra_info_widgets_independent"
         const val LAYOUT = "lockscreen_extra_info_widgets_freeform_layout"
+        const val SMALL_MODE = "lockscreen_extra_info_widgets_freeform_small_enabled"
+        const val SMALL_LAYOUT = "lockscreen_extra_info_widgets_freeform_small_layout"
         const val MAX_WIDGETS = 5
         const val DEFAULT_SCALE = 1f
         const val MIN_SCALE = 0.5f
@@ -103,11 +105,19 @@ data class ExtraInfoFreeformLayout(val widgets: List<InfoWidgetPosition> = empty
             raw: String?,
             catalog: List<InfoWidget>,
             fallback: ExtraInfoLayout = ExtraInfoLayout(),
-        ): ExtraInfoFreeformLayout {
+        ): ExtraInfoFreeformLayout = parseOrNull(raw, catalog) ?: fromRows(fallback, catalog)
+
+        fun parse(
+            raw: String?,
+            catalog: List<InfoWidget>,
+            fallback: ExtraInfoFreeformLayout,
+        ): ExtraInfoFreeformLayout = parseOrNull(raw, catalog) ?: fallback
+
+        private fun parseOrNull(raw: String?, catalog: List<InfoWidget>): ExtraInfoFreeformLayout? {
             val json =
                 raw?.takeIf { it.length <= 8192 }
                     ?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val source = json?.optJSONArray("widgets") ?: return fromRows(fallback, catalog)
+            val source = json?.optJSONArray("widgets") ?: return null
             val seen = mutableSetOf<String>()
             val positions = buildList {
                 for (i in 0 until minOf(source.length(), 64)) {

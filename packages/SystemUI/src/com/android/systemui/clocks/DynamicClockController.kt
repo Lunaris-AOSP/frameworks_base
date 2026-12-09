@@ -302,6 +302,7 @@ internal class DynamicClockController(private val host: ClockStyle) {
             rendersLayoutTransition = false
             host.setBaselineClockAlpha(1f)
             host.configureClockParallax(null, null, 0f, false)
+            host.onClockSmallFraction?.invoke(0f)
             return
         }
         val small = smallClock
@@ -353,6 +354,7 @@ internal class DynamicClockController(private val host: ClockStyle) {
             }
         } else restoreNativeClock()
         host.configureClockParallax(small, large, fraction, isAnimating)
+        host.onClockSmallFraction?.invoke(smallFraction * (1f - dozeAmount))
     }
 
     private fun updateNativeClockHeight() {

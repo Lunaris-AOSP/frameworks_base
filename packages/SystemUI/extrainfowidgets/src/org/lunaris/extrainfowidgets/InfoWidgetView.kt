@@ -84,12 +84,14 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             }
         }
 
+    val opacityAlpha: Float
+        get() = appearance.opacity.coerceIn(0, if (appearance.dozing) 70 else 100) / 100f
+
     var appearance = InfoAppearance()
         set(value) {
             if (field == value) return
             field = value
-            val opacity = value.opacity.coerceIn(0, if (value.dozing) 70 else 100)
-            alpha = opacity / 100f
+            alpha = opacityAlpha
             blurs.values.forEach { it.setEnabled(value.axBlur && !value.dozing) }
             glass.userId = value.userId ?: context.userId
             glass.enabled = value.liquidGlass && !value.dozing

@@ -16,6 +16,9 @@
 
 package org.lunaris.extrainfowidgets
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -25,7 +28,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import org.lunaris.clockmaker.ClockGlass
+import org.lunaris.clockmaker.DynamicClockSettings
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -37,31 +42,105 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
             style = Paint.Style.STROKE
             strokeWidth = 2f * resources.displayMetrics.density
         }
+
+    private class Slot(val id: String, val large: InfoWidgetPosition?, val small: InfoWidgetPosition?)
+
     private var currentLayout = ExtraInfoFreeformLayout()
+    private var smallLayout: ExtraInfoFreeformLayout? = null
+    private var slots = emptyList<Slot>()
+    private var fractionAnimator: ValueAnimator? = null
+    private var fractionTarget = 0f
+    private val morphing = HashSet<View>()
     var selection: ExtraInfoFreeformLayout
         get() = currentLayout
         set(value) {
-            val bounded =
-                value.copy(
-                    widgets =
-                        value.widgets
-                            .distinctBy { it.id }
-                            .filter { position -> catalog.any { it.id == position.id } }
-                            .take(ExtraInfoFreeformLayout.MAX_WIDGETS)
-                            .map {
-                                it.copy(
-                                    x = coordinate(it.x, 0.5f),
-                                    y = coordinate(it.y, 0.35f),
-                                    scale = ExtraInfoFreeformLayout.clampScale(it.scale),
-                                )
-                            }
-                )
+            val bounded = bound(value)
             if (dragId != null) {
                 if (bounded == start) return
                 clearDrag()
             }
             applySelection(bounded)
         }
+
+    var smallSelection: ExtraInfoFreeformLayout?
+        get() = smallLayout
+        set(value) {
+            val bounded = value?.let(::bound)
+            if (smallLayout == bounded) return
+            smallLayout = bounded
+            updateSlots()
+        }
+
+    val hasContent: Boolean
+        get() = slots.isNotEmpty()
+
+    var smallFraction = 0f
+        private set
+
+    fun setClockSmallFraction(value: Float) {
+        cancelFractionAnimation()
+        applySmallFraction(value)
+    }
+
+    fun setClockSmall(small: Boolean, animate: Boolean) {
+        val target = if (small) 1f else 0f
+        if (fractionAnimator != null && fractionTarget == target) return
+        cancelFractionAnimation()
+        if (!animate || smallLayout == null || !isShown || !ValueAnimator.areAnimatorsEnabled() ||
+            smallFraction == target) {
+            applySmallFraction(target)
+            return
+        }
+        fractionTarget = target
+        val animation = ValueAnimator.ofFloat(smallFraction, target)
+        fractionAnimator = animation
+        animation.duration = (DynamicClockSettings.TRANSITION_DURATION * abs(target - smallFraction))
+            .toLong().coerceAtLeast(80L)
+        animation.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        animation.addUpdateListener {
+            if (fractionAnimator === animation) applySmallFraction(it.animatedValue as Float)
+        }
+        animation.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(ended: Animator) {
+                if (fractionAnimator !== animation) return
+                fractionAnimator = null
+                applySmallFraction(target)
+            }
+        })
+        animation.start()
+    }
+
+    private fun cancelFractionAnimation() {
+        val running = fractionAnimator
+        fractionAnimator = null
+        running?.cancel()
+    }
+
+    private fun applySmallFraction(value: Float) {
+        val fraction = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+        if (smallFraction == fraction) return
+        val rebase = (smallFraction >= 1f) != (fraction >= 1f)
+        smallFraction = fraction
+        if (smallLayout == null) return
+        applyTransforms()
+        if (rebase) requestLayout()
+    }
+
+    private fun bound(value: ExtraInfoFreeformLayout) =
+        value.copy(
+            widgets =
+                value.widgets
+                    .distinctBy { it.id }
+                    .filter { position -> catalog.any { it.id == position.id } }
+                    .take(ExtraInfoFreeformLayout.MAX_WIDGETS)
+                    .map {
+                        it.copy(
+                            x = coordinate(it.x, 0.5f),
+                            y = coordinate(it.y, 0.35f),
+                            scale = ExtraInfoFreeformLayout.clampScale(it.scale),
+                        )
+                    }
+        )
 
     var contentVisible = true
         set(value) {
@@ -78,13 +157,13 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
     var burnInOffsetX = 0f
         set(value) {
             field = if (value.isFinite()) value else 0f
-            applyBurnInOffsets()
+            applyTransforms()
         }
 
     var burnInOffsetY = 0f
         set(value) {
             field = if (value.isFinite()) value else 0f
-            applyBurnInOffsets()
+            applyTransforms()
         }
 
     var data = InfoData()
@@ -97,6 +176,7 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             children().forEach { it.appearance = value }
+            applyTransforms()
         }
 
     var glassBlurAmount = 1f
@@ -179,8 +259,22 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
 
     private fun applySelection(value: ExtraInfoFreeformLayout) {
         if (currentLayout == value) return
-        val rebuild = currentLayout.widgets.map { it.id } != value.widgets.map { it.id }
         currentLayout = value
+        updateSlots()
+    }
+
+    private fun updateSlots() {
+        val small = smallLayout
+        val next =
+            if (small == null) currentLayout.widgets.map { Slot(it.id, it, it) }
+            else {
+                val smallById = small.widgets.associateBy { it.id }
+                val largeIds = currentLayout.widgets.mapTo(HashSet()) { it.id }
+                currentLayout.widgets.map { Slot(it.id, it, smallById[it.id]) } +
+                    small.widgets.filter { it.id !in largeIds }.map { Slot(it.id, null, it) }
+            }
+        val rebuild = slots.map { it.id } != next.map { it.id }
+        slots = next
         if (rebuild) rebuild() else requestLayout()
         invalidate()
     }
@@ -199,8 +293,9 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
 
     private fun rebuild() {
         removeAllViews()
-        selection.widgets.forEach { position ->
-            val design = catalog.first { it.id == position.id }
+        morphing.clear()
+        slots.forEach { slot ->
+            val design = catalog.first { it.id == slot.id }
             addView(
                 InfoWidgetView(context, design).also {
                     it.data = data
@@ -223,6 +318,7 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
 
     override fun onDetachedFromWindow() {
         finishDrag(cancel = true)
+        cancelFractionAnimation()
         super.onDetachedFromWindow()
     }
 
@@ -231,67 +327,104 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
         if (w != oldw || h != oldh) finishDrag(cancel = true)
     }
 
+    private fun cellSize(width: Int, height: Int): Float {
+        val density = resources.displayMetrics.density * previewScale
+        return minOf(
+            64f * density,
+            (width - 32f * density).coerceAtLeast(0f) / (4 + 3 * GAP),
+            height.toFloat(),
+        )
+    }
+
+    private fun basePosition(slot: Slot): InfoWidgetPosition =
+        if (smallFraction >= 1f) slot.small ?: slot.large!! else slot.large ?: slot.small!!
+
+    private fun frameSize(child: InfoWidgetView, scale: Float, cell: Float, width: Int, height: Int): Pair<Int, Int> {
+        val span = child.widget.span(4)
+        val aspect = span + GAP * (span - 1)
+        val size = minOf(cell * scale, width / aspect, height.toFloat())
+        return (size * aspect).roundToInt() to size.roundToInt()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(width, height)
-        val density = resources.displayMetrics.density * previewScale
-        val cell =
-            minOf(
-                64f * density,
-                (width - 32f * density).coerceAtLeast(0f) / (4 + 3 * GAP),
-                height.toFloat(),
-            )
+        val cell = cellSize(width, height)
         children().forEachIndexed { index, child ->
-            val span = child.widget.span(4)
-            val aspect = span + GAP * (span - 1)
-            val scaledCell =
-                minOf(cell * selection.widgets[index].scale, width / aspect, height.toFloat())
+            val (w, h) = frameSize(child, basePosition(slots[index]).scale, cell, width, height)
             child.measure(
-                MeasureSpec.makeMeasureSpec(
-                    (scaledCell * aspect).roundToInt(),
-                    MeasureSpec.EXACTLY,
-                ),
-                MeasureSpec.makeMeasureSpec(scaledCell.roundToInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
             )
         }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        selection.widgets.forEachIndexed { index, position ->
+        slots.forEachIndexed { index, slot ->
             val child = getChildAt(index)
-            val x =
-                ((right - left - child.measuredWidth).coerceAtLeast(0) *
-                        position.x.coerceIn(0f, 1f))
-                    .roundToInt()
-            val y =
-                ((bottom - top - child.measuredHeight).coerceAtLeast(0) *
-                        position.y.coerceIn(0f, 1f))
-                    .roundToInt()
+            val position = basePosition(slot)
+            val x = ((right - left - child.measuredWidth).coerceAtLeast(0) * position.x).roundToInt()
+            val y = ((bottom - top - child.measuredHeight).coerceAtLeast(0) * position.y).roundToInt()
             child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
         }
-        applyBurnInOffsets()
+        applyTransforms()
     }
 
-    private fun applyBurnInOffsets() {
-        children().forEach { child ->
-            child.translationX =
-                burnInOffsetX.coerceIn(
-                    -child.left.toFloat(),
-                    (width - child.right).coerceAtLeast(-child.left).toFloat(),
-                )
-            child.translationY =
-                burnInOffsetY.coerceIn(
-                    -child.top.toFloat(),
-                    (height - child.bottom).coerceAtLeast(-child.top).toFloat(),
-                )
+    private fun applyTransforms() {
+        val cell = cellSize(width, height)
+        val fraction = if (smallLayout == null) 0f else smallFraction
+        children().forEachIndexed { index, child ->
+            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+            if (child.width <= 0 || child.height <= 0) return@forEachIndexed
+            val large = slot.large
+            val small = slot.small
+            val from = large ?: small!!
+            val to = small ?: large!!
+            val (fromW, fromH) = frameSize(child, from.scale, cell, width, height)
+            val (toW, toH) = frameSize(child, to.scale, cell, width, height)
+            val fromX = ((width - fromW).coerceAtLeast(0) * from.x).roundToInt().toFloat()
+            val fromY = ((height - fromH).coerceAtLeast(0) * from.y).roundToInt().toFloat()
+            val toX = ((width - toW).coerceAtLeast(0) * to.x).roundToInt().toFloat()
+            val toY = ((height - toH).coerceAtLeast(0) * to.y).roundToInt().toFloat()
+            val frameW = lerp(fromW.toFloat(), toW.toFloat(), fraction)
+            val frameH = lerp(fromH.toFloat(), toH.toFloat(), fraction)
+            val presence = when {
+                large == null -> ((fraction - FADE_OVERLAP) / (1f - FADE_OVERLAP)).coerceIn(0f, 1f)
+                small == null -> (1f - fraction / (1f - FADE_OVERLAP)).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val fade = lerp(0.92f, 1f, presence)
+            val centerX = lerp(fromX + fromW / 2f, toX + toW / 2f, fraction)
+            val centerY = lerp(fromY + fromH / 2f, toY + toH / 2f, fraction)
+            val halfW = frameW * fade / 2f
+            val halfH = frameH * fade / 2f
+            val scaleX = frameW / child.width * fade
+            val scaleY = frameH / child.height * fade
+            if (scaleX != 1f || scaleY != 1f || child in morphing) {
+                child.animate().cancel()
+                child.pivotX = child.width / 2f
+                child.pivotY = child.height / 2f
+                child.scaleX = scaleX
+                child.scaleY = scaleY
+                if (scaleX != 1f || scaleY != 1f) morphing += child else morphing -= child
+            }
+            child.translationX = centerX - (child.left + child.width / 2f) +
+                burnInOffsetX.coerceIn(halfW - centerX, (width - centerX - halfW).coerceAtLeast(halfW - centerX))
+            child.translationY = centerY - (child.top + child.height / 2f) +
+                burnInOffsetY.coerceIn(halfH - centerY, (height - centerY - halfH).coerceAtLeast(halfH - centerY))
+            val shown = presence * presence * (3f - 2f * presence)
+            child.alpha = child.opacityAlpha * shown
+            child.visibility = if (shown > 0f) VISIBLE else INVISIBLE
         }
     }
+
+    private fun lerp(start: Float, end: Float, amount: Float) = start + (end - start) * amount
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         if (!editable) return
-        val index = selection.widgets.indexOfFirst { it.id == selectedId }
+        val index = slots.indexOfFirst { it.id == selectedId }
         val child = getChildAt(index) ?: return
         val inset = outline.strokeWidth / 2f
         canvas.drawRoundRect(
@@ -392,5 +525,6 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
 
     companion object {
         private const val GAP = 0.0315f / 0.171f
+        private const val FADE_OVERLAP = 0.4f
     }
 }

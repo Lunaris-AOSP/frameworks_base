@@ -161,6 +161,7 @@ class ClockStyle @JvmOverloads constructor(
     private var parallaxController: ClockParallaxController? = null
     private var parallaxHost: ClockStyle? = null
     internal var onDynamicClockLayoutChanged: (() -> Unit)? = null
+    internal var onClockSmallFraction: ((Float) -> Unit)? = null
     private val tuningValues = mutableMapOf<String, String?>()
     private var profileGeneration = 0
     private var layoutClockInteractive = true
