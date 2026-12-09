@@ -216,18 +216,24 @@ public final class AxBlurRimPainter {
             return;
         }
         final int pathGeneration = clipPath != null ? clipPath.getGenerationId() : -1;
+        final float originX = clipPath == null ? left : 0f;
+        final float originY = clipPath == null ? top : 0f;
+        final float localLeft = left - originX;
+        final float localTop = top - originY;
+        final float localRight = right - originX;
+        final float localBottom = bottom - originY;
         if (mCachedStyle == null
                 || !mCachedStyle.matches(style)
                 || mCachedDensity != density
-                || mRect.left != left
-                || mRect.top != top
-                || mRect.right != right
-                || mRect.bottom != bottom
+                || mRect.left != localLeft
+                || mRect.top != localTop
+                || mRect.right != localRight
+                || mRect.bottom != localBottom
                 || mCachedRadius != radius
                 || !sameRadii(radii)
                 || mCachedPath != clipPath
                 || mCachedPathGeneration != pathGeneration) {
-            mRect.set(left, top, right, bottom);
+            mRect.set(localLeft, localTop, localRight, localBottom);
             mOutline.rewind();
             if (clipPath != null) {
                 mOutline.set(clipPath);
@@ -238,7 +244,7 @@ public final class AxBlurRimPainter {
             } else {
                 mOutline.addRect(mRect, Path.Direction.CW);
             }
-            mMeshes = buildMeshes(style, density);
+            mMeshes = buildMeshes(style, density, clipPath != null);
             mCachedStyle = style;
             mCachedDensity = density;
             mCachedRadius = radius;
@@ -249,6 +255,7 @@ public final class AxBlurRimPainter {
         if (mMeshes.isEmpty()) return;
         final int save = canvas.save();
         try {
+            if (originX != 0f || originY != 0f) canvas.translate(originX, originY);
             canvas.clipRect(mRect);
             canvas.clipPath(mOutline);
             for (int i = 0; i < mMeshes.size(); i++) {
@@ -363,20 +370,23 @@ public final class AxBlurRimPainter {
         return true;
     }
 
-    private List<Mesh> buildMeshes(AxBlurCustomization.Rim style, float density) {
+    private List<Mesh> buildMeshes(AxBlurCustomization.Rim style, float density,
+            boolean arbitraryOutline) {
         final ArrayList<Mesh> result = new ArrayList<>();
         final PathMeasure measure = new PathMeasure(mOutline, true);
         final float[] position = new float[2];
         final float[] tangent = new float[2];
         final float maxDepth = Math.min(mRect.width(), mRect.height()) * 0.45f;
-        final Region filledRegion = new Region();
-        filledRegion.setPath(
-                mOutline,
-                new Region(
-                        (int) Math.floor(mRect.left),
-                        (int) Math.floor(mRect.top),
-                        (int) Math.ceil(mRect.right),
-                        (int) Math.ceil(mRect.bottom)));
+        final Region filledRegion = arbitraryOutline ? new Region() : null;
+        if (filledRegion != null) {
+            filledRegion.setPath(
+                    mOutline,
+                    new Region(
+                            (int) Math.floor(mRect.left),
+                            (int) Math.floor(mRect.top),
+                            (int) Math.ceil(mRect.right),
+                            (int) Math.ceil(mRect.bottom)));
+        }
         do {
             final float length = measure.getLength();
             if (!Float.isFinite(length) || length <= 0f) continue;
@@ -391,7 +401,7 @@ public final class AxBlurRimPainter {
                 normals[i * 2 + 1] = tangent[0];
             }
             int inwardVotes = 0;
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; filledRegion != null && i < count; i++) {
                 final float x = points[i * 2];
                 final float y = points[i * 2 + 1];
                 final float nx = normals[i * 2];
