@@ -73,6 +73,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -535,7 +536,7 @@ private fun AxEditableGrid(
                 controlPreview(control, span, columns, style)
             }
         }
-    val currentTiles = allTiles.filter(EditTileViewModel::isCurrent)
+    val currentTiles = remember(allTiles) { allTiles.filter(EditTileViewModel::isCurrent) }
     val qqs = layout == AxQsLayout.QQS
     val boundedRows = qqs || layout == AxQsLayout.SPLIT_SHADE
     val controlGridLayout = AxQsGridLayout.from(layout, AxQsGridSection.CONTROLS)
@@ -972,9 +973,15 @@ private fun AxEditableGrid(
             }
         }
         val canAddItem: (AxAddItem) -> Boolean = { addGridItem(it) != null }
+        val currentIds by
+            remember(listState) {
+                derivedStateOf {
+                    listState.items.flatMap { listOf(it.id) + it.value.memberSpecs }.toSet()
+                }
+            }
         AxAvailableControls(
             allTiles = allTiles,
-            currentIds = listState.items.flatMap { listOf(it.id) + it.value.memberSpecs }.toSet(),
+            currentIds = currentIds,
             controlColumns = pickerControlColumns,
             tileColumns = pickerTileColumns,
             spacing = spacing,
@@ -1067,7 +1074,10 @@ private fun AxEditableGridSection(
     modes: List<ModeTileViewModel>,
     bluetoothArtwork: Drawable?,
 ) {
-    val items = listState.items.filter { it.section == section }
+    val items by
+        remember(listState, section) {
+            derivedStateOf { listState.items.filter { it.section == section } }
+        }
     val editStackLabel = stringResource(R.string.lunaris_qs_stack_edit)
     val editFolderLabel = stringResource(R.string.lunaris_qs_folder_edit)
     val editPhotoLabel = stringResource(R.string.lunaris_qs_photo_edit)

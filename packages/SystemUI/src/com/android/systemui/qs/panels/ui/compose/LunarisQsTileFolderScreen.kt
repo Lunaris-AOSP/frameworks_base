@@ -136,6 +136,8 @@ internal fun ContentScope.LunarisFolderScreen(
     onDismiss: () -> Unit,
 ) {
     val bySpec = remember(tiles) { tiles.associateBy { it.spec.spec } }
+    val folderTiles =
+        remember(folder.tileSpecs, bySpec) { folder.tileSpecs.mapNotNull(bySpec::get) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     var editing by remember { mutableStateOf(false) }
@@ -147,7 +149,7 @@ internal fun ContentScope.LunarisFolderScreen(
         selectedSpec = null
     }
     BackHandler(enabled = editing, onBack = stopEditing)
-    TileListener(tiles) { true }
+    TileListener(folderTiles) { true }
     val title = stringResource(R.string.lunaris_qs_tile_folder)
     val resizeLabel = stringResource(R.string.accessibility_qs_edit_toggle_tile_size_action)
 
@@ -197,14 +199,17 @@ internal fun ContentScope.LunarisFolderScreen(
             val cellWidth = axQsGridCellWidth(maxWidth, columns, spacing)
             val maxSpan = AxQsSpan.controlTileMax(columns)
             val items =
-                folder.tileSpecs.map { spec ->
-                    AxQsGridItem(
-                        id = spec,
-                        span = (tileSpans[spec] ?: AxQsSpan(2, 2)).coerceForControlTile(columns),
-                        minSpan = AxQsSpan.TileDefault,
-                        maxSpan = maxSpan,
-                        value = bySpec[spec],
-                    )
+                remember(folder.tileSpecs, tileSpans, columns, maxSpan, bySpec) {
+                    folder.tileSpecs.map { spec ->
+                        AxQsGridItem(
+                            id = spec,
+                            span =
+                                (tileSpans[spec] ?: AxQsSpan(2, 2)).coerceForControlTile(columns),
+                            minSpan = AxQsSpan.TileDefault,
+                            maxSpan = maxSpan,
+                            value = bySpec[spec],
+                        )
+                    }
                 }
             Column(
                 Modifier.fillMaxSize()
@@ -224,21 +229,6 @@ internal fun ContentScope.LunarisFolderScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) { item ->
                     val tile = item.value
-                    val state =
-                        if (tile != null) {
-                            tile.state.collectAsStateWithLifecycle(tile.currentState).value
-                        } else {
-                            null
-                        }
-                    val label =
-                        state?.label?.toString()
-                            ?: stringResource(R.string.lunaris_qs_stack_unavailable_tile)
-                    val shape =
-                        axQsTileShape(
-                            item.span,
-                            LocalAxQsTileStyle.current,
-                            state?.state ?: STATE_INACTIVE,
-                        )
                     val tileContent: @Composable () -> Unit = {
                         if (tile == null) {
                             LunarisFolderUnavailableTile()
@@ -259,6 +249,21 @@ internal fun ContentScope.LunarisFolderScreen(
                         }
                     }
                     if (editing) {
+                        val state =
+                            if (tile != null) {
+                                tile.state.collectAsStateWithLifecycle(tile.currentState).value
+                            } else {
+                                null
+                            }
+                        val label =
+                            state?.label?.toString()
+                                ?: stringResource(R.string.lunaris_qs_stack_unavailable_tile)
+                        val shape =
+                            axQsTileShape(
+                                item.span,
+                                LocalAxQsTileStyle.current,
+                                state?.state ?: STATE_INACTIVE,
+                            )
                         val resize: (AxQsSpan) -> Unit = { tileSpans = tileSpans + (item.id to it) }
                         val save: (AxQsSpan) -> Unit = { onTileResize(item.id, it) }
                         AxInteractiveTileContainer(

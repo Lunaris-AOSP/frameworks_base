@@ -102,8 +102,9 @@ internal fun LunarisFlashlightSlider(
                 else -> onOffDescription
             }
         val view = LocalView.current
+        val hapticEnabled = LocalAxTileHaptic.current
         val toggle: () -> Unit = {
-            if (viewModel.toggle()) {
+            if (viewModel.toggle() && hapticEnabled) {
                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             }
         }
@@ -174,7 +175,9 @@ internal fun LunarisFlashlightSlider(
                                 dragLevel = state.level
                                 dragInteraction =
                                     DragInteraction.Start().also { interactionSource.tryEmit(it) }
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                if (hapticEnabled) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                }
                                 true
                             } else {
                                 false
@@ -184,7 +187,7 @@ internal fun LunarisFlashlightSlider(
                             val newLevel = value.roundToInt()
                             if (newLevel != dragLevel) {
                                 dragLevel = newLevel
-                                if (viewModel.setLevel(newLevel.toFloat())) {
+                                if (viewModel.setLevel(newLevel.toFloat()) && hapticEnabled) {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 }
                             }

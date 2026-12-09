@@ -236,9 +236,11 @@ internal fun AxAvailableControls(
         onSliderSpanChanged(item.control, item.control.rotateSpan(item.span, controlColumns))
     }
     val tiles: List<AxAddItem> =
-        allTiles
-            .filterNot { isHiddenLegacyAxQsTile(it.tileSpec.spec) }
-            .map { AxAddItem.Tile(it, it.tileSpec.spec in currentIds) }
+        remember(allTiles, currentIds) {
+            allTiles
+                .filterNot { isHiddenLegacyAxQsTile(it.tileSpec.spec) }
+                .map { AxAddItem.Tile(it, it.tileSpec.spec in currentIds) }
+        }
     val tileGroups = remember(tiles) { groupAndSort(tiles).entries.toList() }
     PreferenceGroup(modifier = modifier.fillMaxWidth(), spacing = 2.dp) {
         settings?.let { settingsContent ->
@@ -329,7 +331,7 @@ private fun AxAvailableItemGroup(
                     top = 16.dp,
                 ),
         )
-        val rows = packAvailableItems(items, columns)
+        val rows = remember(items, columns) { packAvailableItems(items, columns) }
         val centerRows = items.firstOrNull() is AxAddItem.Control
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)

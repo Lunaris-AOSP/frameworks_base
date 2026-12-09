@@ -75,7 +75,8 @@ constructor(
     bluetoothController: BluetoothController,
 ) {
     private var scrubbingSessionKey: Any? by mutableStateOf(null)
-    private var scrubbingTrack: Triple<Any, String, String>? by mutableStateOf(null)
+    private var scrubbingTitle: String? by mutableStateOf(null)
+    private var scrubbingSubtitle: String? by mutableStateOf(null)
     private var gutsSessionKey: Any? by mutableStateOf(null)
     private var scrubProgress by mutableFloatStateOf(0f)
     private var dismissedSessions by mutableStateOf(emptyMap<AxMediaSurface, Set<Any>>())
@@ -157,7 +158,8 @@ constructor(
 
     fun cancelScrubbing() {
         scrubbingSessionKey = null
-        scrubbingTrack = null
+        scrubbingTitle = null
+        scrubbingSubtitle = null
     }
 
     fun visibleSessions(surface: AxMediaSurface): List<MediaSessionModel> {
@@ -225,13 +227,7 @@ constructor(
     }
 
     fun progress(session: MediaSessionModel): Float {
-        val track = scrubbingTrack
-        if (
-            track != null &&
-                track.first == session.key &&
-                track.second == session.title &&
-                track.third == session.subtitle
-        ) {
+        if (matchesScrubbingTrack(session)) {
             return scrubProgress
         }
         if (session.durationMs <= 0L) return 0f
@@ -249,7 +245,8 @@ constructor(
             return
         }
         scrubbingSessionKey = session.key
-        scrubbingTrack = Triple(session.key, session.title, session.subtitle)
+        scrubbingTitle = session.title
+        scrubbingSubtitle = session.subtitle
         scrubProgress = progress.coerceIn(0f, 1f)
     }
 
@@ -257,9 +254,8 @@ constructor(
         val latestSession = sessionForKey(session.key)
         if (
             latestSession?.canBeScrubbed == true &&
-                scrubbingTrack ==
-                    Triple(latestSession.key, latestSession.title, latestSession.subtitle) &&
-                scrubbingTrack == Triple(session.key, session.title, session.subtitle) &&
+                matchesScrubbingTrack(latestSession) &&
+                matchesScrubbingTrack(session) &&
                 dragDelta.isHorizontal() &&
                 !falsingSystem.isFalseTouch(Classifier.MEDIA_SEEKBAR)
         ) {
@@ -267,6 +263,11 @@ constructor(
         }
         cancelScrubbing()
     }
+
+    private fun matchesScrubbingTrack(session: MediaSessionModel): Boolean =
+        scrubbingSessionKey == session.key &&
+            scrubbingTitle == session.title &&
+            scrubbingSubtitle == session.subtitle
 
     fun openSession(session: MediaSessionModel, expandable: Expandable) {
         falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) { session.onClick(expandable) }

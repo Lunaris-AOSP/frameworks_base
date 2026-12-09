@@ -71,7 +71,10 @@ internal fun LunarisModesTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dnd = remember(modes) { modes.first { it.id == ZenMode.MANUAL_DND_MODE_ID } }
+    val dnd =
+        remember(modes) {
+            modes.firstOrNull { it.id == ZenMode.MANUAL_DND_MODE_ID } ?: modes.firstOrNull()
+        } ?: return
     val shortcuts = remember(modes, dnd) { modes.filter { it.id != dnd.id }.take(2) }
     val gap = 8.dp * LocalTileScale.current
     val rim = lunarisQsRim(enabled)

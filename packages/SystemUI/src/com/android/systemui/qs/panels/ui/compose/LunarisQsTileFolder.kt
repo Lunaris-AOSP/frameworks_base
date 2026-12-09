@@ -293,12 +293,7 @@ internal fun LunarisFolderPreview(
                     val smallRows = ((smallCount + 1) / 2).coerceAtLeast(1)
                     val smallCenters =
                         if (singleCell) {
-                            listOf(
-                                0.32f to 0.32f,
-                                0.68f to 0.32f,
-                                0.32f to 0.68f,
-                                0.68f to 0.68f,
-                            )
+                            FolderSingleCellCenters
                         } else if (compact) {
                             (0 until smallCount).map { index ->
                                 val x =
@@ -316,43 +311,14 @@ internal fun LunarisFolderPreview(
                         } else {
                             when (smallCount) {
                                 0 -> emptyList()
-                                1 -> listOf(0.75f to 0.75f)
-                                2 -> listOf(0.64f to 0.75f, 0.85f to 0.75f)
-                                3 ->
-                                    listOf(
-                                        0.64f to 0.64f,
-                                        0.85f to 0.64f,
-                                        0.75f to 0.85f,
-                                    )
-                                4 ->
-                                    listOf(
-                                        0.64f to 0.64f,
-                                        0.85f to 0.64f,
-                                        0.64f to 0.85f,
-                                        0.85f to 0.85f,
-                                    )
-                                else ->
-                                    listOf(
-                                        0.65f to 0.64f,
-                                        0.84f to 0.64f,
-                                        0.59f to 0.84f,
-                                        0.75f to 0.84f,
-                                        0.91f to 0.84f,
-                                    )
+                                1 -> FolderBigSmallCenters1
+                                2 -> FolderBigSmallCenters2
+                                3 -> FolderBigSmallCenters3
+                                4 -> FolderBigSmallCenters4
+                                else -> FolderBigSmallCenters5
                             }
                         }
-                    val largeCenters =
-                        if (compact) {
-                            listOf(0.18f to 0.5f, 0.50f to 0.5f, 0.82f to 0.5f)
-                        } else {
-                            listOf(
-                                0.26f to 0.26f,
-                                0.74f to 0.26f,
-                                0.26f to 0.74f,
-                                0.74f to 0.74f,
-                            )
-                        }
-                    val centers = largeCenters.take(directCount) + smallCenters
+                    val largeCenters = if (compact) FolderCompactLargeCenters else FolderLargeCenters
                     val placeables =
                         measurables.mapIndexed { index, measurable ->
                             val size =
@@ -374,7 +340,9 @@ internal fun LunarisFolderPreview(
                         }
                     layout(width, height) {
                         placeables.forEachIndexed { index, placeable ->
-                            val (x, y) = centers[index]
+                            val (x, y) =
+                                if (index < directCount) largeCenters[index]
+                                else smallCenters[index - directCount]
                             placeable.placeRelative(
                                 (width * (if (vertical) y else x) - placeable.width / 2f)
                                     .roundToInt(),
@@ -551,3 +519,22 @@ internal fun LunarisFolderShapePicker(
         }
     }
 }
+
+private val FolderSingleCellCenters =
+    listOf(0.32f to 0.32f, 0.68f to 0.32f, 0.32f to 0.68f, 0.68f to 0.68f)
+private val FolderCompactLargeCenters = listOf(0.18f to 0.5f, 0.50f to 0.5f, 0.82f to 0.5f)
+private val FolderLargeCenters =
+    listOf(0.26f to 0.26f, 0.74f to 0.26f, 0.26f to 0.74f, 0.74f to 0.74f)
+private val FolderBigSmallCenters1 = listOf(0.75f to 0.75f)
+private val FolderBigSmallCenters2 = listOf(0.64f to 0.75f, 0.85f to 0.75f)
+private val FolderBigSmallCenters3 = listOf(0.64f to 0.64f, 0.85f to 0.64f, 0.75f to 0.85f)
+private val FolderBigSmallCenters4 =
+    listOf(0.64f to 0.64f, 0.85f to 0.64f, 0.64f to 0.85f, 0.85f to 0.85f)
+private val FolderBigSmallCenters5 =
+    listOf(
+        0.65f to 0.64f,
+        0.84f to 0.64f,
+        0.59f to 0.84f,
+        0.75f to 0.84f,
+        0.91f to 0.84f,
+    )

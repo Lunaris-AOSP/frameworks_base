@@ -208,7 +208,7 @@ internal fun LunarisBoxMediaPlayer(
 @Composable
 private fun BoxMediaArtwork(artwork: IconModel?, tint: Color) {
     Crossfade(
-        targetState = rememberAxMediaArtwork(artwork).artwork,
+        targetState = rememberAxMediaArtwork(artwork, maxDimension = 512).artwork,
         animationSpec = tween(400),
         label = "LunarisBoxMediaArtwork",
         modifier = Modifier.fillMaxSize(),

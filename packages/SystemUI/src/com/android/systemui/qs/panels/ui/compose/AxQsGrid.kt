@@ -32,7 +32,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -473,9 +472,6 @@ fun <T> AxQsTileGrid(
             val swipeOverflow = qsPanelSwipeOverflow()
             val entranceOverflow = qsMiuiEntranceOverflow()
             val miuiMotion = elementMotion?.miuiAnimation
-            val miuiAnimating by remember(miuiMotion) {
-                derivedStateOf { miuiMotion?.animationsRunning == true }
-            }
             val panelSwiping = swipeOverflow > 0.dp
             var pagerInterruptedByPanelSwipe by remember(pagerState) { mutableStateOf(false) }
             LaunchedEffect(pagerState, panelSwiping) {
@@ -537,7 +533,10 @@ fun <T> AxQsTileGrid(
                     rowHeight = itemHeight,
                     spacing = spacing,
                     modifier = Modifier.fillMaxSize().drawWithContent {
-                        if ((!panelSwiping && !miuiAnimating) || page == pagerState.currentPage) {
+                        if (
+                            (!panelSwiping && miuiMotion?.animationsRunning != true) ||
+                                page == pagerState.currentPage
+                        ) {
                             drawContent()
                         }
                     },

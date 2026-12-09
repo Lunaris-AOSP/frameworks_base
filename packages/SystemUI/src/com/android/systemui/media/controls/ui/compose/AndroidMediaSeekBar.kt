@@ -73,6 +73,8 @@ internal fun AndroidMediaSeekBar(
 
     key(style) {
         var isTrackingTouch by remember { mutableStateOf(false) }
+        val lastArtwork = remember { arrayOfNulls<Drawable>(1) }
+        val artworkApplied = remember { booleanArrayOf(false) }
         AndroidView(
             factory = { context ->
                 val seekBar =
@@ -196,26 +198,31 @@ internal fun AndroidMediaSeekBar(
                 }
                 val scrubbing = isScrubbing || isTrackingTouch
                 val animate = isPlaying && !scrubbing && animationsAllowed
+                val artworkChanged = !artworkApplied[0] || lastArtwork[0] !== artwork
+                if (artworkChanged) {
+                    artworkApplied[0] = true
+                    lastArtwork[0] = artwork
+                }
                 (seekBar as? GradientWaveSeekBar)?.apply {
-                    setArtwork(artwork)
+                    if (artworkChanged) setArtwork(artwork)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? GlowingSeekBar)?.apply {
                     setBarColor(tint.defaultColor)
-                    setArtwork(artwork)
+                    if (artworkChanged) setArtwork(artwork)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? CometTrailSeekBar)?.apply {
                     setBarColor(tint.defaultColor)
-                    setArtwork(artwork)
+                    if (artworkChanged) setArtwork(artwork)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? CosSeekBar)?.apply {
                     setBarColor(tint.defaultColor)
-                    setArtwork(artwork)
+                    if (artworkChanged) setArtwork(artwork)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }

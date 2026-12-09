@@ -18,6 +18,7 @@
 package com.android.systemui.qs.panels.data.repository
 
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -77,18 +78,22 @@ constructor(
     @Application private val applicationScope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
 ) {
+    @Immutable
     data class CarrierLabelSettings(val userId: Int, val showLabel: Boolean, val customLabel: String)
 
     private val spansMutex = Mutex()
+    private val initialUserId = userRepository.getSelectedUserInfo().id
+    private val selectedUserId: Flow<Int> =
+        userRepository.selectedUserInfo.map { it.id }.distinctUntilChanged()
     val defaultControlSpans: Map<String, AxQsSpan> = parseSpans(DEFAULT_SPANS_STRING)
     val defaultControls: List<String> = DEFAULT_CONTROLS_LIST
 
     val photoFrames: StateFlow<Map<AxQsLayout, LunarisQsPhotoFrame>> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
                     .observerFlow(
-                        user.id,
+                        userId,
                         *AxQsLayout.entries.map(LunarisQsPhotoFrame::settingKey).toTypedArray(),
                     )
                     .onStart { emit(Unit) }
@@ -97,34 +102,36 @@ constructor(
                             LunarisQsPhotoFrame.fromJson(
                                 secureSettings.getStringForUser(
                                     LunarisQsPhotoFrame.settingKey(layout),
-                                    user.id,
+                                    userId,
                                 ),
-                                user.id,
+                                userId,
                             )
                         }
                     }
             }
+            .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
 
     val appWidgets: StateFlow<Map<LunarisQsWidgetKey, LunarisQsWidget>> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
                     .observerFlow(
-                        user.id,
+                        userId,
                         *LunarisQsWidgetKey.entries.map { it.settingKey }.toTypedArray(),
                     )
                     .onStart { emit(Unit) }
                     .map {
                         LunarisQsWidgetKey.entries.associateWith { key ->
                             LunarisQsWidget.fromJson(
-                                secureSettings.getStringForUser(key.settingKey, user.id),
-                                user.id,
+                                secureSettings.getStringForUser(key.settingKey, userId),
+                                userId,
                             )
                         }
                     }
             }
+            .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
 
@@ -162,10 +169,10 @@ constructor(
     val splitShadeControlPositions: StateFlow<Map<String, AxQsGridPosition>> = positionsSetting(SPLIT_SHADE_CONTROL_POSITIONS)
 
     val panelMode: StateFlow<AxQsPanelMode> =
-        userRepository.selectedUserInfo.flatMapLatest { user ->
-            systemSettings.observerFlow(user.id, Settings.System.QS_SPLIT_SHADE)
+        selectedUserId.flatMapLatest { userId ->
+            systemSettings.observerFlow(userId, Settings.System.QS_SPLIT_SHADE)
                 .onStart { emit(Unit) }
-                .map { systemSettings.getIntForUser(Settings.System.QS_SPLIT_SHADE, 0, user.id) }
+                .map { systemSettings.getIntForUser(Settings.System.QS_SPLIT_SHADE, 0, userId) }
         }.flowOn(backgroundDispatcher)
             .map(AxQsPanelMode::fromSetting)
             .distinctUntilChanged()
@@ -173,18 +180,18 @@ constructor(
                 applicationScope,
                 SharingStarted.Eagerly,
                 AxQsPanelMode.fromSetting(systemSettings.getIntForUser(
-                    Settings.System.QS_SPLIT_SHADE, 0, userRepository.getSelectedUserInfo().id
+                    Settings.System.QS_SPLIT_SHADE, 0, initialUserId
                 )),
             )
 
     val splitNotificationEnabled: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
-                systemSettings.observerFlow(user.id, Settings.System.QS_SPLIT_NOTIFICATION)
+        selectedUserId
+            .flatMapLatest { userId ->
+                systemSettings.observerFlow(userId, Settings.System.QS_SPLIT_NOTIFICATION)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
-                            Settings.System.QS_SPLIT_NOTIFICATION, 1, user.id
+                            Settings.System.QS_SPLIT_NOTIFICATION, 1, userId
                         ) != 0
                     }
             }
@@ -196,7 +203,7 @@ constructor(
                 systemSettings.getIntForUser(
                     Settings.System.QS_SPLIT_NOTIFICATION,
                     1,
-                    userRepository.getSelectedUserInfo().id,
+                    initialUserId,
                 ) != 0,
             )
 
@@ -238,19 +245,14 @@ constructor(
         boolSetting(
             COMPACT_STYLE,
             default = false,
-            initialValue =
-                secureSettings.getIntForUser(
-                    COMPACT_STYLE, 0, userRepository.getSelectedUserInfo().id
-                ) != 0,
+            initialValue = secureSettings.getIntForUser(COMPACT_STYLE, 0, initialUserId) != 0,
         )
     val independentLandscapeLayout: StateFlow<Boolean> =
         boolSetting(
             INDEPENDENT_LANDSCAPE_LAYOUT,
             default = true,
             initialValue =
-                secureSettings.getIntForUser(
-                    INDEPENDENT_LANDSCAPE_LAYOUT, 1, userRepository.getSelectedUserInfo().id
-                ) != 0,
+                secureSettings.getIntForUser(INDEPENDENT_LANDSCAPE_LAYOUT, 1, initialUserId) != 0,
         )
     val sharedQqsRows: StateFlow<Int> =
         intSetting(SHARED_QQS_ROWS, 2)
@@ -260,9 +262,7 @@ constructor(
     val showWeather: StateFlow<Boolean> = boolSetting(SHOW_WEATHER, true)
 
     val carrierLabelSettings: StateFlow<CarrierLabelSettings?> =
-        userRepository.selectedUserInfo
-            .map { it.id }
-            .distinctUntilChanged()
+        selectedUserId
             .flatMapLatest { userId ->
                 secureSettings
                     .observerFlow(userId, SHOW_CARRIER_LABEL, CUSTOM_CARRIER_LABEL)
@@ -288,13 +288,13 @@ constructor(
             )
 
     val showDataUsage: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
-                systemSettings.observerFlow(user.id, Settings.System.QS_SHOW_DATA_USAGE_TILE)
+        selectedUserId
+            .flatMapLatest { userId ->
+                systemSettings.observerFlow(userId, Settings.System.QS_SHOW_DATA_USAGE_TILE)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
-                            Settings.System.QS_SHOW_DATA_USAGE_TILE, 1, user.id
+                            Settings.System.QS_SHOW_DATA_USAGE_TILE, 1, userId
                         ) == 1
                     }
             }
@@ -306,7 +306,7 @@ constructor(
                 systemSettings.getIntForUser(
                     Settings.System.QS_SHOW_DATA_USAGE_TILE,
                     1,
-                    userRepository.getSelectedUserInfo().id,
+                    initialUserId,
                 ) == 1,
         )
     val autoHideTilePageIndicator: StateFlow<Boolean> =
@@ -322,7 +322,7 @@ constructor(
                     secureSettings.getIntForUser(
                         SHOW_NOTIFICATION_MEDIA,
                         LunarisQsNotificationMediaStyle.ONE_UI.settingValue,
-                        userRepository.getSelectedUserInfo().id,
+                        initialUserId,
                     )
                 ),
             )
@@ -334,7 +334,7 @@ constructor(
                 secureSettings.getIntForUser(
                     NOTIFICATION_MEDIA_STATUS_GLOW,
                     1,
-                    userRepository.getSelectedUserInfo().id,
+                    initialUserId,
                 ) != 0,
         )
     val mediaTileStatusGlow: StateFlow<Boolean> = boolSetting(MEDIA_TILE_STATUS_GLOW, false)
@@ -352,16 +352,16 @@ constructor(
     val iconOnlyActiveColor: StateFlow<Boolean> = boolSetting(ICON_ONLY_ACTIVE_COLOR, false)
 
     val fullColorDualTargetTiles: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, Settings.System.DUAL_TARGET_TILE_STYLE)
+                    .observerFlow(userId, Settings.System.DUAL_TARGET_TILE_STYLE)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
                             Settings.System.DUAL_TARGET_TILE_STYLE,
                             0,
-                            user.id,
+                            userId,
                         ) == 1
                     }
             }
@@ -370,11 +370,11 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     val gradientSettings: StateFlow<LunarisQsGradientSettings> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
                     .observerFlow(
-                        user.id,
+                        userId,
                         GRADIENT_ENABLED,
                         GRADIENT_SLIDER_ONLY,
                         GRADIENT_COLOR_MODE,
@@ -387,23 +387,23 @@ constructor(
                     .map {
                         LunarisQsGradientSettings(
                             enabled =
-                                secureSettings.getIntForUser(GRADIENT_ENABLED, 0, user.id) != 0,
+                                secureSettings.getIntForUser(GRADIENT_ENABLED, 0, userId) != 0,
                             sliderOnly =
-                                secureSettings.getIntForUser(GRADIENT_SLIDER_ONLY, 0, user.id) != 0,
+                                secureSettings.getIntForUser(GRADIENT_SLIDER_ONLY, 0, userId) != 0,
                             colorMode =
                                 secureSettings
-                                    .getIntForUser(GRADIENT_COLOR_MODE, 0, user.id)
+                                    .getIntForUser(GRADIENT_COLOR_MODE, 0, userId)
                                     .coerceIn(0, 1),
                             autoStyle =
                                 secureSettings
-                                    .getIntForUser(GRADIENT_AUTO_STYLE, 0, user.id)
+                                    .getIntForUser(GRADIENT_AUTO_STYLE, 0, userId)
                                     .coerceIn(0, 1),
                             rotation =
                                 secureSettings
-                                    .getIntForUser(GRADIENT_ROTATION, 0, user.id)
+                                    .getIntForUser(GRADIENT_ROTATION, 0, userId)
                                     .coerceIn(0, 360),
-                            startColor = optionalColorSetting(GRADIENT_START_COLOR, user.id),
-                            endColor = optionalColorSetting(GRADIENT_END_COLOR, user.id),
+                            startColor = optionalColorSetting(GRADIENT_START_COLOR, userId),
+                            endColor = optionalColorSetting(GRADIENT_END_COLOR, userId),
                         )
                     }
             }
@@ -412,20 +412,21 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsGradientSettings())
 
     val tileRimSettings: StateFlow<LunarisQsRimSettings> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 val options = LunarisQsRimOption.entries
                 val keys = options.map { it.key }.toTypedArray()
-                secureSettings.observerFlow(user.id, *keys)
+                secureSettings.observerFlow(userId, *keys)
                     .onStart { emit(Unit) }
                     .map {
                         LunarisQsRimSettings(
                             options.associateWith {
-                                secureSettings.getIntForUser(it.key, it.default, user.id)
+                                secureSettings.getIntForUser(it.key, it.default, userId)
                             }
                         )
                     }
             }
+            .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsRimSettings())
 
@@ -433,11 +434,11 @@ constructor(
         putInt(option.key, value.coerceIn(option.range))
 
     val tileBackgroundGradientSettings: StateFlow<LunarisQsTileBackgroundGradientSettings> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
                     .observerFlow(
-                        user.id,
+                        userId,
                         TILE_BG_GRADIENT_ENABLED,
                         TILE_BG_GRADIENT_NOTIFICATIONS,
                         TILE_BG_GRADIENT_COLOR_MODE,
@@ -453,27 +454,27 @@ constructor(
                                 secureSettings.getIntForUser(
                                     TILE_BG_GRADIENT_ENABLED,
                                     0,
-                                    user.id,
+                                    userId,
                                 ) != 0,
                             colorMode =
                                 secureSettings
-                                    .getIntForUser(TILE_BG_GRADIENT_COLOR_MODE, 0, user.id)
+                                    .getIntForUser(TILE_BG_GRADIENT_COLOR_MODE, 0, userId)
                                     .coerceIn(0, 1),
                             autoStyle =
                                 secureSettings
-                                    .getIntForUser(TILE_BG_GRADIENT_AUTO_STYLE, 0, user.id)
+                                    .getIntForUser(TILE_BG_GRADIENT_AUTO_STYLE, 0, userId)
                                     .coerceIn(0, 1),
                             rotation =
                                 secureSettings
-                                    .getIntForUser(TILE_BG_GRADIENT_ROTATION, 0, user.id)
+                                    .getIntForUser(TILE_BG_GRADIENT_ROTATION, 0, userId)
                                     .coerceIn(0, 360),
-                            startColor = optionalColorSetting(TILE_BG_GRADIENT_START_COLOR, user.id),
-                            endColor = optionalColorSetting(TILE_BG_GRADIENT_END_COLOR, user.id),
+                            startColor = optionalColorSetting(TILE_BG_GRADIENT_START_COLOR, userId),
+                            endColor = optionalColorSetting(TILE_BG_GRADIENT_END_COLOR, userId),
                             applyToNotifications =
                                 secureSettings.getIntForUser(
                                     TILE_BG_GRADIENT_NOTIFICATIONS,
                                     0,
-                                    user.id,
+                                    userId,
                                 ) != 0,
                         )
                     }
@@ -493,32 +494,32 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, AxQsTileStyle.PILL)
 
     val spacing: StateFlow<LunarisQsSpacing> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 val defaults = LunarisQsSpacing()
                 secureSettings
-                    .observerFlow(user.id, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET)
+                    .observerFlow(userId, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET)
                     .onStart { emit(Unit) }
                     .map {
                         LunarisQsSpacing(
                             tileGap =
                                 secureSettings
-                                    .getIntForUser(TILE_GAP, defaults.tileGap, user.id)
+                                    .getIntForUser(TILE_GAP, defaults.tileGap, userId)
                                     .coerceIn(LunarisQsSpacing.TILE_GAP_RANGE),
                             sidePadding =
                                 secureSettings
-                                    .getIntForUser(SIDE_PADDING, defaults.sidePadding, user.id)
+                                    .getIntForUser(SIDE_PADDING, defaults.sidePadding, userId)
                                     .coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE),
                             topPadding =
                                 secureSettings
-                                    .getIntForUser(TOP_PADDING, defaults.topPadding, user.id)
+                                    .getIntForUser(TOP_PADDING, defaults.topPadding, userId)
                                     .coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
                             headerTopOffset =
                                 secureSettings
                                     .getIntForUser(
                                         HEADER_TOP_OFFSET,
                                         defaults.headerTopOffset,
-                                        user.id,
+                                        userId,
                                     )
                                     .coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE),
                         )
@@ -560,14 +561,14 @@ constructor(
     val tileLabels: StateFlow<Map<AxQsGridLayout, Boolean>> = tileLabelSettings()
 
     val tileStacks: StateFlow<Map<AxQsLayout, Map<String, List<String>>>> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *STACK_KEYS.values.toTypedArray())
+                    .observerFlow(userId, *STACK_KEYS.values.toTypedArray())
                     .onStart { emit(Unit) }
                     .map {
                         STACK_KEYS.mapValues { (_, key) ->
-                            AxQsTileStacks.decode(secureSettings.getStringForUser(key, user.id))
+                            AxQsTileStacks.decode(secureSettings.getStringForUser(key, userId))
                         }
                     }
             }
@@ -576,15 +577,15 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
 
     val tileFolders: StateFlow<Map<AxQsLayout, Map<String, LunarisQsTileFolder>>> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *FOLDER_KEYS.values.toTypedArray())
+                    .observerFlow(userId, *FOLDER_KEYS.values.toTypedArray())
                     .onStart { emit(Unit) }
                     .map {
                         FOLDER_KEYS.mapValues { (_, key) ->
                             LunarisQsTileFolderController.decode(
-                                secureSettings.getStringForUser(key, user.id)
+                                secureSettings.getStringForUser(key, userId)
                             )
                         }
                     }
@@ -594,14 +595,14 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, emptyMap())
 
     val tileAnimationStyle: StateFlow<Int> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, Settings.System.QS_TILE_ANIMATION_STYLE)
+                    .observerFlow(userId, Settings.System.QS_TILE_ANIMATION_STYLE)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
-                            Settings.System.QS_TILE_ANIMATION_STYLE, 0, user.id
+                            Settings.System.QS_TILE_ANIMATION_STYLE, 0, userId
                         )
                     }
             }
@@ -610,13 +611,13 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, 0)
 
     val tileHapticEnabled: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, Settings.System.QS_TILE_HAPTIC)
+                    .observerFlow(userId, Settings.System.QS_TILE_HAPTIC)
                     .onStart { emit(Unit) }
                     .map {
-                        systemSettings.getIntForUser(Settings.System.QS_TILE_HAPTIC, 1, user.id) == 1
+                        systemSettings.getIntForUser(Settings.System.QS_TILE_HAPTIC, 1, userId) == 1
                     }
             }
             .distinctUntilChanged()
@@ -624,14 +625,14 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, true)
 
     val brightnessSliderHapticEnabled: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC)
+                    .observerFlow(userId, Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
-                            Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC, 1, user.id
+                            Settings.System.QS_BRIGHTNESS_SLIDER_HAPTIC, 1, userId
                         ) == 1
                     }
             }
@@ -640,14 +641,14 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, true)
 
     val volumeSliderHapticEnabled: StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, Settings.System.QS_VOLUME_SLIDER_HAPTIC)
+                    .observerFlow(userId, Settings.System.QS_VOLUME_SLIDER_HAPTIC)
                     .onStart { emit(Unit) }
                     .map {
                         systemSettings.getIntForUser(
-                            Settings.System.QS_VOLUME_SLIDER_HAPTIC, 1, user.id
+                            Settings.System.QS_VOLUME_SLIDER_HAPTIC, 1, userId
                         ) == 1
                     }
             }
@@ -656,12 +657,12 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, true)
 
     val headerClockStyle: StateFlow<Int> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 systemSettings
-                    .observerFlow(user.id, "qs_header_clock_style")
+                    .observerFlow(userId, "qs_header_clock_style")
                     .onStart { emit(Unit) }
-                    .map { systemSettings.getIntForUser("qs_header_clock_style", 0, user.id) }
+                    .map { systemSettings.getIntForUser("qs_header_clock_style", 0, userId) }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
@@ -980,22 +981,24 @@ constructor(
         }
 
         applicationScope.launch(backgroundDispatcher) {
-            valuesToSet.forEach { (key, value) ->
-                secureSettings.putStringForUser(key, value, null, false, userId, true)
-            }
-            EXTRA_PAGE_ORDER_KEYS.forEach { key ->
-                secureSettings.putStringForUser(key, null, null, false, userId, true)
+            spansMutex.withLock {
+                valuesToSet.forEach { (key, value) ->
+                    secureSettings.putStringForUser(key, value, null, false, userId, true)
+                }
+                EXTRA_PAGE_ORDER_KEYS.forEach { key ->
+                    secureSettings.putStringForUser(key, null, null, false, userId, true)
+                }
             }
         }
     }
 
     private fun orderSetting(key: String, default: String? = null): StateFlow<List<String>?> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, key)
+                    .observerFlow(userId, key)
                     .onStart { emit(Unit) }
-                    .map { parseOrder(secureSettings.getStringForUser(key, user.id) ?: default) }
+                    .map { parseOrder(secureSettings.getStringForUser(key, userId) ?: default) }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
@@ -1013,25 +1016,25 @@ constructor(
                 addAll(orderKeys)
             }.distinct().toTypedArray()
         val initial = if (default == DEFAULT_SPANS_STRING) defaultControlSpans else emptyMap()
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *observedKeys)
+                    .observerFlow(userId, *observedKeys)
                     .onStart { emit(Unit) }
                     .map {
                         val rawSpans =
                             if (key == SPLIT_SHADE_SPANS) {
                                 val inherited =
-                                    secureSettings.getStringForUser(LANDSCAPE_SPANS, user.id)
+                                    secureSettings.getStringForUser(LANDSCAPE_SPANS, userId)
                                         ?: DEFAULT_SPANS_STRING
-                                val current = secureSettings.getStringForUser(key, user.id)
+                                val current = secureSettings.getStringForUser(key, userId)
                                 listOfNotNull(inherited, current).joinToString(",")
                             } else {
-                                secureSettings.getStringForUser(key, user.id) ?: default
+                                secureSettings.getStringForUser(key, userId) ?: default
                             }
                         val order =
                             orderKeys.firstNotNullOfOrNull { orderKey ->
-                                secureSettings.getStringForUser(orderKey, user.id)
+                                secureSettings.getStringForUser(orderKey, userId)
                             }
                         parseSpans(rawSpans, order)
                     }
@@ -1044,16 +1047,16 @@ constructor(
     private fun positionsSetting(key: String): StateFlow<Map<String, AxQsGridPosition>> {
         val orderKeys = controlOrderKeys(key)
         val observedKeys = (listOf(key) + orderKeys).distinct().toTypedArray()
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *observedKeys)
+                    .observerFlow(userId, *observedKeys)
                     .onStart { emit(Unit) }
                     .map {
-                        val rawPositions = secureSettings.getStringForUser(key, user.id)
+                        val rawPositions = secureSettings.getStringForUser(key, userId)
                         val order =
                             orderKeys.firstNotNullOfOrNull { orderKey ->
-                                secureSettings.getStringForUser(orderKey, user.id)
+                                secureSettings.getStringForUser(orderKey, userId)
                             }
                         parsePositions(rawPositions, order)
                     }
@@ -1077,18 +1080,18 @@ constructor(
         }
 
     private fun intSetting(key: String, default: Int): Flow<Int> {
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, key)
+                    .observerFlow(userId, key)
                     .onStart { emit(Unit) }
-                    .map { secureSettings.getIntForUser(key, default, user.id) }
+                    .map { secureSettings.getIntForUser(key, default, userId) }
             }
             .flowOn(backgroundDispatcher)
     }
 
     private fun readMiuiAnimation(key: String): Boolean =
-        secureSettings.getIntForUser(key, 0, userRepository.getSelectedUserInfo().id) != 0
+        secureSettings.getIntForUser(key, 0, initialUserId) != 0
 
     private fun boolSetting(
         key: String,
@@ -1101,19 +1104,19 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, initialValue)
 
     private fun strokeStyleSetting(key: String): StateFlow<Boolean> =
-        userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, key, LEGACY_STROKE_STYLE)
+                    .observerFlow(userId, key, LEGACY_STROKE_STYLE)
                     .onStart { emit(Unit) }
-                    .map { readStrokeStyle(key, user.id) }
+                    .map { readStrokeStyle(key, userId) }
             }
             .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
             .stateIn(
                 applicationScope,
                 SharingStarted.Eagerly,
-                readStrokeStyle(key, userRepository.getSelectedUserInfo().id),
+                readStrokeStyle(key, initialUserId),
             )
 
     private fun strokeWidthSetting(key: String, default: Int): StateFlow<Int> =
@@ -1124,11 +1127,10 @@ constructor(
                 applicationScope,
                 SharingStarted.Eagerly,
                 secureSettings
-                    .getIntForUser(key, default, userRepository.getSelectedUserInfo().id)
+                    .getIntForUser(key, default, initialUserId)
                     .coerceIn(LunarisQsStrokeWidths.RANGE),
             )
 
-    // Keep the old shared value as a fallback until each stroke setting is changed independently.
     private fun readStrokeStyle(key: String, userId: Int): Boolean =
         secureSettings.getIntForUser(
             key,
@@ -1142,15 +1144,15 @@ constructor(
     ): StateFlow<Map<AxQsGridLayout, Int>> {
         val entries = layouts.map { it to keyForLayout(it) }
         val keys = entries.map { it.second }.toTypedArray()
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *keys)
+                    .observerFlow(userId, *keys)
                     .onStart { emit(Unit) }
                     .map {
                         buildMap {
                             entries.forEach { (layout, key) ->
-                                val value = secureSettings.getIntForUser(key, 0, user.id)
+                                val value = secureSettings.getIntForUser(key, 0, userId)
                                 if (value > 0) put(layout, value)
                             }
                         }
@@ -1163,17 +1165,17 @@ constructor(
 
     private fun tileLabelSettings(): StateFlow<Map<AxQsGridLayout, Boolean>> {
         val keys = TILE_LABEL_KEYS.values.toTypedArray()
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *keys)
+                    .observerFlow(userId, *keys)
                     .onStart { emit(Unit) }
                     .map {
                         TILE_LABEL_KEYS.mapValues { (layout, key) ->
                             secureSettings.getIntForUser(
                                 key,
                                 layout.showTileLabelsByDefault.toSetting(),
-                                user.id,
+                                userId,
                             ) != 0
                         }
                     }
@@ -1187,10 +1189,10 @@ constructor(
         StateFlow<Map<LunarisQsSliderKey, LunarisQsSliderStyle>> {
         val entries = SLIDER_KEYS.map { it to sliderStyleKey(it) }
         val keys = entries.map { it.second }.toTypedArray()
-        return userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+        return selectedUserId
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, *keys)
+                    .observerFlow(userId, *keys)
                     .onStart { emit(Unit) }
                     .map {
                         entries.associate { (slider, key) ->
@@ -1199,7 +1201,7 @@ constructor(
                                     secureSettings.getIntForUser(
                                         key,
                                         LunarisQsSliderStyle.M3_EXPRESSIVE.settingValue,
-                                        user.id,
+                                        userId,
                                     )
                                 )
                         }
@@ -1273,7 +1275,7 @@ constructor(
     ): Map<String, V> {
         val result = values.mapKeys { normalizeControlId(it.key) }.toMutableMap()
         val ids = order?.split(',')?.map(String::trim) ?: values.keys.toList()
-        listOf(AxQsControl.BRIGHTNESS, AxQsControl.VOLUME).forEach { control ->
+        NORMALIZED_SLIDER_CONTROLS.forEach { control ->
             val aliases = ids.filter { normalizeControlId(it) == control.id }
             val preferred =
                 aliases.firstOrNull { it == control.id }
@@ -1553,6 +1555,7 @@ constructor(
         const val LEGACY_VOLUME_HORIZONTAL_ID = "control:volume_horizontal"
         val LEGACY_HORIZONTAL_SLIDER_IDS =
             setOf(LEGACY_BRIGHTNESS_HORIZONTAL_ID, LEGACY_VOLUME_HORIZONTAL_ID)
+        val NORMALIZED_SLIDER_CONTROLS = listOf(AxQsControl.BRIGHTNESS, AxQsControl.VOLUME)
         const val LEGACY_RINGER_TILE_ID = "sound"
 
         const val DEFAULT_NETWORK_ID = "internet"

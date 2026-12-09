@@ -23,13 +23,8 @@ import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_INACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -380,98 +375,91 @@ fun ContentScope.AxTile(
                         ),
             ) {
                 val iconProvider: Context.() -> Icon = remember(icon) { { getAxTileIcon(icon = icon) } }
-                AnimatedContent(
-                    targetState = compact,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                    label = "AxTileLayout",
-                    modifier = Modifier.fillMaxSize(),
-                ) { isCompact ->
-                    Box(Modifier.fillMaxSize()) {
-                        if (isCompact) {
-                            val iconModifier =
-                                Modifier.align(Alignment.Center)
-                                    .thenIf(contentBounceable != null) {
-                                        Modifier.bounceScale {
-                                            contentBounceable!!.iconBounceScale
-                                        }
+                Box(Modifier.fillMaxSize()) {
+                    if (compact) {
+                        val iconModifier =
+                            Modifier.align(Alignment.Center)
+                                .thenIf(contentBounceable != null) {
+                                    Modifier.bounceScale {
+                                        contentBounceable!!.iconBounceScale
                                     }
-                            val weatherIcon =
-                                if (
-                                    tile.spec.spec == WeatherTile.TILE_SPEC &&
-                                        span == AxQsSpan.TileDefault
-                                ) {
-                                    iconProvider(LocalContext.current) as? Icon.Loaded
-                                } else {
-                                    null
                                 }
-                            if (weatherIcon != null) {
-                                val drawable = remember(weatherIcon.drawable, res) {
-                                    weatherIcon.drawable.constantState?.newDrawable(res)
-                                        ?: weatherIcon.drawable
-                                }
-                                Image(
-                                    painter = rememberDrawablePainter(drawable),
-                                    contentDescription = null,
-                                    modifier = iconModifier.size(compactIconSize),
-                                )
+                        val weatherIcon =
+                            if (
+                                tile.spec.spec == WeatherTile.TILE_SPEC &&
+                                    span == AxQsSpan.TileDefault
+                            ) {
+                                iconProvider(LocalContext.current) as? Icon.Loaded
                             } else {
-                                SmallTileContent(
-                                    iconProvider = iconProvider,
-                                    color = colors.icon,
-                                    size = { compactIconSize },
-                                    modifier = iconModifier,
-                                )
+                                null
                             }
+                        if (weatherIcon != null) {
+                            val drawable = remember(weatherIcon.drawable, res) {
+                                weatherIcon.drawable.constantState?.newDrawable(res)
+                                    ?: weatherIcon.drawable
+                            }
+                            Image(
+                                painter = rememberDrawablePainter(drawable),
+                                contentDescription = null,
+                                modifier = iconModifier.size(compactIconSize),
+                            )
                         } else {
-                            val iconShape =
-                                if (useDualTargetStyle) {
-                                    tileShape
-                                } else if (span.rows == 1) {
-                                    AxTileColorsDefaults.animateIconShapeAsState(uiState.state).value
-                                } else {
-                                    RoundedCornerShape(AxTileDefaults.InactiveCornerRadius)
-                                }
-                            val secondaryClick: (() -> Unit)? =
-                                {
-                                    if (hapticEnabled) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    }
-                                    tile.toggleClick()
-                                }
-                                .takeIf { isDualTarget && isClickable }
-                            AxLargeTileContent(
-                                label = uiState.label,
-                                secondaryLabel = uiState.secondaryLabel,
-                                labelsAtBottom =
-                                    networkTile && span.rows == 2 && span.columns in 1..2,
+                            SmallTileContent(
                                 iconProvider = iconProvider,
-                                sideDrawable = uiState.sideDrawable,
-                                showDialogIndicator = uiState.showDialogIndicator,
-                                deviceArtwork = deviceArtwork.takeIf { uiState.state == STATE_ACTIVE },
-                                centeredDeviceArtwork =
-                                    tile.spec.spec == "bt" &&
-                                        LocalLunarisQsBluetoothTileStyle.current ==
-                                            LunarisQsBluetoothTileStyle.CENTERED_ARTWORK,
-                                colors = colors,
-                                iconShape = iconShape,
-                                tileState = uiState.state,
-                                toggleClick = secondaryClick,
-                                toggleInteractionSource = toggleInteractionSource,
-                                onLongClick = longClick,
-                                accessibilityUiState = uiState.accessibilityUiState,
-                                squishiness = squishiness,
-                                span = span,
-                                isDualTarget = isDualTarget,
-                                isVisible = isVisible,
-                                textScale =
-                                    if (contentBounceable != null) {
-                                        { contentBounceable.textBounceScale }
-                                    } else {
-                                        { 1f }
-                                    },
-                                modifier = Modifier.fillMaxSize(),
+                                color = colors.icon,
+                                size = { compactIconSize },
+                                modifier = iconModifier,
                             )
                         }
+                    } else {
+                        val iconShape =
+                            if (useDualTargetStyle) {
+                                tileShape
+                            } else if (span.rows == 1) {
+                                AxTileColorsDefaults.animateIconShapeAsState(uiState.state).value
+                            } else {
+                                RoundedCornerShape(AxTileDefaults.InactiveCornerRadius)
+                            }
+                        val secondaryClick: (() -> Unit)? =
+                            {
+                                if (hapticEnabled) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                                tile.toggleClick()
+                            }
+                            .takeIf { isDualTarget && isClickable }
+                        AxLargeTileContent(
+                            label = uiState.label,
+                            secondaryLabel = uiState.secondaryLabel,
+                            labelsAtBottom =
+                                networkTile && span.rows == 2 && span.columns in 1..2,
+                            iconProvider = iconProvider,
+                            sideDrawable = uiState.sideDrawable,
+                            showDialogIndicator = uiState.showDialogIndicator,
+                            deviceArtwork = deviceArtwork.takeIf { uiState.state == STATE_ACTIVE },
+                            centeredDeviceArtwork =
+                                tile.spec.spec == "bt" &&
+                                    LocalLunarisQsBluetoothTileStyle.current ==
+                                        LunarisQsBluetoothTileStyle.CENTERED_ARTWORK,
+                            colors = colors,
+                            iconShape = iconShape,
+                            tileState = uiState.state,
+                            toggleClick = secondaryClick,
+                            toggleInteractionSource = toggleInteractionSource,
+                            onLongClick = longClick,
+                            accessibilityUiState = uiState.accessibilityUiState,
+                            squishiness = squishiness,
+                            span = span,
+                            isDualTarget = isDualTarget,
+                            isVisible = isVisible,
+                            textScale =
+                                if (contentBounceable != null) {
+                                    { contentBounceable.textBounceScale }
+                                } else {
+                                    { 1f }
+                                },
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
             }

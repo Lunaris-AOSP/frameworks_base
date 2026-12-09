@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.viewmodel
 
 import android.app.ActivityManager
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -36,6 +37,7 @@ val LocalLunarisFlashlightSliderViewModel =
         error("LunarisFlashlightSliderViewModel not provided")
     }
 
+@Immutable
 data class LunarisFlashlightSliderState(
     val available: Boolean,
     val enabled: Boolean,
@@ -76,6 +78,7 @@ constructor(
                         }
                     }
                 flashlightController.addCallback(callback)
+                trySend(readState())
                 awaitClose { flashlightController.removeCallback(callback) }
             }
             .distinctUntilChanged()

@@ -224,13 +224,13 @@ constructor(
             source =
                 combine(shadeRepository.legacyShadeTracking, shadeRepository.legacyQsTracking) {
                     shadeTracking, qsTracking -> shadeTracking || qsTracking
-                },
+                }.distinctUntilChanged(),
         )
     private val photoUserId by
         hydrator.hydratedStateOf(
             traceName = "photoUserId",
             initialValue = userRepository.getSelectedUserInfo().id,
-            source = userRepository.selectedUserInfo.map { it.id },
+            source = userRepository.selectedUserInfo.map { it.id }.distinctUntilChanged(),
         )
     private val photoFrames by
         hydrator.hydratedStateOf(
@@ -375,9 +375,9 @@ constructor(
             traceName = "screenWidthDp",
             initialValue = context.resources.configuration.screenWidthDp,
             source =
-                configurationInteractor.configurationValues.map { configuration ->
-                    configuration.screenWidthDp
-                },
+                configurationInteractor.configurationValues
+                    .map { configuration -> configuration.screenWidthDp }
+                    .distinctUntilChanged(),
         )
     private val isLandscape by
         hydrator.hydratedStateOf(
@@ -385,9 +385,11 @@ constructor(
             initialValue =
                 context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
             source =
-                configurationInteractor.configurationValues.map { configuration ->
-                    configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                },
+                configurationInteractor.configurationValues
+                    .map { configuration ->
+                        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    }
+                    .distinctUntilChanged(),
         )
     val defaultTileSpecs: List<String>
         get() = defaultTileIds
@@ -1060,7 +1062,7 @@ constructor(
     }
 
     fun setSpan(id: String, span: AxQsSpan, layout: AxQsLayout, columns: Int) {
-        val control = AxQsControl.entries.firstOrNull { it.id == id }
+        val control = AxQsControl.fromId(id)
         repository.setSpan(
             id,
             if (LunarisQsTileFolderController.isFolderId(id)) {
@@ -1229,7 +1231,19 @@ constructor(
             defaultControls = defaultControls,
             defaultTiles = defaultTiles,
         )
-        LunarisQsWidgetKey.entries.forEach { removeAppWidget(it.layout, it.control) }
+        val currentUserId = userRepository.getSelectedUserInfo().id
+        val widgets = repository.appWidgets.value
+        LunarisQsWidgetKey.entries.forEach { key ->
+            val widget = widgets[key]
+            if (
+                widget == null ||
+                    widget.userId != currentUserId ||
+                    widget.isConfigured ||
+                    !widget.showBackground
+            ) {
+                removeAppWidget(key.layout, key.control)
+            }
+        }
     }
 
     override suspend fun onActivated(): Nothing = hydrator.activate()
@@ -1301,7 +1315,7 @@ constructor(
     }
 
     private fun sectionForLegacyId(id: String, layout: AxQsLayout): AxQsGridSection {
-        AxQsControl.entries.firstOrNull { it.id == id }?.let { control ->
+        AxQsControl.fromId(id)?.let { control ->
             return if (control.canUseTileGrid) {
                 AxQsGridSection.TILES
             } else {

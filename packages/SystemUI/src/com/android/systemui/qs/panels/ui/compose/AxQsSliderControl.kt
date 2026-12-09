@@ -76,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -296,6 +297,11 @@ private val AxSliderThumbTrackGap = 6.dp
 private val AxSliderIconSize = 20.dp
 private val AxSliderPercentageSize = DpSize(48.dp, 24.dp)
 private val AxSliderReadoutGap = 8.dp
+private val AxSliderReadoutAnimationSpec =
+    spring<Dp>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
 private const val SLIDER_CORNER_DIVISOR = 3.333f
 
 internal fun axQsSliderTrackHeight(availableHeight: Dp): Dp =
@@ -389,7 +395,15 @@ internal fun AxQsSlider(
     val sliderScale = sliderHeight / AxSliderTrackHeight
     val fraction = axQsSliderPercentage(value, valueRange) / 100f
     val fluidAnimation = LocalFluidSliderAnimation.current
-    val waveState = rememberFluidSliderWaveState(fraction = fraction, enabled = fluidAnimation)
+    val elementMotion = LocalLunarisQsElementMotion.current
+    val waveVisible =
+        remember(elementMotion) { { (elementMotion?.expansion?.invoke() ?: 1f) > 0.01f } }
+    val waveState =
+        rememberFluidSliderWaveState(
+            fraction = fraction,
+            enabled = fluidAnimation,
+            isVisible = waveVisible,
+        )
     if (sliderStyle.usesPlatformSlider) {
         val strokeStyle = LocalLunarisQsSliderStrokeStyle.current
         val strokeWidth = LocalLunarisQsSliderStrokeWidth.current * sliderScale
@@ -452,15 +466,23 @@ internal fun AxQsSlider(
                             val startCorner =
                                 rimRadius
                                     ?: if (roundedSquare) AxQsControlCornerRadius else trackHeight / 2
-                            val indicatorShape = RoundedCornerShape(
-                                topStart = startCorner,
-                                bottomStart = startCorner,
-                                topEnd = if (flatFill) 0.dp else cornerRadius,
-                                bottomEnd = if (flatFill) 0.dp else cornerRadius,
-                            )
+                            val indicatorShape =
+                                remember(startCorner, flatFill, cornerRadius) {
+                                    RoundedCornerShape(
+                                        topStart = startCorner,
+                                        bottomStart = startCorner,
+                                        topEnd = if (flatFill) 0.dp else cornerRadius,
+                                        bottomEnd = if (flatFill) 0.dp else cornerRadius,
+                                    )
+                                }
                             val gradientAlpha = if (!enabled) 0.38f else if (active) 1f else 0.7f
-                            val fillBrush = activeTrackBrush ?: SolidColor(indicatorColor)
+                            val fillBrush =
+                                remember(activeTrackBrush, indicatorColor) {
+                                    activeTrackBrush ?: SolidColor(indicatorColor)
+                                }
                             val fillAlpha = if (activeTrackBrush != null) gradientAlpha else 1f
+                            val fillAlphaState = rememberUpdatedState(fillAlpha)
+                            val fillAlphaProvider = remember { { fillAlphaState.value } }
                             Box(
                                 when {
                                     fluidAnimation ->
@@ -468,14 +490,14 @@ internal fun AxQsSlider(
                                             waveState = waveState,
                                             brush = fillBrush,
                                             insetWidth = if (strokeStyle) strokeWidth else 0.dp,
-                                            alpha = { fillAlpha },
+                                            alpha = fillAlphaProvider,
                                         )
                                     strokeStyle ->
                                         indicatorModifier.lunarisQsInsetBackground(
                                             brush = fillBrush,
                                             shape = indicatorShape,
                                             insetWidth = strokeWidth,
-                                            alpha = { fillAlpha },
+                                            alpha = fillAlphaProvider,
                                         )
                                     else ->
                                         indicatorModifier
@@ -570,12 +592,30 @@ internal fun AxQsSlider(
                 val fluidClipPath = remember { Path() }
                 val fluidFillPath = remember { Path() }
                 val trackBorderShape = remember(trackCornerSize) { RoundedCornerShape(trackCornerSize) }
-                val trackGap: DrawScope.() -> ClosedFloatingPointRange<Float> = {
-                    val fraction = sliderState.coercedValueAsFraction
-                    val center = size.width * (if (isRtl) 1f - fraction else fraction)
-                    val gap = thumbSize.width.toPx() / 2f + AxSliderThumbTrackGap.toPx()
-                    (center - gap)..(center + gap)
-                }
+                val trackGap: DrawScope.() -> ClosedFloatingPointRange<Float> =
+                    remember(sliderState, isRtl, thumbSize) {
+                        {
+                            val coercedFraction = sliderState.coercedValueAsFraction
+                            val center =
+                                size.width * (if (isRtl) 1f - coercedFraction else coercedFraction)
+                            val gap = thumbSize.width.toPx() / 2f + AxSliderThumbTrackGap.toPx()
+                            (center - gap)..(center + gap)
+                        }
+                    }
+                val fluidFillBrush =
+                    remember(activeTrackBrush, enabled, activeTrackColor, colors.disabledActiveTrackColor) {
+                        activeTrackBrush
+                            ?: SolidColor(
+                                if (enabled) activeTrackColor
+                                else colors.disabledActiveTrackColor
+                            )
+                    }
+                val fluidFillAlpha =
+                    if (activeTrackBrush != null) {
+                        if (!enabled) 0.38f else if (active) 1f else 0.7f
+                    } else {
+                        1f
+                    }
                 SliderTrack(
                     sliderState = sliderState,
                     isEnabled = enabled,
@@ -606,22 +646,10 @@ internal fun AxQsSlider(
                             )
                             .then(
                                 if (fluidAnimation) {
-                                    Modifier.drawWithContent {
-                                        drawContent()
-                                        val coercedFraction = sliderState.coercedValueAsFraction
+                                    Modifier.drawWithCache {
                                         val thumbHalfPx = thumbSize.width.toPx() / 2f
                                         val gapPx = AxSliderThumbTrackGap.toPx()
-                                        val thumbCenter =
-                                            size.width *
-                                                (if (isRtl) 1f - coercedFraction else coercedFraction)
-                                        val edgeX =
-                                            if (isRtl) {
-                                                (thumbCenter + thumbHalfPx + gapPx)
-                                                    .coerceIn(0f, size.width)
-                                            } else {
-                                                (thumbCenter - thumbHalfPx - gapPx)
-                                                    .coerceIn(0f, size.width)
-                                            }
+                                        val guardInsetPx = 1.dp.toPx()
                                         val cornerPx =
                                             trackCornerSize.toPx().coerceIn(0f, size.height / 2f)
                                         fluidClipPath.rewind()
@@ -634,46 +662,53 @@ internal fun AxQsSlider(
                                                 cornerRadius = CornerRadius(cornerPx, cornerPx),
                                             )
                                         )
-                                        val thumbGuardLeft =
-                                            if (isRtl) {
-                                                (thumbCenter + thumbHalfPx + 1.dp.toPx())
-                                                    .coerceIn(0f, size.width)
-                                            } else {
-                                                0f
-                                            }
-                                        val thumbGuardRight =
-                                            if (isRtl) {
-                                                size.width
-                                            } else {
-                                                (thumbCenter - thumbHalfPx - 1.dp.toPx())
-                                                    .coerceIn(0f, size.width)
-                                            }
-                                        val fillBrush =
-                                            activeTrackBrush
-                                                ?: SolidColor(
-                                                    if (enabled) activeTrackColor
-                                                    else colors.disabledActiveTrackColor
-                                                )
-                                        val fillAlpha =
-                                            if (activeTrackBrush != null) {
-                                                if (!enabled) 0.38f else if (active) 1f else 0.7f
-                                            } else {
-                                                1f
-                                            }
-                                        clipPath(fluidClipPath) {
-                                            clipRect(left = thumbGuardLeft, right = thumbGuardRight) {
-                                                drawFluidSliderFill(
-                                                    path = fluidFillPath,
-                                                    brush = fillBrush,
-                                                    alpha = fillAlpha,
-                                                    startX = if (isRtl) size.width else 0f,
-                                                    edgeX = edgeX,
-                                                    top = 0f,
-                                                    bottom = size.height,
-                                                    isRtl = isRtl,
-                                                    bend = waveState.bend,
-                                                    slosh = waveState.slosh,
-                                                )
+                                        onDrawWithContent {
+                                            drawContent()
+                                            val coercedFraction = sliderState.coercedValueAsFraction
+                                            val thumbCenter =
+                                                size.width *
+                                                    (if (isRtl) 1f - coercedFraction
+                                                    else coercedFraction)
+                                            val edgeX =
+                                                if (isRtl) {
+                                                    (thumbCenter + thumbHalfPx + gapPx)
+                                                        .coerceIn(0f, size.width)
+                                                } else {
+                                                    (thumbCenter - thumbHalfPx - gapPx)
+                                                        .coerceIn(0f, size.width)
+                                                }
+                                            val thumbGuardLeft =
+                                                if (isRtl) {
+                                                    (thumbCenter + thumbHalfPx + guardInsetPx)
+                                                        .coerceIn(0f, size.width)
+                                                } else {
+                                                    0f
+                                                }
+                                            val thumbGuardRight =
+                                                if (isRtl) {
+                                                    size.width
+                                                } else {
+                                                    (thumbCenter - thumbHalfPx - guardInsetPx)
+                                                        .coerceIn(0f, size.width)
+                                                }
+                                            clipPath(fluidClipPath) {
+                                                clipRect(
+                                                    left = thumbGuardLeft,
+                                                    right = thumbGuardRight,
+                                                ) {
+                                                    drawFluidSliderFill(
+                                                        path = fluidFillPath,
+                                                        brush = fluidFillBrush,
+                                                        alpha = fluidFillAlpha,
+                                                        startX = if (isRtl) size.width else 0f,
+                                                        edgeX = edgeX,
+                                                        top = 0f,
+                                                        bottom = size.height,
+                                                        isRtl = isRtl,
+                                                        bend = waveState.bend,
+                                                        slosh = waveState.slosh,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -753,11 +788,6 @@ private fun BoxScope.AxQsSliderReadout(
         val activeEnd = (thumbPosition - trackGap).coerceIn(0.dp, maxWidth)
         val inactiveStart = (thumbPosition + trackGap).coerceIn(0.dp, maxWidth)
         val iconAtStart = vertical || percentage == null
-        val animationSpec =
-            spring<Dp>(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            )
         val iconCenter =
             animateDpAsState(
                 targetValue =
@@ -770,7 +800,7 @@ private fun BoxScope.AxQsSliderReadout(
                         inactiveStart = inactiveStart,
                         gap = readoutGap,
                     ),
-                animationSpec = animationSpec,
+                animationSpec = AxSliderReadoutAnimationSpec,
                 label = "AxQsSliderIconPosition",
             )
         val percentageCenter =
@@ -786,7 +816,7 @@ private fun BoxScope.AxQsSliderReadout(
                             inactiveStart = inactiveStart,
                             gap = readoutGap,
                         ),
-                    animationSpec = animationSpec,
+                    animationSpec = AxSliderReadoutAnimationSpec,
                     label = "AxQsSliderPercentagePosition",
                 )
             } else null
@@ -868,24 +898,40 @@ private fun BoxScope.AxQsSliderReadout(
                 icon(Modifier.fillMaxSize().rotate(if (vertical) 90f else 0f))
             }
         }
-        val contentModifier: (Boolean) -> Modifier = { activeTrack ->
-            Modifier.fillMaxSize().drawWithContent {
-                val fill = activeEnd.toPx().coerceIn(0f, size.width)
-                val boundary = if (rtl) size.width - fill else fill
-                val drawLeft = activeTrack != rtl
-                clipRect(
-                    left = if (drawLeft) 0f else boundary,
-                    right = if (drawLeft) boundary else size.width,
-                ) {
-                    this@drawWithContent.drawContent()
+        val activeEndState = rememberUpdatedState(activeEnd)
+        val inactiveModifier =
+            remember(rtl) {
+                Modifier.fillMaxSize().drawWithContent {
+                    val fill = activeEndState.value.toPx().coerceIn(0f, size.width)
+                    val boundary = if (rtl) size.width - fill else fill
+                    val drawLeft = rtl
+                    clipRect(
+                        left = if (drawLeft) 0f else boundary,
+                        right = if (drawLeft) boundary else size.width,
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
                 }
             }
-        }
+        val activeModifier =
+            remember(rtl) {
+                Modifier.fillMaxSize().drawWithContent {
+                    val fill = activeEndState.value.toPx().coerceIn(0f, size.width)
+                    val boundary = if (rtl) size.width - fill else fill
+                    val drawLeft = !rtl
+                    clipRect(
+                        left = if (drawLeft) 0f else boundary,
+                        right = if (drawLeft) boundary else size.width,
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }
         CompositionLocalProvider(LocalContentColor provides inactiveColor.copy(alpha = alpha)) {
-            Box(contentModifier(false), content = content)
+            Box(inactiveModifier, content = content)
         }
         CompositionLocalProvider(LocalContentColor provides activeColor.copy(alpha = alpha)) {
-            Box(contentModifier(true), content = content)
+            Box(activeModifier, content = content)
         }
     }
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.res.R
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 @Composable
@@ -79,18 +80,7 @@ internal fun AxTileStack(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val canScroll = swipeEnabled && pageKeys.size > 1
-    val scrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset = Offset(0f, available.y)
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                Velocity(0f, available.y)
-        }
-    }
+    val scrollBoundary = remember { AxTileStackScrollBoundary() }
     val previousLabel = stringResource(R.string.lunaris_qs_stack_previous)
     val nextLabel = stringResource(R.string.lunaris_qs_stack_next)
     val pageDescription =
@@ -103,16 +93,51 @@ internal fun AxTileStack(
             .clip(shape)
             .then(
                 if (canScroll) {
-                    Modifier.nestedScroll(scrollConnection).pointerInput(view) {
+                    Modifier.nestedScroll(scrollBoundary.connection).pointerInput(view, pagerState) {
+                        val touchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                            val down =
+                                awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Main,
+                                )
+                            scrollBoundary.scrolledThisGesture = false
+                            val downPos = down.position
+                            val wasScrollingAtDown = pagerState.isScrollInProgress
+                            val canForwardAtDown = pagerState.canScrollForward
+                            val canBackwardAtDown = pagerState.canScrollBackward
+                            var decided = false
+                            var disallow = true
                             view.parent?.requestDisallowInterceptTouchEvent(true)
                             try {
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Final)
+                                    if (!decided) {
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change != null) {
+                                            val dx = change.position.x - downPos.x
+                                            val dy = change.position.y - downPos.y
+                                            if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                                                decided = true
+                                                val canPagerHandle =
+                                                    wasScrollingAtDown ||
+                                                        (abs(dy) >= abs(dx) &&
+                                                            ((dy < 0f && canForwardAtDown) ||
+                                                                (dy > 0f && canBackwardAtDown)))
+                                                if (!canPagerHandle) {
+                                                    disallow = false
+                                                    view.parent?.requestDisallowInterceptTouchEvent(
+                                                        false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 } while (event.changes.any { it.pressed })
                             } finally {
-                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                                if (disallow) {
+                                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                                }
                             }
                         }
                     }
@@ -227,4 +252,37 @@ internal fun AxTileStackPlaceholder(modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private class AxTileStackScrollBoundary {
+    var scrolledThisGesture = false
+    val connection =
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) {
+                    scrolledThisGesture = true
+                }
+                return if (scrolledThisGesture && available.y != 0f) {
+                    Offset(0f, available.y)
+                } else {
+                    Offset.Zero
+                }
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity {
+                if (consumed.y != 0f) {
+                    scrolledThisGesture = true
+                }
+                val absorb = scrolledThisGesture && available.y != 0f
+                scrolledThisGesture = false
+                return if (absorb) Velocity(0f, available.y) else Velocity.Zero
+            }
+        }
 }

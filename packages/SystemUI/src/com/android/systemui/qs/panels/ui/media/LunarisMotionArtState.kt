@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.systemui.media.remedia.motionart.LunarisMotionArt
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun rememberLunarisMotionArtFile(
@@ -38,11 +40,23 @@ internal fun rememberLunarisMotionArtFile(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var file by remember(context, artist, title) { mutableStateOf<File?>(null) }
+    var resolved by remember(context, artist, title) { mutableStateOf(false) }
     LaunchedEffect(context, lifecycleOwner, artist, title, enabled) {
-        file = null
         if (!enabled || artist.isNullOrBlank() || title.isNullOrBlank()) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val cached = file
+            val stillExists =
+                if (resolved && cached != null) {
+                    withContext(Dispatchers.IO) { cached.exists() }
+                } else {
+                    false
+                }
+            if (stillExists) return@repeatOnLifecycle
+            if (cached != null) {
+                file = null
+            }
             file = LunarisMotionArt.find(context, artist, title)
+            resolved = true
         }
     }
     return if (enabled) file else null

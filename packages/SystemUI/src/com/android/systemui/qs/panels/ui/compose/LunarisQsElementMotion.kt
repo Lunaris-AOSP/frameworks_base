@@ -52,13 +52,20 @@ internal fun Modifier.qsTouchBounds(): Modifier {
 }
 
 @Composable
-internal fun qsPanelSwipeOverflow(): Dp {
+internal fun rememberQsPanelSwipeOverflowState(): State<Dp> {
     val motion = LocalLunarisQsElementMotion.current
-    val swiping by remember(motion) { derivedStateOf { (motion?.swipeProgress?.invoke() ?: -1f) >= 0f } }
-    return if (swiping && motion != null) {
-        with(LocalDensity.current) { (motion.panelWidth() * 0.25f).toDp() }
-    } else 0.dp
+    val density = LocalDensity.current
+    return remember(motion, density) {
+        derivedStateOf {
+            if (motion != null && motion.swipeProgress() >= 0f) {
+                with(density) { (motion.panelWidth() * 0.25f).toDp() }
+            } else 0.dp
+        }
+    }
 }
+
+@Composable
+internal fun qsPanelSwipeOverflow(): Dp = rememberQsPanelSwipeOverflowState().value
 
 @Composable
 internal fun rememberQsMiuiEntranceOverflowState(): State<Dp> {

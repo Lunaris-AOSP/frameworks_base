@@ -71,8 +71,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -106,8 +104,12 @@ import com.android.systemui.shade.ui.composable.ShadeHeader
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.util.icuMessageFormat
 import com.android.internal.util.lunaris.OmniJawsClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun <T> ContentScope.AxQQS(
@@ -215,11 +217,9 @@ internal fun <T> ContentScope.AxQS(
 ) {
     val pagerState = rememberAxQsTilePagerState(tileItems, tileColumns, tileRows)
     val elementMotion = LocalLunarisQsElementMotion.current
-    val swipeOverflow = qsPanelSwipeOverflow()
+    val swipeOverflowState = rememberQsPanelSwipeOverflowState()
     val entranceOverflowState = rememberQsMiuiEntranceOverflowState()
     val overScrollOverflowState = rememberQsOverScrollOverflowState()
-    val entranceOverflow = entranceOverflowState.value
-    val scrollOverflow = maxOf(swipeOverflow, entranceOverflow)
     val edgeOverflow =
         rememberQsScrollEdgeOverflow(
             scrollState,
@@ -250,8 +250,14 @@ internal fun <T> ContentScope.AxQS(
                     Modifier.fillMaxSize()
                         .qsTouchBounds()
                         .dynamicPadding(
-                            start = { -scrollOverflow.roundToPx() },
-                            end = { -scrollOverflow.roundToPx() },
+                            start = {
+                                -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                    .roundToPx()
+                            },
+                            end = {
+                                -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                    .roundToPx()
+                            },
                             top = { -edgeOverflow.top.value.roundToPx() },
                             bottom = { -edgeOverflow.bottom.value.roundToPx() },
                         )
@@ -263,8 +269,15 @@ internal fun <T> ContentScope.AxQS(
                     modifier =
                         Modifier.fillMaxWidth()
                             .heightIn(min = minContentHeight)
-                            .padding(start = scrollOverflow, end = scrollOverflow)
                             .dynamicPadding(
+                                start = {
+                                    maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
+                                end = {
+                                    maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
                                 top = { edgeOverflow.top.value.roundToPx() },
                                 bottom = { edgeOverflow.bottom.value.roundToPx() },
                             )
@@ -393,67 +406,67 @@ fun AxQsWeather(
     val context = LocalContext.current
     var weatherInfo by remember { mutableStateOf<OmniJawsClient.WeatherInfo?>(null) }
     var weatherIcon by remember { mutableStateOf<Drawable?>(null) }
+    val refreshSignals = remember(context) { Channel<Boolean>(Channel.CONFLATED) }
 
-    DisposableEffect(context) {
+    LaunchedEffect(context, refreshSignals) {
         val client = OmniJawsClient.get()
-
-        fun readWeather() {
-            try {
-                val info = client.weatherInfo.takeIf { client.isOmniJawsEnabled(context) }
-                weatherInfo = info
-                weatherIcon =
-                    if (info != null) {
-                        client.getWeatherConditionImage(context, info.conditionCode)
-                    } else {
-                        null
+        for (shouldQuery in refreshSignals) {
+            if (!shouldQuery) {
+                weatherInfo = null
+                weatherIcon = null
+                continue
+            }
+            val result =
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (!client.isOmniJawsEnabled(context)) {
+                            null to null
+                        } else {
+                            client.queryWeather(context)
+                            val info = client.weatherInfo
+                            val icon =
+                                if (info != null) {
+                                    client.getWeatherConditionImage(context, info.conditionCode)
+                                } else {
+                                    null
+                                }
+                            info to icon
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("AxQsWeather", "Failed to update OmniJaws weather", e)
+                        null to null
                     }
-            } catch (e: Exception) {
-                Log.e("AxQsWeather", "Failed to update OmniJaws weather", e)
-                weatherInfo = null
-                weatherIcon = null
-            }
-        }
-
-        fun requestWeather() {
-            try {
-                if (client.isOmniJawsEnabled(context)) {
-                    client.queryWeather(context)
-                } else {
-                    weatherInfo = null
-                    weatherIcon = null
                 }
-            } catch (e: Exception) {
-                Log.e("AxQsWeather", "Failed to update OmniJaws weather", e)
-                weatherInfo = null
-                weatherIcon = null
-            }
+            weatherInfo = result.first
+            weatherIcon = result.second
         }
+    }
 
+    DisposableEffect(context, refreshSignals) {
+        val client = OmniJawsClient.get()
         val observer =
             object : OmniJawsClient.OmniJawsObserver {
                 override fun weatherUpdated() {
-                    requestWeather()
-                    readWeather()
+                    refreshSignals.trySend(true)
                 }
 
                 override fun weatherError(errorReason: Int) {
                     if (errorReason == OmniJawsClient.EXTRA_ERROR_DISABLED) {
-                        weatherInfo = null
-                        weatherIcon = null
+                        refreshSignals.trySend(false)
                     }
                 }
 
                 override fun updateSettings() {
-                    requestWeather()
-                    readWeather()
+                    refreshSignals.trySend(true)
                 }
             }
 
         val contentObserver =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean, uri: Uri?) {
-                    requestWeather()
-                    readWeather()
+                    refreshSignals.trySend(true)
                 }
             }
         try {
@@ -472,8 +485,7 @@ fun AxQsWeather(
         }
 
         client.addObserver(context, observer)
-        requestWeather()
-        readWeather()
+        refreshSignals.trySend(true)
 
         onDispose {
             try {

@@ -5,9 +5,11 @@
 package com.android.systemui.qs.panels.shared.model
 
 import android.content.ComponentName
+import androidx.compose.runtime.Immutable
 import org.json.JSONException
 import org.json.JSONObject
 
+@Immutable
 data class LunarisQsWidget(
     val userId: Int = -1,
     val appWidgetId: Int = -1,
@@ -44,6 +46,7 @@ data class LunarisQsWidget(
     }
 }
 
+@Immutable
 data class LunarisQsWidgetKey(val layout: AxQsLayout, val control: AxQsControl) {
     init {
         require(control.isAppWidget)

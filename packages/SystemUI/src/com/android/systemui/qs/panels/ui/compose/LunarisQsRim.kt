@@ -32,7 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Outline
@@ -50,6 +50,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val NoRim = LunarisQsRimSettings()
+private val CustomRimShapes = Array(65) { RoundedCornerShape(it.dp) }
 
 internal val LocalLunarisQsRim = staticCompositionLocalOf { NoRim }
 
@@ -61,7 +62,13 @@ internal val LunarisQsRimSettings.hasCustomRadius: Boolean
     get() = enabled && cornerRadiusDp >= 0
 
 internal fun LunarisQsRimSettings.surfaceShape(shape: RoundedCornerShape): RoundedCornerShape =
-    if (hasCustomRadius) RoundedCornerShape(cornerRadiusDp.dp) else shape
+    if (hasCustomRadius) {
+        val radius = cornerRadiusDp
+        if (radius in CustomRimShapes.indices) CustomRimShapes[radius]
+        else RoundedCornerShape(radius.dp)
+    } else {
+        shape
+    }
 
 @Composable
 internal fun Modifier.lunarisQsRim(
@@ -74,36 +81,33 @@ internal fun Modifier.lunarisQsRim(
 ): Modifier {
     if (!settings.enabled || settings[Option.INTENSITY] == 0) return this
     val painter = remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
-    return drawWithCache {
-        val height = squishiness?.let { (size.height * it()).roundToInt().toFloat() } ?: size.height
-        val top = ((size.height - height).toInt() / 2).toFloat()
+    val radii = remember { FloatArray(8) }
+    return drawWithContent {
+        drawContent()
+        val height =
+            squishiness?.let { (size.height * it()).roundToInt().toFloat() } ?: size.height
+        val top = if (squishiness != null) ((size.height - height).toInt() / 2).toFloat() else 0f
         val outline = shape.createOutline(Size(size.width, height), layoutDirection, this)
-        val radii =
-            if (outline is Outline.Rounded) {
-                with(outline.roundRect) {
-                    floatArrayOf(
-                        topLeftCornerRadius.x,
-                        topLeftCornerRadius.y,
-                        topRightCornerRadius.x,
-                        topRightCornerRadius.y,
-                        bottomRightCornerRadius.x,
-                        bottomRightCornerRadius.y,
-                        bottomLeftCornerRadius.x,
-                        bottomLeftCornerRadius.y,
-                    )
-                }
-            } else {
-                FloatArray(8)
+        if (outline is Outline.Rounded) {
+            with(outline.roundRect) {
+                radii[0] = topLeftCornerRadius.x
+                radii[1] = topLeftCornerRadius.y
+                radii[2] = topRightCornerRadius.x
+                radii[3] = topRightCornerRadius.y
+                radii[4] = bottomRightCornerRadius.x
+                radii[5] = bottomRightCornerRadius.y
+                radii[6] = bottomLeftCornerRadius.x
+                radii[7] = bottomLeftCornerRadius.y
             }
-        onDrawWithContent {
-            drawContent()
-            val gap = horizontalGap?.invoke(this)
-            if (gap == null) {
+        } else {
+            radii.fill(0f)
+        }
+        val gap = horizontalGap?.invoke(this)
+        if (gap == null) {
+            painter.drawInScope(this, top, height, radii, alpha)
+        } else {
+            clipRect(left = gap.start, right = gap.endInclusive, clipOp = ClipOp.Difference) {
                 painter.drawInScope(this, top, height, radii, alpha)
-            } else {
-                clipRect(left = gap.start, right = gap.endInclusive, clipOp = ClipOp.Difference) {
-                    painter.drawInScope(this, top, height, radii, alpha)
-                }
             }
         }
     }
@@ -131,11 +135,17 @@ internal class LunarisQsRimPainter @JvmOverloads constructor(
     private val glowOpacity = settings[Option.GLOW_OPACITY] / 100f
     private val insetDp = settings[Option.INSET] / 10f
     private val startColor = settings[Option.START_COLOR]
+    private val colorMode = settings[Option.COLOR_MODE]
+    private val spread = settings[Option.SPREAD]
+    private val shaderDependsOnSize =
+        colorMode == Option.LINEAR || colorMode == Option.SWEEP || spread != 360
     private val path = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sweepMatrix = Matrix()
     private val cachedRadii = FloatArray(8)
     private val contourRadii = FloatArray(8)
     private var effect: RuntimeShader? = null
+    private var shaderInitialized = false
     private var clipSegments: ClipSegments? = null
     private var clipActive = false
     private var cachedWidth = -1f
@@ -171,6 +181,9 @@ internal class LunarisQsRimPainter @JvmOverloads constructor(
             cachedWidth = width
             cachedHeight = height
             shader.setFloatUniform("tileSize", width, height)
+        }
+        if (!shaderInitialized || (sizeChanged && shaderDependsOnSize)) {
+            shaderInitialized = true
             shader.setInputShader("rimColor", createShader(width, height))
         }
         val geometryChanged =
@@ -341,10 +354,9 @@ internal class LunarisQsRimPainter @JvmOverloads constructor(
 
     private fun createShader(width: Float, height: Float): Shader {
         val end = settings[Option.END_COLOR]
-        val mode = settings[Option.COLOR_MODE]
         val midpoint = settings[Option.GRADIENT_MIDPOINT] / 100f
         val rotation = settings[Option.GRADIENT_DIRECTION] + rotationOffset
-        val color = when (mode) {
+        val color = when (colorMode) {
             Option.LINEAR -> {
                 val angle = Math.toRadians(rotation.toDouble())
                 val x = cos(angle).toFloat()
@@ -364,9 +376,8 @@ internal class LunarisQsRimPainter @JvmOverloads constructor(
                     floatArrayOf(0f, midpoint, 1f))
             else -> null
         }
-        val spread = settings[Option.SPREAD]
         val fill =
-            color ?: LinearGradient(0f, 0f, width, 0f, startColor, startColor, Shader.TileMode.CLAMP)
+            color ?: LinearGradient(0f, 0f, 1f, 0f, startColor, startColor, Shader.TileMode.CLAMP)
         if (spread == 360) return fill
         val halfSpread = spread / 720f
         val arcStart = 0.5f - halfSpread
@@ -391,13 +402,10 @@ internal class LunarisQsRimPainter @JvmOverloads constructor(
         stops: FloatArray,
     ): SweepGradient =
         SweepGradient(0f, 0f, colors, stops).apply {
-            setLocalMatrix(
-                Matrix().apply {
-                    setRotate(rotation.toFloat())
-                    postScale(width / 2f, height / 2f)
-                    postTranslate(width / 2f, height / 2f)
-                }
-            )
+            sweepMatrix.setRotate(rotation.toFloat())
+            sweepMatrix.postScale(width / 2f, height / 2f)
+            sweepMatrix.postTranslate(width / 2f, height / 2f)
+            setLocalMatrix(sweepMatrix)
         }
 
     private companion object {

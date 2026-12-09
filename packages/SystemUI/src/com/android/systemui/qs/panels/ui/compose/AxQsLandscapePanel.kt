@@ -52,16 +52,15 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
     autoHideTilePageIndicator: Boolean,
     isFullyVisible: () -> Boolean,
     modifier: Modifier = Modifier,
-    controlContent: @Composable (AxQsGridItem<T>) -> Unit,
-    tileContent: @Composable (AxQsGridItem<T>) -> Unit,
+    controlContent: @Composable (AxQsGridItem<T>, Dp) -> Unit,
+    tileContent: @Composable (AxQsGridItem<T>, Dp) -> Unit,
     tileLabel: @Composable (AxQsGridItem<T>) -> Unit,
 ) {
     val paneSpacing = spacing * 2
     val tileScrollState = rememberScrollState()
     val onScrollGestureStart = LocalQsScrollGestureStart.current
-    val swipeOverflow = qsPanelSwipeOverflow()
-    val entranceOverflow = qsMiuiEntranceOverflow()
-    val scrollOverflow = maxOf(swipeOverflow, entranceOverflow)
+    val swipeOverflowState = rememberQsPanelSwipeOverflowState()
+    val entranceOverflowState = rememberQsMiuiEntranceOverflowState()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val paneWidth =
             if (controlItems.isNotEmpty() && tileItems.isNotEmpty()) {
@@ -95,6 +94,7 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
             )
         val tileGridWidth =
             tileCellSize * visibleTileColumns + spacing * (visibleTileColumns - 1)
+        val tileIconSize = axQsTileIconSize(tileCellSize)
         val elementMotion = LocalLunarisQsElementMotion.current
         val overScrollOverflowState = rememberQsOverScrollOverflowState()
         val tilePaneScrollState =
@@ -102,13 +102,13 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
         val controlEdgeOverflow =
             rememberQsScrollEdgeOverflow(
                 scrollState,
-                top = { maxOf(entranceOverflow, overScrollOverflowState.value) },
+                top = { maxOf(entranceOverflowState.value, overScrollOverflowState.value) },
                 bottom = { overScrollOverflowState.value },
             )
         val tileEdgeOverflow =
             rememberQsScrollEdgeOverflow(
                 tilePaneScrollState,
-                top = { maxOf(entranceOverflow, overScrollOverflowState.value) },
+                top = { maxOf(entranceOverflowState.value, overScrollOverflowState.value) },
                 bottom = { overScrollOverflowState.value },
             )
         Row(
@@ -121,8 +121,14 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         .fillMaxHeight()
                         .qsTouchBounds()
                         .dynamicPadding(
-                            start = { -scrollOverflow.roundToPx() },
-                            end = { -scrollOverflow.roundToPx() },
+                            start = {
+                                -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                    .roundToPx()
+                            },
+                            end = {
+                                -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                    .roundToPx()
+                            },
                             top = { -controlEdgeOverflow.top.value.roundToPx() },
                             bottom = { -controlEdgeOverflow.bottom.value.roundToPx() },
                         )
@@ -144,12 +150,19 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                         squareCells = true,
                         modifier =
                             Modifier.fillMaxWidth()
-                                .padding(start = scrollOverflow, end = scrollOverflow)
                                 .dynamicPadding(
+                                    start = {
+                                        maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                            .roundToPx()
+                                    },
+                                    end = {
+                                        maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                            .roundToPx()
+                                    },
                                     top = { controlEdgeOverflow.top.value.roundToPx() },
                                     bottom = { controlEdgeOverflow.bottom.value.roundToPx() },
                                 ),
-                        content = controlContent,
+                        content = { item -> controlContent(item, controlCellHeight) },
                     )
                 }
             }
@@ -160,8 +173,14 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                             .fillMaxHeight()
                             .qsTouchBounds()
                             .dynamicPadding(
-                                start = { -scrollOverflow.roundToPx() },
-                                end = { -scrollOverflow.roundToPx() },
+                                start = {
+                                    -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
+                                end = {
+                                    -maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
                                 top = { -tileEdgeOverflow.top.value.roundToPx() },
                                 bottom = { -tileEdgeOverflow.bottom.value.roundToPx() },
                             )
@@ -182,8 +201,15 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
-                        Modifier.padding(start = scrollOverflow, end = scrollOverflow)
-                            .dynamicPadding(
+                        Modifier.dynamicPadding(
+                                start = {
+                                    maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
+                                end = {
+                                    maxOf(swipeOverflowState.value, entranceOverflowState.value)
+                                        .roundToPx()
+                                },
                                 top = { tileEdgeOverflow.top.value.roundToPx() },
                                 bottom = { tileEdgeOverflow.bottom.value.roundToPx() },
                             )
@@ -199,7 +225,7 @@ internal fun <T> ContentScope.AxQsLandscapePanel(
                             pagerState = pagerState,
                             motionRowOffset = 0,
                             modifier = Modifier.fillMaxWidth(),
-                            content = tileContent,
+                            content = { item -> tileContent(item, tileIconSize) },
                             label = tileLabel,
                         )
                         AxQsPagerIndicator(

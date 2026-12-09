@@ -22,7 +22,6 @@ import android.os.UserHandle
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 private object QsSettingsObserverCache {
     private data class Entry(
-        var value: Any?,
+        @Volatile var value: Any?,
         val listeners: MutableSet<(Any?) -> Unit> = ConcurrentHashMap.newKeySet(),
         var observer: ContentObserver? = null,
         var refCount: Int = 0,
@@ -40,17 +39,22 @@ private object QsSettingsObserverCache {
 
     private val entries = ConcurrentHashMap<String, Entry>()
 
+    @Suppress("UNCHECKED_CAST")
+    fun <T> peek(cacheKey: String): T? = entries[cacheKey]?.value as? T
+
     @Synchronized
     fun <T> subscribe(
         context: Context,
-        key: String,
+        cacheKey: String,
+        uri: Uri,
+        userAll: Boolean,
         read: (Context) -> T,
         onChange: (T) -> Unit,
     ): Pair<T, (Any?) -> Unit> {
         val appContext = context.applicationContext
         val cr = appContext.contentResolver
         val entry =
-            entries.getOrPut(key) {
+            entries.getOrPut(cacheKey) {
                 Entry(value = read(appContext)).also { e ->
                     val observer =
                         object : ContentObserver(null) {
@@ -65,9 +69,11 @@ private object QsSettingsObserverCache {
                             }
                         }
                     e.observer = observer
-                    cr.registerContentObserver(
-                        Settings.System.getUriFor(key), false, observer, UserHandle.USER_ALL
-                    )
+                    if (userAll) {
+                        cr.registerContentObserver(uri, false, observer, UserHandle.USER_ALL)
+                    } else {
+                        cr.registerContentObserver(uri, false, observer)
+                    }
                 }
             }
         entry.refCount++
@@ -81,15 +87,15 @@ private object QsSettingsObserverCache {
     }
 
     @Synchronized
-    fun unsubscribe(context: Context, key: String, listener: (Any?) -> Unit) {
-        val entry = entries[key] ?: return
+    fun unsubscribe(context: Context, cacheKey: String, listener: (Any?) -> Unit) {
+        val entry = entries[cacheKey] ?: return
         entry.listeners.remove(listener)
         entry.refCount--
         if (entry.refCount <= 0) {
             entry.observer?.let {
                 context.applicationContext.contentResolver.unregisterContentObserver(it)
             }
-            entries.remove(key)
+            entries.remove(cacheKey)
         }
     }
 }
@@ -97,18 +103,31 @@ private object QsSettingsObserverCache {
 @Composable
 internal fun <T> rememberObservedSetting(key: String, default: T, read: (Context) -> T): T {
     val context = LocalContext.current
-    var value by remember { mutableStateOf<T>(default) }
+    val cacheKey = remember(key) { "system:$key" }
+    var value by
+        remember(context, cacheKey) {
+            mutableStateOf(
+                QsSettingsObserverCache.peek<T>(cacheKey)
+                    ?: try {
+                        read(context.applicationContext)
+                    } catch (_: Throwable) {
+                        default
+                    }
+            )
+        }
 
-    DisposableEffect(context, key) {
+    DisposableEffect(context, cacheKey) {
         val (initial, listener) =
             QsSettingsObserverCache.subscribe(
                 context = context,
-                key = key,
+                cacheKey = cacheKey,
+                uri = Settings.System.getUriFor(key),
+                userAll = true,
                 read = { ctx -> try { read(ctx) } catch (_: Throwable) { default } },
                 onChange = { newValue -> value = newValue },
             )
         value = initial
-        onDispose { QsSettingsObserverCache.unsubscribe(context, key, listener) }
+        onDispose { QsSettingsObserverCache.unsubscribe(context, cacheKey, listener) }
     }
 
     return value
@@ -117,24 +136,38 @@ internal fun <T> rememberObservedSetting(key: String, default: T, read: (Context
 @Composable
 internal fun <T> rememberObservedGlobalSetting(key: String, default: T, transform: (Int) -> T): T {
     val context = LocalContext.current
-    var value by remember { mutableStateOf(default) }
-
-    DisposableEffect(context, key) {
-        fun read(): T = try {
-            transform(Settings.Global.getInt(context.contentResolver, key, 0))
-        } catch (_: Throwable) { default }
-
-        value = read()
-        val observer = object : ContentObserver(null) {
-            override fun onChange(selfChange: Boolean) {
-                context.mainExecutor.execute { value = read() }
-            }
+    val cacheKey = remember(key) { "global:$key" }
+    val readRaw: (Context) -> Int? = { ctx ->
+        try {
+            Settings.Global.getInt(ctx.contentResolver, key, 0)
+        } catch (_: Throwable) {
+            null
         }
-        context.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(key), false, observer
-        )
-        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    var raw by
+        remember(context, cacheKey) {
+            mutableStateOf(
+                QsSettingsObserverCache.peek<Int>(cacheKey) ?: readRaw(context.applicationContext)
+            )
+        }
+
+    DisposableEffect(context, cacheKey) {
+        val (initial, listener) =
+            QsSettingsObserverCache.subscribe(
+                context = context,
+                cacheKey = cacheKey,
+                uri = Settings.Global.getUriFor(key),
+                userAll = false,
+                read = readRaw,
+                onChange = { newValue -> raw = newValue },
+            )
+        raw = initial
+        onDispose { QsSettingsObserverCache.unsubscribe(context, cacheKey, listener) }
     }
 
-    return value
+    return try {
+        raw?.let(transform) ?: default
+    } catch (_: Throwable) {
+        default
+    }
 }

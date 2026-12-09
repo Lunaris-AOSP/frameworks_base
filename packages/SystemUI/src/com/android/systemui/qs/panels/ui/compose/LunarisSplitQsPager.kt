@@ -227,16 +227,18 @@ internal fun ContentScope.LunarisSplitQsPager(
         val pageIndicatorOnLeft = axQsViewModel.splitQsPageIndicatorOnLeft
         val railInwardSign = if (pageIndicatorOnLeft) 1f else -1f
         val zoomPivotX = if (pageIndicatorOnLeft) 0.42f else 0.58f
-        CompositionLocalProvider(
-            LocalOnePlusQsVerticalPagerEdges provides {
-                (pagerState.currentPage == 0 && !pagerState.canScrollBackward) to
-                    (pagerState.currentPage >= pagerState.pageCount - 1 &&
-                        !pagerState.canScrollForward)
+        val verticalPagerEdges =
+            remember(pagerState) {
+                {
+                    (pagerState.currentPage == 0 && !pagerState.canScrollBackward) to
+                        (pagerState.currentPage >= pagerState.pageCount - 1 &&
+                            !pagerState.canScrollForward)
+                }
             }
-        ) {
+        CompositionLocalProvider(LocalOnePlusQsVerticalPagerEdges provides verticalPagerEdges) {
             VerticalPager(
                 state = pagerState,
-                beyondViewportPageCount = LunarisSplitQsPage.entries.lastIndex,
+                beyondViewportPageCount = 1,
                 flingBehavior = flingBehavior,
                 overscrollEffect = null,
                 modifier = Modifier.fillMaxSize().onePlusVerticalPagerEdgeOverscroll(pagerState),
@@ -600,6 +602,8 @@ private fun LunarisSplitQsPageRail(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val currentOnPressedChanged by rememberUpdatedState(onPressedChanged)
+    val currentOnSelectPage by rememberUpdatedState(onSelectPage)
     val pageLabels =
         listOf(
             stringResource(R.string.lunaris_qs_page_main),
@@ -622,7 +626,7 @@ private fun LunarisSplitQsPageRail(
                                 pass = PointerEventPass.Initial,
                             )
                         view.parent?.requestDisallowInterceptTouchEvent(true)
-                        onPressedChanged(true)
+                        currentOnPressedChanged(true)
                         try {
                             fun indexForY(y: Float): Int {
                                 if (railHeightPx <= 0) return 0
@@ -635,7 +639,7 @@ private fun LunarisSplitQsPageRail(
                             if (lastTarget == pagerState.targetPage) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
-                            onSelectPage(lastTarget)
+                            currentOnSelectPage(lastTarget)
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull() ?: break
@@ -646,11 +650,11 @@ private fun LunarisSplitQsPageRail(
                                 val target = indexForY(change.position.y)
                                 if (target != lastTarget) {
                                     lastTarget = target
-                                    onSelectPage(target)
+                                    currentOnSelectPage(target)
                                 }
                             }
                         } finally {
-                            onPressedChanged(false)
+                            currentOnPressedChanged(false)
                             view.parent?.requestDisallowInterceptTouchEvent(false)
                         }
                     }
@@ -669,7 +673,6 @@ private fun LunarisSplitQsPageRail(
     ) {
         LunarisSplitQsPage.entries.forEach { page ->
             val label = pageLabels[page.index]
-            val isSelected = pagerState.currentPage == page.index
             Box(
                 modifier =
                     Modifier.size(28.dp)
@@ -695,7 +698,7 @@ private fun LunarisSplitQsPageRail(
                         .semantics {
                             contentDescription = label
                             role = Role.Tab
-                            selected = isSelected
+                            selected = pagerState.currentPage == page.index
                         },
                 contentAlignment = Alignment.Center,
             ) {

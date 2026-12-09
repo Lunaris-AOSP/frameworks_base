@@ -16,6 +16,9 @@
 
 package com.android.systemui.qs.panels.shared.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LunarisQsSpacing(
     val tileGap: Int = 20,
     val sidePadding: Int = 24,
