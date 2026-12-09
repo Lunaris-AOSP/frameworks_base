@@ -36,6 +36,7 @@ import androidx.compose.ui.modifier.ModifierLocalModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.unit.Density
@@ -106,15 +107,25 @@ private data class ContainerElement(private val state: ContainerState) :
     }
 
     override fun update(node: ContainerNode) {
-        node.state = state
+        node.updateState(state)
     }
 }
 
 /** A node implementing [container] that can be delegated to. */
 class ContainerNode(var state: ContainerState) :
     Modifier.Node(), LayoutAwareModifierNode, DrawModifierNode {
+    private var lastOffsetInWindow = Offset.Zero
+
     override fun onPlaced(coordinates: LayoutCoordinates) {
-        state.lastOffsetInWindow = coordinates.positionInWindow()
+        lastOffsetInWindow = coordinates.positionInWindow()
+        state.lastOffsetInWindow = lastOffsetInWindow
+    }
+
+    internal fun updateState(newState: ContainerState) {
+        if (state === newState) return
+        state = newState
+        state.lastOffsetInWindow = lastOffsetInWindow
+        if (isAttached) invalidateDraw()
     }
 
     override fun ContentDrawScope.draw() {
@@ -134,10 +145,10 @@ private data class DrawInContainerElement(
     }
 
     override fun update(node: DrawInContainerNode) {
-        node.state = state
         node.enabled = enabled
         node.zIndex = zIndex
         node.clipPath = clipPath
+        node.updateState(state)
     }
 }
 
@@ -194,6 +205,16 @@ internal class DrawInContainerNode(
 
     private var layerWithRenderer: LayerWithRenderer? = null
 
+    fun updateState(newState: ContainerState) {
+        if (state === newState) return
+        layerWithRenderer?.let { renderer ->
+            state.onLayerRendererDetached(renderer)
+            newState.onLayerRendererAttached(renderer)
+        }
+        state = newState
+        if (isAttached) invalidateDraw()
+    }
+
     override fun onAttach() {
         LayerWithRenderer(requireGraphicsContext().createGraphicsLayer()).let {
             state.onLayerRendererAttached(it)
@@ -206,5 +227,6 @@ internal class DrawInContainerNode(
             state.onLayerRendererDetached(it)
             requireGraphicsContext().releaseGraphicsLayer(it.layer)
         }
+        layerWithRenderer = null
     }
 }
