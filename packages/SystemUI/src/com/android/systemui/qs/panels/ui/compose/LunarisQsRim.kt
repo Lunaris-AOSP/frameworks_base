@@ -34,12 +34,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption as Option
@@ -78,10 +81,17 @@ internal fun Modifier.lunarisQsRim(
     rotationOffset: Int = 0,
     horizontalGap: (DrawScope.() -> ClosedFloatingPointRange<Float>)? = null,
     squishiness: (() -> Float)? = null,
+    trackInsideCornerSize: Dp = 0.dp,
+    fluidFillPath: ComposePath? = null,
 ): Modifier {
     if (!settings.enabled || settings[Option.INTENSITY] == 0) return this
     val painter = remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
+    val startPainter =
+        remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
+    val endPainter =
+        remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
     val radii = remember { FloatArray(8) }
+    val segmentRadii = remember { FloatArray(8) }
     return drawWithContent {
         drawContent()
         val height =
@@ -106,9 +116,44 @@ internal fun Modifier.lunarisQsRim(
         if (gap == null) {
             painter.drawInScope(this, top, height, radii, alpha)
         } else {
-            clipRect(left = gap.start, right = gap.endInclusive, clipOp = ClipOp.Difference) {
-                painter.drawInScope(this, top, height, radii, alpha)
+            val endRadius = radii[0]
+            val insideRadius = trackInsideCornerSize.toPx()
+            fun drawSegment(
+                segmentPainter: LunarisQsRimPainter,
+                left: Float,
+                right: Float,
+                outerAtLeft: Boolean,
+            ) {
+                val width = right - left
+                if (width <= 0f) return
+                val activeSide = outerAtLeft == (layoutDirection == LayoutDirection.Ltr)
+                if (fluidFillPath != null && activeSide) {
+                    clipRect(left = left, right = right) {
+                        clipPath(fluidFillPath) { painter.drawInScope(this, top, height, radii, alpha) }
+                    }
+                    return
+                }
+                val scale = (width / (endRadius + insideRadius)).coerceAtMost(1f)
+                val end = endRadius * scale
+                val inside = insideRadius * scale
+                val startCorner = if (outerAtLeft) end else inside
+                val endCorner = if (outerAtLeft) inside else end
+                segmentRadii[0] = startCorner
+                segmentRadii[1] = startCorner
+                segmentRadii[2] = endCorner
+                segmentRadii[3] = endCorner
+                segmentRadii[4] = endCorner
+                segmentRadii[5] = endCorner
+                segmentRadii[6] = startCorner
+                segmentRadii[7] = startCorner
+                drawIntoCanvas {
+                    segmentPainter.draw(
+                        it.nativeCanvas, left, top, width, height, segmentRadii, density, alpha,
+                    )
+                }
             }
+            drawSegment(startPainter, 0f, gap.start.coerceIn(0f, size.width), true)
+            drawSegment(endPainter, gap.endInclusive.coerceIn(0f, size.width), size.width, false)
         }
     }
 }
