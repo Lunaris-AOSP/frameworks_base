@@ -29,6 +29,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -183,6 +184,7 @@ internal fun DrawScope.drawFluidSliderFill(
     bend: Float,
     slosh: Float,
 ) {
+    path.rewind()
     val h = bottom - top
     if (h <= 0f) return
     val dir = if (isRtl) -1f else 1f
@@ -191,12 +193,8 @@ internal fun DrawScope.drawFluidSliderFill(
 
     if (bend == 0f && slosh == 0f) {
         val left = minOf(startX, edgeX)
-        drawRect(
-            brush = brush,
-            topLeft = androidx.compose.ui.geometry.Offset(left, top),
-            size = androidx.compose.ui.geometry.Size(fillLength, h),
-            alpha = alpha,
-        )
+        path.addRect(Rect(left, top, left + fillLength, bottom))
+        drawPath(path, brush, alpha)
         return
     }
 
@@ -210,7 +208,6 @@ internal fun DrawScope.drawFluidSliderFill(
     val ctrlX = edgeX + dir * (depth * 1.10f)
     val ctrlY = (top + bottom) * 0.5f + slosh * h * 0.14f
 
-    path.rewind()
     path.moveTo(startX, top)
     path.lineTo(topEdgeX, top)
     path.quadraticTo(ctrlX, ctrlY, bottomEdgeX, bottom)

@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,6 +93,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -559,6 +561,7 @@ internal fun AxQsSlider(
             width = AxSliderThumbWidth * sliderScale,
             height = AxTileDefaults.TileHeight * sliderScale,
         )
+    var thumbWidthPx by remember { mutableIntStateOf(0) }
     val trackCornerSize = rimRadius ?: sliderHeight / SLIDER_CORNER_DIVISOR
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier = sliderModifier) {
@@ -577,6 +580,7 @@ internal fun AxQsSlider(
                     enabled = enabled,
                     colors = colors,
                     thumbSize = thumbSize,
+                    modifier = Modifier.onSizeChanged { thumbWidthPx = it.width },
                 )
             },
             track = { sliderState ->
@@ -593,12 +597,12 @@ internal fun AxQsSlider(
                 val fluidFillPath = remember { Path() }
                 val trackBorderShape = remember(trackCornerSize) { RoundedCornerShape(trackCornerSize) }
                 val trackGap: DrawScope.() -> ClosedFloatingPointRange<Float> =
-                    remember(sliderState, isRtl, thumbSize) {
+                    remember(sliderState, isRtl) {
                         {
                             val coercedFraction = sliderState.coercedValueAsFraction
                             val center =
                                 size.width * (if (isRtl) 1f - coercedFraction else coercedFraction)
-                            val gap = thumbSize.width.toPx() / 2f + AxSliderThumbTrackGap.toPx()
+                            val gap = thumbWidthPx / 2f + AxSliderThumbTrackGap.toPx()
                             (center - gap)..(center + gap)
                         }
                     }
@@ -638,16 +642,25 @@ internal fun AxQsSlider(
                                     )
                                 }
                             )
-                            .lunarisQsRim(rim, trackBorderShape, rimAlpha, rotationOffset, trackGap)
+                            .lunarisQsRim(
+                                rim,
+                                trackBorderShape,
+                                rimAlpha,
+                                rotationOffset,
+                                trackGap,
+                                trackInsideCornerSize = AxSliderTrackInsideCornerRadius,
+                                fluidFillPath = if (fluidAnimation) fluidFillPath else null,
+                            )
                             .lunarisQsCosTileBorder(
                                 shape = trackBorderShape,
                                 verticalSlider = vertical,
+                                trackInsideCornerSize = AxSliderTrackInsideCornerRadius,
                                 horizontalGap = trackGap,
+                                fluidFillPath = if (fluidAnimation) fluidFillPath else null,
                             )
                             .then(
                                 if (fluidAnimation) {
                                     Modifier.drawWithCache {
-                                        val thumbHalfPx = thumbSize.width.toPx() / 2f
                                         val gapPx = AxSliderThumbTrackGap.toPx()
                                         val guardInsetPx = 1.dp.toPx()
                                         val cornerPx =
@@ -665,6 +678,7 @@ internal fun AxQsSlider(
                                         onDrawWithContent {
                                             drawContent()
                                             val coercedFraction = sliderState.coercedValueAsFraction
+                                            val thumbHalfPx = thumbWidthPx / 2f
                                             val thumbCenter =
                                                 size.width *
                                                     (if (isRtl) 1f - coercedFraction
