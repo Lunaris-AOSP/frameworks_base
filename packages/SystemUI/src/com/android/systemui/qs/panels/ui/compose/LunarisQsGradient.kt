@@ -361,7 +361,7 @@ private class RotatedLinearGradientBrush(
     }
 
     private companion object {
-        const val SHADER_CACHE_CAPACITY = 8
+        const val SHADER_CACHE_CAPACITY = 24
     }
 }
 

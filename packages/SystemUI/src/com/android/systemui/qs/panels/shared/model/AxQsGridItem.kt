@@ -16,8 +16,10 @@
 
 package com.android.systemui.qs.panels.shared.model
 
+import androidx.compose.runtime.Immutable
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 
+@Immutable
 data class AxQsGridItem<T>(
     val id: String,
     val span: AxQsSpan,
@@ -27,13 +29,15 @@ data class AxQsGridItem<T>(
     val position: AxQsGridPosition? = null,
 )
 
+@Immutable
 sealed interface AxQsGridValue {
-    data class Tile(val viewModel: TileViewModel) : AxQsGridValue
+    @Immutable data class Tile(val viewModel: TileViewModel) : AxQsGridValue
 
-    data class Control(val control: AxQsControl) : AxQsGridValue
+    @Immutable data class Control(val control: AxQsControl) : AxQsGridValue
 
-    data class Stack(val tiles: List<TileViewModel>) : AxQsGridValue
+    @Immutable data class Stack(val tiles: List<TileViewModel>) : AxQsGridValue
 
+    @Immutable
     data class Folder(val folder: LunarisQsTileFolder, val tiles: List<TileViewModel>) :
         AxQsGridValue
 }

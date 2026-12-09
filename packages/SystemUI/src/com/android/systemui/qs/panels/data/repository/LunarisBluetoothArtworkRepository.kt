@@ -18,6 +18,7 @@ package com.android.systemui.qs.panels.data.repository
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
@@ -32,6 +33,7 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.statusbar.policy.BluetoothController
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +57,20 @@ constructor(
     @Background private val backgroundDispatcher: CoroutineDispatcher,
 ) {
     private data class DeviceRequest(val device: BluetoothDevice?, val revision: Int)
+
+    private data class CachedArtwork(val key: Pair<DeviceRequest, Uri>, val drawable: Drawable)
+
+    private fun selectDevice(devices: List<CachedBluetoothDevice>): CachedBluetoothDevice? {
+        if (devices.isEmpty()) return null
+        if (devices.size == 1) return devices[0]
+        return devices.firstOrNull {
+            it.isActiveDevice(BluetoothProfile.LE_AUDIO) ||
+                it.isActiveDevice(BluetoothProfile.A2DP)
+        } ?: devices.firstOrNull {
+            it.isActiveDevice(BluetoothProfile.HEARING_AID) ||
+                it.isActiveDevice(BluetoothProfile.HEADSET)
+        } ?: devices[0]
+    }
 
     private val requests =
         conflatedCallbackFlow<DeviceRequest> {
@@ -85,8 +101,11 @@ constructor(
             fun refresh() {
                 if (!listening) return
                 val device =
-                    bluetoothController.connectedDevices.singleOrNull()
-                        ?.takeIf { bluetoothController.isBluetoothEnabled }
+                    if (bluetoothController.isBluetoothEnabled) {
+                        selectDevice(bluetoothController.connectedDevices)
+                    } else {
+                        null
+                    }
                 if (device != observedDevice) {
                     stopObserving()
                     observedDevice = device
@@ -117,8 +136,8 @@ constructor(
             }
         }.flowOn(mainDispatcher)
 
-    @Volatile private var cachedKey: Pair<DeviceRequest, Uri>? = null
-    @Volatile private var cachedDrawable: Drawable? = null
+    @Volatile private var cache: CachedArtwork? = null
+    private val persistedUris = ConcurrentHashMap.newKeySet<Uri>()
 
     val artwork: StateFlow<Drawable?> =
         requests
@@ -139,18 +158,16 @@ constructor(
             .distinctUntilChanged()
             .transformLatest<Pair<DeviceRequest, Uri?>, Drawable?> { (request, uri) ->
                 if (uri == null) {
-                    cachedKey = null
-                    cachedDrawable = null
+                    cache = null
                     emit(null)
                 } else {
                     val key = request to uri
-                    val existing = cachedDrawable
-                    if (existing != null && cachedKey == key) {
-                        emit(existing)
+                    val existing = cache
+                    if (existing != null && existing.key == key) {
+                        emit(existing.drawable)
                     } else {
                         val loaded = loadArtwork(uri)
-                        cachedKey = if (loaded != null) key else null
-                        cachedDrawable = loaded
+                        cache = loaded?.let { CachedArtwork(key, it) }
                         emit(loaded)
                     }
                 }
@@ -167,7 +184,7 @@ constructor(
 
     private fun loadArtwork(uri: Uri): Drawable? =
         try {
-            if (uri.scheme == "content") {
+            if (uri.scheme == "content" && persistedUris.add(uri)) {
                 try {
                     context.contentResolver.takePersistableUriPermission(
                         uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,

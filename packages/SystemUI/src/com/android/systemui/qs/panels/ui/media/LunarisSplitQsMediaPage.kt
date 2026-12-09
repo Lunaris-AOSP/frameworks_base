@@ -132,6 +132,10 @@ internal fun LunarisSplitQsMediaPage(
     playing: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (!visible) {
+        Box(modifier = modifier.fillMaxSize())
+        return
+    }
     val sessions = viewModel.visibleSessions(AxMediaSurface.CONTROL)
     val currentSession = viewModel.currentSession(AxMediaSurface.CONTROL)
     val lastMediaPackage by viewModel.lastMediaPackage.collectAsStateWithLifecycle()

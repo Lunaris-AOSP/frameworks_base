@@ -16,12 +16,14 @@
 
 package com.android.systemui.qs.panels.shared.model
 
+import androidx.compose.runtime.Immutable
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+@Immutable
 data class LunarisQsTileFolder(
     val tileSpecs: List<String>,
     val tileStyle: AxQsTileStyle? = null,
@@ -129,9 +131,7 @@ object LunarisQsTileFolderController {
                     put(
                         id,
                         LunarisQsTileFolder(
-                            normalizeSpecs(
-                                (0 until specs.length()).mapNotNull { specs.opt(it) as? String }
-                            ),
+                            (0 until specs.length()).mapNotNull { specs.opt(it) as? String },
                             AxQsTileStyle.entries.firstOrNull {
                                 it.settingValue == entry.optInt("shape", -1)
                             },

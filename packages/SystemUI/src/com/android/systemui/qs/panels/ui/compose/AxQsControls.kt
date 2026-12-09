@@ -135,8 +135,8 @@ internal fun AxQsButtonControl(
     val rim = lunarisQsRim(!inSliderTile && available)
     val shape = rim.surfaceShape(if (inSliderTile) animateAxQsInsetTileShape(active) else CircleShape)
     val view = LocalView.current
-    val hapticEnabled = inSliderTile && interactive && LocalAxTileHaptic.current
-    val animationStyle = if (inSliderTile && interactive) LocalAxTileAnimationStyle.current else 0
+    val hapticEnabled = interactive && LocalAxTileHaptic.current
+    val animationStyle = if (interactive) LocalAxTileAnimationStyle.current else 0
     val state =
         when {
             !available -> STATE_UNAVAILABLE

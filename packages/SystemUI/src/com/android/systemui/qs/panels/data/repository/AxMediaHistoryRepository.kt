@@ -60,11 +60,13 @@ constructor(
 
     val lastMediaPackage: StateFlow<String?> =
         userRepository.selectedUserInfo
-            .flatMapLatest { user ->
+            .map { it.id }
+            .distinctUntilChanged()
+            .flatMapLatest { userId ->
                 secureSettings
-                    .observerFlow(user.id, SETTING_LAST_MEDIA_PACKAGE)
+                    .observerFlow(userId, SETTING_LAST_MEDIA_PACKAGE)
                     .onStart { emit(Unit) }
-                    .map { readPackage(user.id) }
+                    .map { readPackage(userId) }
             }
             .distinctUntilChanged()
             .flowOn(backgroundDispatcher)

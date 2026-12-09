@@ -314,10 +314,18 @@ enum class AxQsControl(
             defaultSpan == AxQsSpan.TileDefault &&
                 minSpan == AxQsSpan.TileDefault &&
                 maxSpan == AxQsSpan.TileDefault
+
+    companion object {
+        private val BY_ID = entries.associateBy(AxQsControl::id)
+
+        fun fromId(id: String): AxQsControl? = BY_ID[id]
+    }
 }
 
+@Immutable
 data class AxQsControlSpans(val default: AxQsSpan, val min: AxQsSpan, val max: AxQsSpan)
 
+@Immutable
 data class AxQsGridPosition(val column: Int, val row: Int) {
     init {
         require(column >= 0)

@@ -84,10 +84,14 @@ constructor(
             }
         }
 
+    private data class CachedQuery(
+        val request: Request,
+        val usage: LunarisQsDataUsage,
+        val timestampMs: Long,
+    )
+
     private val dataUsageController by lazy { DataUsageController(context) }
-    @Volatile private var lastQueriedRequest: Request? = null
-    @Volatile private var lastQueriedUsage: LunarisQsDataUsage? = null
-    @Volatile private var lastQueryTimeMs: Long = 0L
+    @Volatile private var cachedQuery: CachedQuery? = null
 
     val dataUsage: StateFlow<LunarisQsDataUsage> =
         combine(
@@ -108,17 +112,15 @@ constructor(
             .distinctUntilChanged()
             .transformLatest { request ->
                 if (!request.enabled) {
-                    lastQueriedRequest = null
-                    lastQueriedUsage = null
-                    lastQueryTimeMs = 0L
+                    cachedQuery = null
                     emit(buildUsage(request))
                     return@transformLatest
                 }
                 val now = SystemClock.elapsedRealtime()
-                val cached = lastQueriedUsage
-                if (cached != null && lastQueriedRequest == request) {
-                    val elapsed = now - lastQueryTimeMs
-                    emit(cached)
+                val cached = cachedQuery
+                if (cached != null && cached.request == request) {
+                    val elapsed = now - cached.timestampMs
+                    emit(cached.usage)
                     if (elapsed < REFRESH_INTERVAL_MILLIS) {
                         delay(REFRESH_INTERVAL_MILLIS - elapsed)
                     }
@@ -126,9 +128,14 @@ constructor(
                     emit(
                         buildUsage(
                             request,
-                            wifiUsage = if (request.wifiNetworkName == lastQueriedRequest?.wifiNetworkName) cached.wifiUsage else null,
-                            mobileUsage = cached.mobileUsage,
-                            mobileNetworkName = request.mobile.name?.takeIf { it.isNotBlank() } ?: cached.mobileNetworkName,
+                            wifiUsage =
+                                if (request.wifiNetworkName == cached.request.wifiNetworkName) {
+                                    cached.usage.wifiUsage
+                                } else null,
+                            mobileUsage = cached.usage.mobileUsage,
+                            mobileNetworkName =
+                                request.mobile.name?.takeIf { it.isNotBlank() }
+                                    ?: cached.usage.mobileNetworkName,
                         )
                     )
                 } else {
@@ -136,9 +143,7 @@ constructor(
                 }
                 while (true) {
                     val updated = queryUsage(dataUsageController, request)
-                    lastQueriedRequest = request
-                    lastQueriedUsage = updated
-                    lastQueryTimeMs = SystemClock.elapsedRealtime()
+                    cachedQuery = CachedQuery(request, updated, SystemClock.elapsedRealtime())
                     emit(updated)
                     delay(REFRESH_INTERVAL_MILLIS)
                 }
@@ -148,7 +153,7 @@ constructor(
             .stateIn(
                 applicationScope,
                 SharingStarted.WhileSubscribed(
-                    stopTimeoutMillis = 60_000L,
+                    stopTimeoutMillis = 5_000L,
                     replayExpirationMillis = Long.MAX_VALUE,
                 ),
                 LunarisQsDataUsage(),

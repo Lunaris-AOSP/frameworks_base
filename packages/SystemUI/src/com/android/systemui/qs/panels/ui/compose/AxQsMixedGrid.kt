@@ -307,12 +307,16 @@ internal fun ContentScope.AxQsMixedGrid(
     }
     val rowHeight = AxTileDefaults.TileHeight * LocalTileScale.current
     val spacing = axQsViewModel.spacing.tileGap.dp * LocalTileScale.current
-    val qsEntranceProgress = {
-        if (holdExpandedContent() || panelSwipeProgress() >= 0f) 1f
-        else
-            ((viewModel.expansionState.progress - QS_ENTRANCE_START) / (1f - QS_ENTRANCE_START))
-                .coerceIn(0f, 1f)
-    }
+    val qsEntranceProgress =
+        remember(viewModel, holdExpandedContent, panelSwipeProgress) {
+            {
+                if (holdExpandedContent() || panelSwipeProgress() >= 0f) 1f
+                else
+                    ((viewModel.expansionState.progress - QS_ENTRANCE_START) /
+                            (1f - QS_ENTRANCE_START))
+                        .coerceIn(0f, 1f)
+            }
+        }
     val separateQqs =
         qqs && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
     val qqsHideBypass = separateQqs && axQsViewModel.isQsBypassingShade
@@ -592,6 +596,19 @@ internal fun ContentScope.AxQsMixedGrid(
                     } else null
                 val controlContent = buildControlContent(controlCellWidth, controlRowHeight)
                 val tileContent = buildTileContent(tileIconSize)
+                val isFullyVisible =
+                    remember(viewModel, contentVisible) {
+                        { contentVisible && viewModel.isQsFullyExpanded }
+                    }
+                val qqsFullyVisible =
+                    remember(viewModel) {
+                        { viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing }
+                    }
+                val expansionProgress = remember(viewModel) { { viewModel.expansionState.progress } }
+                val keepItemComposed =
+                    remember {
+                        { item: AxQsGridItem<AxQsGridValue> -> item.value !is AxQsGridValue.Control }
+                    }
                 when {
                     landscapeLayout ->
                         AxQsLandscapePanel(
@@ -605,10 +622,14 @@ internal fun ContentScope.AxQsMixedGrid(
                             spacing = spacing,
                             scrollState = scrollState,
                             autoHideTilePageIndicator = axQsViewModel.autoHideTilePageIndicator,
-                            isFullyVisible = { contentVisible && viewModel.isQsFullyExpanded },
+                            isFullyVisible = isFullyVisible,
                             modifier = Modifier.fillMaxSize().padding(horizontal = contentPadding),
-                            controlContent = controlContent,
-                            tileContent = tileContent,
+                            controlContent = { item, cellSize ->
+                                buildControlContent(cellSize, cellSize)(item)
+                            },
+                            tileContent = { item, iconSize ->
+                                buildTileContent(iconSize)(item)
+                            },
                             tileLabel = tileLabel,
                         )
                     sharedLayout ->
@@ -631,10 +652,10 @@ internal fun ContentScope.AxQsMixedGrid(
                             compactStyle = compactStyle,
                             autoHideTilePageIndicator = axQsViewModel.autoHideTilePageIndicator,
                             collapsedHeaderOffset = collapsedHeaderOffset,
-                            keepItemComposed = { it.value !is AxQsGridValue.Control },
+                            keepItemComposed = keepItemComposed,
                             scrollState = scrollState,
-                            expansionProgress = { viewModel.expansionState.progress },
-                            isFullyVisible = { contentVisible && viewModel.isQsFullyExpanded },
+                            expansionProgress = expansionProgress,
+                            isFullyVisible = isFullyVisible,
                             onCollapsedHeightChanged = onCollapsedHeightChanged,
                             modifier = Modifier.fillMaxSize().padding(horizontal = contentPadding),
                             controlContent = controlContent,
@@ -664,9 +685,7 @@ internal fun ContentScope.AxQsMixedGrid(
                                 rowHeight = rowHeight,
                                 spacing = spacing,
                                 circleCells = circleCells,
-                                isFullyVisible = {
-                                    viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing
-                                },
+                                isFullyVisible = qqsFullyVisible,
                                 editButtonProgress = qsEntranceProgress,
                                 separateMode = separateQqs,
                                 modifier =
@@ -713,7 +732,7 @@ internal fun ContentScope.AxQsMixedGrid(
                         AxQS(
                             toolbarViewModel = toolbarViewModel,
                             shadeHeaderViewModel = viewModel.containerViewModel.shadeHeaderViewModel,
-                            isFullyVisible = { contentVisible && viewModel.isQsFullyExpanded },
+                            isFullyVisible = isFullyVisible,
                             controlItems = fittedControlItems,
                             tileItems = tileItems,
                             controlColumns = controlColumns,
@@ -740,7 +759,7 @@ internal fun ContentScope.AxQsMixedGrid(
                         AxQS(
                             toolbarViewModel = toolbarViewModel,
                             shadeHeaderViewModel = viewModel.containerViewModel.shadeHeaderViewModel,
-                            isFullyVisible = { contentVisible && viewModel.isQsFullyExpanded },
+                            isFullyVisible = isFullyVisible,
                             controlItems = fittedControlItems,
                             tileItems = tileItems,
                             controlColumns = controlColumns,
@@ -769,7 +788,20 @@ internal fun ContentScope.AxQsMixedGrid(
             }
         }
     }
-    val tilesListening = !separateQqs && !(qqs && splitShade) && listening()
+    AxTileListeningEffects(
+        visibleTiles = visibleTiles,
+        enabled = !separateQqs && !(qqs && splitShade),
+        listening = listening,
+    )
+}
+
+@Composable
+private fun AxTileListeningEffects(
+    visibleTiles: List<TileViewModel>,
+    enabled: Boolean,
+    listening: () -> Boolean,
+) {
+    val tilesListening = enabled && listening()
     visibleTiles.forEach { tile ->
         key(tile) {
             DisposableEffect(tilesListening) {

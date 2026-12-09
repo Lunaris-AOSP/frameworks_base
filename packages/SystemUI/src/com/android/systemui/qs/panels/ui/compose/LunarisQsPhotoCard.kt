@@ -149,6 +149,7 @@ fun LunarisQsPhotoCard(
                     }
                 }
             val drawable = animation ?: preview
+            val currentDrawable by rememberUpdatedState(drawable)
             val currentPhoto by rememberUpdatedState(photo)
             val updatePosition by rememberUpdatedState(onPositionChanged)
             val innerShape =
@@ -156,9 +157,9 @@ fun LunarisQsPhotoCard(
             val positionModifier =
                 if (onPositionChanged == null) Modifier
                 else {
-                    Modifier.pointerInput(drawable) {
+                    Modifier.pointerInput(Unit) {
                         detectDragGestures { change, drag ->
-                            val image = drawable ?: return@detectDragGestures
+                            val image = currentDrawable ?: return@detectDragGestures
                             if (image.intrinsicWidth <= 0 || image.intrinsicHeight <= 0)
                                 return@detectDragGestures
                             change.consume()

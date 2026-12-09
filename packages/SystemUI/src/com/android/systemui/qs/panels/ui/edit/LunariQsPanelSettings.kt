@@ -1631,6 +1631,8 @@ private fun GradientColorPickerDialog(
     val opaqueColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value)))
     val selectedColor = parsedHex?.let(::Color) ?: opaqueColor.copy(alpha = alpha)
     val hueColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+    val hueBrush =
+        remember(hueColor) { Brush.horizontalGradient(listOf(Color.White, hueColor)) }
     val colorAreaLabel = stringResource(R.string.ax_qs_settings_gradient_color_area)
 
     fun updateColor(
@@ -1687,8 +1689,8 @@ private fun GradientColorPickerDialog(
                             }
                         }
                 ) {
-                    drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    drawRect(hueBrush)
+                    drawRect(SaturationValueOverlayBrush)
                     val center = Offset(saturation * size.width, (1f - value) * size.height)
                     drawCircle(Color.Black, 8.dp.toPx(), center, style = Stroke(3.dp.toPx()))
                     drawCircle(Color.White, 8.dp.toPx(), center, style = Stroke(1.5.dp.toPx()))
@@ -1960,7 +1962,7 @@ private fun SettingsSlider(
                 onValueChangeFinished = { commitValue(sliderValue.roundToInt()) },
                 enabled = enabled,
                 valueRange = range.first.toFloat()..range.last.toFloat(),
-                steps = range.last - range.first - 1,
+                steps = (range.last - range.first - 1).takeIf { it in 1..20 } ?: 0,
                 modifier =
                     Modifier.weight(1f).semantics {
                         contentDescription = title
@@ -1981,3 +1983,6 @@ private fun SettingsSlider(
         }
     }
 }
+
+private val SaturationValueOverlayBrush =
+    Brush.verticalGradient(listOf(Color.Transparent, Color.Black))

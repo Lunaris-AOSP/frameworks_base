@@ -23,6 +23,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -129,17 +130,32 @@ private val DisabledFluidSliderWaveState = FluidSliderWaveState(0f)
 internal fun rememberFluidSliderWaveState(
     fraction: Float,
     enabled: Boolean,
+    isVisible: () -> Boolean = { true },
 ): FluidSliderWaveState {
     if (!enabled) return DisabledFluidSliderWaveState
     val state = remember { FluidSliderWaveState(fraction.coerceIn(0f, 1f)) }
+    val currentIsVisible by rememberUpdatedState(isVisible)
+    val currentFraction by rememberUpdatedState(fraction)
     SideEffect {
-        state.onFractionChanged(fraction)
+        if (currentIsVisible()) {
+            state.onFractionChanged(fraction)
+        } else {
+            state.reset(fraction.coerceIn(0f, 1f))
+        }
     }
     LaunchedEffect(state) {
         while (true) {
             state.wakeChannel.receive()
+            if (!currentIsVisible()) {
+                state.reset(currentFraction.coerceIn(0f, 1f))
+                continue
+            }
             var lastFrameNanos = 0L
             while (true) {
+                if (!currentIsVisible()) {
+                    state.reset(currentFraction.coerceIn(0f, 1f))
+                    break
+                }
                 val settled = withFrameNanos { frameNanos ->
                     val dt =
                         if (lastFrameNanos == 0L) 1f / 60f

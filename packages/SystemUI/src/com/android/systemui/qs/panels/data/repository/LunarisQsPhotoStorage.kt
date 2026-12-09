@@ -13,6 +13,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import android.util.LruCache
 import com.android.systemui.qs.panels.shared.model.AxQsLayout
 import com.android.systemui.qs.panels.shared.model.LunarisQsPhotoFrame
 import java.io.File
@@ -31,6 +32,18 @@ object LunarisQsPhotoStorage {
     const val ANIMATED_MAX_EDGE = 512
     internal const val MAX_IMPORT_BYTES = 20L * 1024 * 1024
     internal const val MAX_ANIMATED_BYTES = 8L * 1024 * 1024
+    private const val PREVIEW_CACHE_BYTES = 6 * 1024 * 1024
+
+    private val previewCache =
+        object : LruCache<String, Bitmap>(PREVIEW_CACHE_BYTES) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+        }
+
+    private fun cacheKey(photo: LunarisQsPhotoFrame): String? {
+        val name = photo.fileName ?: return null
+        if (photo.userId < 0) return null
+        return "${photo.userId}:${previewName(name)}"
+    }
 
     private fun directory(context: Context, userId: Int): File {
         require(userId == context.userId)
@@ -144,6 +157,12 @@ object LunarisQsPhotoStorage {
     ): Drawable? =
         withContext(Dispatchers.IO) {
             try {
+                val key = if (!animate) cacheKey(photo) else null
+                if (key != null) {
+                    previewCache.get(key)?.takeUnless { it.isRecycled }?.let { cached ->
+                        return@withContext BitmapDrawable(context.resources, cached)
+                    }
+                }
                 val uri =
                     LunarisQsPhotoProvider.uri(photo, preview = !animate) ?: return@withContext null
                 val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -153,10 +172,11 @@ object LunarisQsPhotoStorage {
                             AnimatedImageDrawable.REPEAT_INFINITE
                     }
                 } else {
-                    BitmapDrawable(
-                        context.resources,
-                        ImageDecoder.decodeBitmap(source, decodeListener),
-                    )
+                    val bitmap = ImageDecoder.decodeBitmap(source, decodeListener)
+                    if (key != null) {
+                        previewCache.put(key, bitmap)
+                    }
+                    BitmapDrawable(context.resources, bitmap)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -171,6 +191,7 @@ object LunarisQsPhotoStorage {
 
     suspend fun delete(context: Context, photo: LunarisQsPhotoFrame) =
         withContext(Dispatchers.IO) {
+            cacheKey(photo)?.let(previewCache::remove)
             file(context, photo)?.delete()
             if (photo.fileName?.endsWith(".anim") == true) {
                 file(context, photo.copy(fileName = previewName(photo.fileName)))?.delete()

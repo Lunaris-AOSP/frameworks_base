@@ -16,6 +16,9 @@
 
 package com.android.systemui.qs.panels.shared.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LunarisQsDataUsage(
     val enabled: Boolean = false,
     val wifiNetworkName: String? = null,

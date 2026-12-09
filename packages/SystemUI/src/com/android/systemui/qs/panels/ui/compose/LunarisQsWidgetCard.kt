@@ -60,6 +60,67 @@ import com.android.systemui.qs.panels.widgets.LunarisQsWidgetHostView
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 
+private object LunarisQsWidgetScreenTracker {
+    private var refCount = 0
+    private var appContext: Context? = null
+    private var receiver: BroadcastReceiver? = null
+    var screenOn by mutableStateOf(true)
+        private set
+    var unlockVersion by mutableIntStateOf(0)
+        private set
+
+    fun acquire(context: Context) {
+        synchronized(this) {
+            if (refCount > 0) {
+                refCount++
+                return
+            }
+            val application = context.applicationContext ?: context
+            screenOn = application.getSystemService(PowerManager::class.java).isInteractive
+            val broadcastReceiver =
+                object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context, intent: Intent) {
+                        screenOn = ctx.getSystemService(PowerManager::class.java).isInteractive
+                        if (intent.action == Intent.ACTION_USER_UNLOCKED) unlockVersion++
+                    }
+                }
+            application.registerReceiverAsUser(
+                broadcastReceiver,
+                UserHandle.ALL,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_USER_UNLOCKED)
+                },
+                null,
+                null,
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+            appContext = application
+            receiver = broadcastReceiver
+            refCount = 1
+        }
+    }
+
+    fun release() {
+        synchronized(this) {
+            if (refCount <= 0) return
+            if (--refCount == 0) {
+                val ctx = appContext
+                val r = receiver
+                appContext = null
+                receiver = null
+                if (ctx != null && r != null) {
+                    try {
+                        ctx.unregisterReceiver(r)
+                    } catch (_: IllegalArgumentException) {
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun LunarisQsWidgetCard(
     widget: LunarisQsWidget = LunarisQsWidget(),
@@ -78,40 +139,20 @@ fun LunarisQsWidgetCard(
         remember(lifecycle) {
             mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         }
-    var screenOn by remember {
-        mutableStateOf(context.getSystemService(PowerManager::class.java).isInteractive)
-    }
     var inViewport by remember { mutableStateOf(false) }
-    var unlockVersion by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycle, context) {
         val observer = LifecycleEventObserver { _, _ ->
             started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         }
-        val receiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    screenOn = context.getSystemService(PowerManager::class.java).isInteractive
-                    if (intent.action == Intent.ACTION_USER_UNLOCKED) unlockVersion++
-                }
-            }
         lifecycle.addObserver(observer)
-        context.registerReceiverAsUser(
-            receiver,
-            UserHandle.ALL,
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_UNLOCKED)
-            },
-            null,
-            null,
-            Context.RECEIVER_NOT_EXPORTED,
-        )
+        LunarisQsWidgetScreenTracker.acquire(context)
         onDispose {
             lifecycle.removeObserver(observer)
-            context.unregisterReceiver(receiver)
+            LunarisQsWidgetScreenTracker.release()
         }
     }
+    val screenOn = LunarisQsWidgetScreenTracker.screenOn
+    val unlockVersion = LunarisQsWidgetScreenTracker.unlockVersion
     val shown = visible && started && screenOn && inViewport
     val active = shown && playing
     val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
@@ -150,7 +191,7 @@ fun LunarisQsWidgetCard(
             LaunchedEffect(active, shown) {
                 if (active) keepHost = true
                 else if (!shown) {
-                    delay(5_000)
+                    delay(60_000)
                     keepHost = false
                 }
             }

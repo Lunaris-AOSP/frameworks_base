@@ -90,13 +90,18 @@ internal fun <T> ContentScope.AxQsSharedPanel(
     val fullyExpanded by remember { derivedStateOf { currentExpansionProgress() >= 1f } }
     val hasScroll by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
     LaunchedEffect(fullyExpanded) { if (!fullyExpanded) pagerState.scrollToPage(0) }
-    val tileCollapseTranslation = {
-        if (collapsedTileRows > 0) {
-            scrollState.value * (1f - expansionProgress().coerceIn(0f, 1f))
-        } else {
-            0f
+    val tileCollapseTranslation =
+        remember(collapsedTileRows, scrollState) {
+            {
+                if (collapsedTileRows > 0) {
+                    scrollState.value * (1f - currentExpansionProgress().coerceIn(0f, 1f))
+                } else {
+                    0f
+                }
+            }
         }
-    }
+    val sharedEditButtonProgress =
+        remember { { sharedQsRevealAlpha(currentExpansionProgress()) } }
     var headerHeight by remember(compactStyle) { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val entranceOverflowState = rememberQsMiuiEntranceOverflowState()
@@ -143,7 +148,7 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     showEdit = true,
                     showWeather = showWeather,
                     isFullyVisible = isFullyVisible,
-                    editButtonProgress = { sharedQsRevealAlpha(expansionProgress()) },
+                    editButtonProgress = sharedEditButtonProgress,
                     modifier =
                         Modifier.onSizeChanged { headerHeight = it.height }
                             .onePlusQsHeaderOverScroll(elementMotion),

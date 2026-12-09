@@ -15,6 +15,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -90,7 +91,27 @@ internal class LunarisQsWidgetHostView(
     private var pendingViews: RemoteViews? = null
     private var hasUpdate = false
     private val pendingData = mutableSetOf<Int>()
-    private var lastSize: Pair<Float, Float>? = null
+    private val hostPadding = Rect()
+    private var lastResizeWidthDp = Float.NaN
+    private var lastResizeHeightDp = Float.NaN
+    private var pendingResizeWidthDp = Float.NaN
+    private var pendingResizeHeightDp = Float.NaN
+    private val dispatchResize = Runnable {
+        if (disposed || !active || service == null) return@Runnable
+        val widthDp = pendingResizeWidthDp
+        val heightDp = pendingResizeHeightDp
+        if (widthDp.isNaN() || heightDp.isNaN()) return@Runnable
+        if (widthDp == lastResizeWidthDp && heightDp == lastResizeHeightDp) return@Runnable
+        lastResizeWidthDp = widthDp
+        lastResizeHeightDp = heightDp
+        callService { it.resize(listener, widthDp, heightDp) }
+    }
+
+    private fun cancelPendingResize() {
+        main.removeCallbacks(dispatchResize)
+        pendingResizeWidthDp = Float.NaN
+        pendingResizeHeightDp = Float.NaN
+    }
     private var lastHostWidth = 0
     private var lastHostHeight = 0
     private val pausedDrawables = mutableSetOf<Animatable>()
@@ -141,7 +162,9 @@ internal class LunarisQsWidgetHostView(
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 if (disposed) return
                 service = ILunarisQsWidgetHost.Stub.asInterface(binder)
-                lastSize = null
+                cancelPendingResize()
+                lastResizeWidthDp = Float.NaN
+                lastResizeHeightDp = Float.NaN
                 callService {
                     it.connect(key.layout.name, key.control.id, widget.appWidgetId, listener)
                     it.setActive(listener, active)
@@ -285,14 +308,24 @@ internal class LunarisQsWidgetHostView(
 
     private fun freeze() {
         main.removeCallbacks(advance)
+        cancelPendingResize()
         advanceScheduled = false
         cancelTouch()
         if (host.visibility != VISIBLE) return
         if (width > 0 && height > 0 && width.toLong() * height <= MAX_SNAPSHOT_PIXELS) {
             try {
+                val previous = snapshot
                 val bitmap =
-                    snapshot?.takeIf { it.width == width && it.height == height }
-                        ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    if (
+                        previous != null &&
+                            !previous.isRecycled &&
+                            previous.width == width &&
+                            previous.height == height
+                    ) {
+                        previous
+                    } else {
+                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    }
                 bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
                 val canvas = Canvas(bitmap)
                 canvas.translate(host.translationX, host.translationY)
@@ -313,26 +346,32 @@ internal class LunarisQsWidgetHostView(
         frozen.visibility = VISIBLE
     }
 
+    private fun pauseDrawable(drawable: Drawable?) {
+        if (drawable is Animatable && drawable.isRunning) {
+            pausedDrawables.add(drawable)
+            drawable.stop()
+        }
+    }
+
+    private fun pauseAnimator(animator: Animator?) {
+        if (animator != null && animator.isStarted && !animator.isPaused) {
+            animator.pause()
+            pausedAnimators.add(animator)
+        }
+    }
+
     private fun pauseDrawables(view: View) {
         if (view is AbsListView) view.smoothScrollBy(0, 0)
         if (view is AdapterViewAnimator) {
-            listOfNotNull(view.inAnimation, view.outAnimation).forEach {
-                if (it.isStarted && !it.isPaused) {
-                    it.pause()
-                    pausedAnimators.add(it)
-                }
-            }
+            pauseAnimator(view.inAnimation)
+            pauseAnimator(view.outAnimation)
         }
-        val drawables = buildList {
-            add(view.background)
-            add(view.foreground)
-            if (view is ImageView) add(view.drawable)
-            if (view is TextView) addAll(view.compoundDrawables.toList())
-        }
-        drawables.filterIsInstance<Animatable>().forEach {
-            if (it.isRunning) {
-                pausedDrawables.add(it)
-                it.stop()
+        pauseDrawable(view.background)
+        pauseDrawable(view.foreground)
+        if (view is ImageView) pauseDrawable(view.drawable)
+        if (view is TextView) {
+            for (drawable in view.compoundDrawables) {
+                pauseDrawable(drawable)
             }
         }
         if (view is ViewGroup) {
@@ -351,13 +390,14 @@ internal class LunarisQsWidgetHostView(
         }
         val info = provider ?: return
         if (measuredWidth <= 0 || measuredHeight <= 0) return
+        hostPadding.set(host.paddingLeft, host.paddingTop, host.paddingRight, host.paddingBottom)
         val nativeSize =
             qsWidgetSize(
                 context,
                 info,
                 measuredWidth,
                 measuredHeight,
-                Rect(host.paddingLeft, host.paddingTop, host.paddingRight, host.paddingBottom),
+                hostPadding,
             )
         val width = nativeSize.width
         val height = nativeSize.height
@@ -374,12 +414,19 @@ internal class LunarisQsWidgetHostView(
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
         )
         val density = resources.displayMetrics.density
-        val size =
-            (width - host.paddingLeft - host.paddingRight).coerceAtLeast(1) / density to
-                (height - host.paddingTop - host.paddingBottom).coerceAtLeast(1) / density
-        if (active && size != lastSize && service != null) {
-            lastSize = size
-            callService { it.resize(listener, size.first, size.second) }
+        val widthDp = (width - host.paddingLeft - host.paddingRight).coerceAtLeast(1) / density
+        val heightDp = (height - host.paddingTop - host.paddingBottom).coerceAtLeast(1) / density
+        if (
+            active &&
+                (widthDp != lastResizeWidthDp || heightDp != lastResizeHeightDp) &&
+                service != null
+        ) {
+            pendingResizeWidthDp = widthDp
+            pendingResizeHeightDp = heightDp
+            main.removeCallbacks(dispatchResize)
+            main.post(dispatchResize)
+        } else {
+            cancelPendingResize()
         }
     }
 
@@ -421,6 +468,7 @@ internal class LunarisQsWidgetHostView(
     }
 
     private fun unbind() {
+        cancelPendingResize()
         callService { it.disconnect(listener) }
         service = null
         if (bound) context.unbindService(connection)
