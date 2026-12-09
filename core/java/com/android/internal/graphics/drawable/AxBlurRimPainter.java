@@ -136,14 +136,21 @@ public final class AxBlurRimPainter {
             + "    return half4(half3(uRimColor.rgb) * outAlpha, outAlpha);\n"
             + "}\n";
 
+    private static final ThreadLocal<RuntimeShader> sDirectionalShader =
+            ThreadLocal.withInitial(() -> {
+                try {
+                    return new RuntimeShader(DIRECTIONAL_GLASS_AGSL);
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            });
+
     private final Path mOutline = new Path();
     private final RectF mRect = new RectF();
     private final Paint mPaint = new Paint();
     private final Paint mLayerPaint = new Paint();
     private final Paint mShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private RuntimeShader mDirectionalShader;
-    private boolean mShaderFailed;
     private AxBlurCustomization.Rim mCachedStyle;
     private float mCachedDensity;
     private float[] mCachedRadii;
@@ -292,15 +299,8 @@ public final class AxBlurRimPainter {
             @Nullable float[] radii,
             int clampedAlpha,
             @Nullable ColorFilter colorFilter) {
-        if (mShaderFailed) return false;
-        if (mDirectionalShader == null) {
-            try {
-                mDirectionalShader = new RuntimeShader(DIRECTIONAL_GLASS_AGSL);
-            } catch (RuntimeException e) {
-                mShaderFailed = true;
-                return false;
-            }
-        }
+        final RuntimeShader shader = sDirectionalShader.get();
+        if (shader == null) return false;
         final float tl = radii != null ? (radii[0] + radii[1]) * 0.5f : radius;
         final float tr = radii != null ? (radii[2] + radii[3]) * 0.5f : radius;
         final float br = radii != null ? (radii[4] + radii[5]) * 0.5f : radius;
@@ -315,27 +315,27 @@ public final class AxBlurRimPainter {
                 * (clampedAlpha / 255f);
         if (totalAlpha <= 0f) return true;
 
-        mDirectionalShader.setFloatUniform("uRect", left, top, right, bottom);
-        mDirectionalShader.setFloatUniform("uCornerRadii", tl, tr, br, bl);
-        mDirectionalShader.setFloatUniform("uRimColor",
+        shader.setFloatUniform("uRect", left, top, right, bottom);
+        shader.setFloatUniform("uCornerRadii", tl, tr, br, bl);
+        shader.setFloatUniform("uRimColor",
                 Color.red(style.color) / 255f,
                 Color.green(style.color) / 255f,
                 Color.blue(style.color) / 255f,
                 1f);
-        mDirectionalShader.setFloatUniform("uAlpha", totalAlpha);
-        mDirectionalShader.setFloatUniform("uShapeEdgePx", edgePx);
-        mDirectionalShader.setFloatUniform("uShapeEdgePow", edgePow);
-        mDirectionalShader.setFloatUniform("uDirectionalLightDirection",
+        shader.setFloatUniform("uAlpha", totalAlpha);
+        shader.setFloatUniform("uShapeEdgePx", edgePx);
+        shader.setFloatUniform("uShapeEdgePow", edgePow);
+        shader.setFloatUniform("uDirectionalLightDirection",
                 dirX, dirY, DIRECTIONAL_LIGHT_Z);
-        mDirectionalShader.setFloatUniform("uDirectionalLightIntensity",
+        shader.setFloatUniform("uDirectionalLightIntensity",
                 Math.max(0f, style.lightIntensity));
-        mDirectionalShader.setFloatUniform("uDirectionalLightOppositeIntensity",
+        shader.setFloatUniform("uDirectionalLightOppositeIntensity",
                 Math.max(0f, style.oppositeLightIntensity));
-        mDirectionalShader.setFloatUniform("uDirectionalLightAngleRange",
+        shader.setFloatUniform("uDirectionalLightAngleRange",
                 Math.max(0.05f, style.lightAngleRange));
 
         mRect.set(left, top, right, bottom);
-        mShaderPaint.setShader(mDirectionalShader);
+        mShaderPaint.setShader(shader);
         mShaderPaint.setColorFilter(colorFilter);
         mShaderPaint.setAlpha(255);
         canvas.drawRect(mRect, mShaderPaint);
