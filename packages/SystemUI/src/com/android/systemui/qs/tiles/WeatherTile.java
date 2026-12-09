@@ -17,15 +17,16 @@
 
 package com.android.systemui.qs.tiles;
 
-import android.content.Context;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.quicksettings.Tile;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -47,6 +48,8 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 
+import java.util.Locale;
+
 import javax.inject.Inject;
 
 public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsClient.OmniJawsObserver {
@@ -55,11 +58,12 @@ public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsCli
     private static final String SERVICE_PACKAGE = "org.omnirom.omnijaws";
 
     private static final String TAG = "WeatherTile";
-    private static final boolean DEBUG = false;    private Drawable mWeatherImage;
+    private static final boolean DEBUG = false;
+    private Drawable mWeatherImage;
     private OmniJawsClient.WeatherInfo mWeatherData;
     private boolean mEnabled;
     private final ActivityStarter mActivityStarter;
-    private String mFormattedCondition; 
+    private String mFormattedCondition;
 
     private static final String[] ALTERNATIVE_WEATHER_APPS = {
             "cz.martykan.forecastie",
@@ -100,8 +104,6 @@ public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsCli
     @Override
     public void handleSetListening(boolean listening) {
         if (DEBUG) Log.d(TAG, "setListening " + listening);
-        mEnabled = OmniJawsClient.get().isOmniJawsEnabled(mContext);
-
         if (listening) {
             OmniJawsClient.get().addObserver(mContext, this);
             queryAndUpdateWeather();
@@ -113,16 +115,20 @@ public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsCli
     @Override
     public void weatherUpdated() {
         if (DEBUG) Log.d(TAG, "weatherUpdated");
-        queryAndUpdateWeather();
+        mHandler.post(this::queryAndUpdateWeather);
     }
 
     @Override
     public void weatherError(int errorReason) {
         if (DEBUG) Log.d(TAG, "weatherError " + errorReason);
-        if (errorReason != OmniJawsClient.EXTRA_ERROR_DISABLED) {
+        mHandler.post(() -> {
+            if (errorReason == OmniJawsClient.EXTRA_ERROR_DISABLED) {
+                mEnabled = false;
+            }
             mWeatherData = null;
+            mWeatherImage = null;
             refreshState();
-        }
+        });
     }
 
     @Override
@@ -184,16 +190,26 @@ public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsCli
         state.label = mContext.getResources().getString(R.string.omnijaws_label_default);
         state.secondaryLabel = mContext.getResources().getString(R.string.omnijaws_service_unknown);
         if (mEnabled) {
-            if (mWeatherData == null || mWeatherImage == null) {
-                state.label = mContext.getResources().getString(R.string.omnijaws_label_default);
+            if (mWeatherData == null) {
                 state.secondaryLabel = mContext.getResources().getString(R.string.omnijaws_service_error);
             } else {
-                state.icon = new DrawableIcon(mWeatherImage);
-                state.label = mWeatherData.city;
-                state.secondaryLabel = mWeatherData.temp + mWeatherData.tempUnits +
-                    " · " + mFormattedCondition;
+                if (mWeatherImage != null) {
+                    state.icon = new DrawableIcon(mWeatherImage);
+                }
+                if (!TextUtils.isEmpty(mWeatherData.city)) {
+                    state.label = mWeatherData.city;
+                }
+                if (!TextUtils.isEmpty(mWeatherData.temp)) {
+                    state.secondaryLabel = mWeatherData.temp + mWeatherData.tempUnits;
+                    if (!TextUtils.isEmpty(mFormattedCondition)) {
+                        state.secondaryLabel = state.secondaryLabel + " · " + mFormattedCondition;
+                    }
+                } else if (!TextUtils.isEmpty(mFormattedCondition)) {
+                    state.secondaryLabel = mFormattedCondition;
+                }
             }
         }
+        state.contentDescription = state.label + ", " + state.secondaryLabel;
     }
 
     @Override
@@ -203,34 +219,41 @@ public class WeatherTile extends QSTileImpl<BooleanState> implements OmniJawsCli
 
     private void queryAndUpdateWeather() {
         if (DEBUG) Log.d(TAG, "queryAndUpdateWeather " + mEnabled);
+        OmniJawsClient client = OmniJawsClient.get();
+        mWeatherData = null;
+        mWeatherImage = null;
+        mEnabled = client.isOmniJawsEnabled(mContext);
         try {
-            mWeatherData = null;
             if (mEnabled) {
-                OmniJawsClient.get().queryWeather(mContext);
-                mWeatherData = OmniJawsClient.get().getWeatherInfo();
+                client.queryWeather(mContext);
+                mWeatherData = client.getWeatherInfo();
+            }
+            if (mWeatherData != null) {
                 mFormattedCondition = mWeatherData.condition;
-                if (mFormattedCondition.toLowerCase().contains("clouds")) {
+                String condition = mFormattedCondition == null ? ""
+                        : mFormattedCondition.toLowerCase(Locale.ROOT);
+                if (condition.contains("clouds")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_clouds);
-                } else if (mFormattedCondition.toLowerCase().contains("rain")) {
+                } else if (condition.contains("rain")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_rain);
-                } else if (mFormattedCondition.toLowerCase().contains("clear")) {
+                } else if (condition.contains("clear")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_clear);
-                } else if (mFormattedCondition.toLowerCase().contains("storm")) {
+                } else if (condition.contains("storm")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_storm);
-                } else if (mFormattedCondition.toLowerCase().contains("snow")) {
+                } else if (condition.contains("snow")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_snow);
-                } else if (mFormattedCondition.toLowerCase().contains("wind")) {
+                } else if (condition.contains("wind")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_wind);
-                } else if (mFormattedCondition.toLowerCase().contains("mist")) {
+                } else if (condition.contains("mist")) {
                     mFormattedCondition = mContext.getResources().getString(R.string.weather_condition_mist);
                 }
-                if (mWeatherData != null) {
-                    mWeatherImage = OmniJawsClient.get().getWeatherConditionImage(mContext, mWeatherData.conditionCode);
-                    mWeatherImage = mWeatherImage.mutate();
+                Drawable image = client.getWeatherConditionImage(mContext, mWeatherData.conditionCode);
+                if (image != null && !(image instanceof ColorDrawable && image.getAlpha() == 0)) {
+                    mWeatherImage = image.mutate();
                 }
             }
-        } catch(Exception e) {
-            // Do nothing
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not load weather tile data", e);
         }
         refreshState();
     }
