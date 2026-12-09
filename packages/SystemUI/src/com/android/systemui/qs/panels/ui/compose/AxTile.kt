@@ -30,6 +30,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -78,6 +81,7 @@ import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.LocalAndroidColorScheme
+import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.mechanics.compose.modifier.verticalFadeContentReveal
 import com.android.mechanics.compose.modifier.verticalTactileSurfaceReveal
 import com.android.systemui.common.shared.model.Icon
@@ -102,6 +106,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.tileimpl.QSTileImpl
+import com.android.systemui.qs.tiles.WeatherTile
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
@@ -383,18 +388,40 @@ fun ContentScope.AxTile(
                 ) { isCompact ->
                     Box(Modifier.fillMaxSize()) {
                         if (isCompact) {
-                            SmallTileContent(
-                                iconProvider = iconProvider,
-                                color = colors.icon,
-                                size = { compactIconSize },
-                                modifier =
-                                    Modifier.align(Alignment.Center)
-                                        .thenIf(contentBounceable != null) {
-                                            Modifier.bounceScale {
-                                                contentBounceable!!.iconBounceScale
-                                            }
-                                        },
-                            )
+                            val iconModifier =
+                                Modifier.align(Alignment.Center)
+                                    .thenIf(contentBounceable != null) {
+                                        Modifier.bounceScale {
+                                            contentBounceable!!.iconBounceScale
+                                        }
+                                    }
+                            val weatherIcon =
+                                if (
+                                    tile.spec.spec == WeatherTile.TILE_SPEC &&
+                                        span == AxQsSpan.TileDefault
+                                ) {
+                                    iconProvider(LocalContext.current) as? Icon.Loaded
+                                } else {
+                                    null
+                                }
+                            if (weatherIcon != null) {
+                                val drawable = remember(weatherIcon.drawable, res) {
+                                    weatherIcon.drawable.constantState?.newDrawable(res)
+                                        ?: weatherIcon.drawable
+                                }
+                                Image(
+                                    painter = rememberDrawablePainter(drawable),
+                                    contentDescription = null,
+                                    modifier = iconModifier.size(compactIconSize),
+                                )
+                            } else {
+                                SmallTileContent(
+                                    iconProvider = iconProvider,
+                                    color = colors.icon,
+                                    size = { compactIconSize },
+                                    modifier = iconModifier,
+                                )
+                            }
                         } else {
                             val iconShape =
                                 if (useDualTargetStyle) {
