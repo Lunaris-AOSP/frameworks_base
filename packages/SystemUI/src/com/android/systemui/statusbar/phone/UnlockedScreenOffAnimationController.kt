@@ -3,8 +3,10 @@ package com.android.systemui.statusbar.phone
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.content.Context
 import android.database.ContentObserver
+import android.hardware.display.AmbientDisplayConfiguration
 import android.os.Handler
 import android.os.PowerManager
 import android.provider.Settings
@@ -188,7 +190,10 @@ constructor(
             fixScale(globalSettings.getFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 1f))
     }
 
-    override fun shouldDelayKeyguardShow(): Boolean = shouldPlayAnimation()
+    // Screen-off peek can finish without running the keyguard animation's pending-lock callback.
+    override fun shouldDelayKeyguardShow(): Boolean =
+        shouldPlayAnimation() &&
+            AmbientDisplayConfiguration(context).alwaysOnEnabled(ActivityManager.getCurrentUser())
 
     override fun isKeyguardShowDelayed(): Boolean = isAnimationPlaying()
 
