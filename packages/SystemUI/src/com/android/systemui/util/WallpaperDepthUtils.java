@@ -335,7 +335,9 @@ public class WallpaperDepthUtils {
         mWallpaperSubjectPath = null;
         clearDepthWallpaper();
         updateWallpaperZoomListener();
-        mTunerService.setValue(WALLPAPER_DEPTH_KEY, (String) null);
+        if (currentSubjectPath != null) {
+            mTunerService.setValue(WALLPAPER_DEPTH_KEY, (String) null);
+        }
     }
 
     public static WallpaperDepthUtils getInstance(
