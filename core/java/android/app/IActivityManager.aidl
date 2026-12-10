@@ -1125,8 +1125,5 @@ interface IActivityManager {
     List<String> getSandboxEnabledSpoofSettings(String packageName, int userId);
     String getSandboxSpoofedSetting(String callingPackage, String settingName, int userId);
 
-    Bundle getDuckRkpState();
-    void setDuckRkpEnabled(boolean enabled);
-    void provisionDuckRkp();
     void setSpoofTrickyStoreKeyBox(String keybox);
 }
