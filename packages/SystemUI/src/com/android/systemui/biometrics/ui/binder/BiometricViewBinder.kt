@@ -320,8 +320,14 @@ object BiometricViewBinder {
 
                 // set messages
                 launch {
-                    viewModel.isIndicatorMessageVisible.collect { show ->
-                        indicatorMessageView.visibility = show.asVisibleOrHidden()
+                    combine(viewModel.isIndicatorMessageVisible, viewModel.size, ::Pair).collect {
+                        (show, size) ->
+                        indicatorMessageView.visibility =
+                            when {
+                                show -> View.VISIBLE
+                                size == PromptSize.SMALL -> View.GONE
+                                else -> View.INVISIBLE
+                            }
                     }
                 }
 
@@ -772,8 +778,6 @@ private fun BiometricModalities.asDefaultHelpMessage(context: Context): String =
     }
 
 private fun Boolean.asVisibleOrGone(): Int = if (this) View.VISIBLE else View.GONE
-
-private fun Boolean.asVisibleOrHidden(): Int = if (this) View.VISIBLE else View.INVISIBLE
 
 // TODO(b/251476085): proper type?
 typealias BiometricJankListener = Animator.AnimatorListener
