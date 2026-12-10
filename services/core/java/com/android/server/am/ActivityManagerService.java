@@ -19823,53 +19823,16 @@ public class ActivityManagerService extends IActivityManager.Stub
         return AxExtServiceFactory.getSpoofManager().getTrickyStorePatch();
     }
 
-    private void enforceDuckRkpPermission() {
-        mContext.enforceCallingOrSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS,
-                "Device RKP requires WRITE_SECURE_SETTINGS");
-        if (UserHandle.getUserId(Binder.getCallingUid()) != UserHandle.USER_SYSTEM) {
-            throw new SecurityException("Device RKP is managed by the system user");
-        }
-    }
-
-    @Override
-    public Bundle getDuckRkpState() {
-        enforceDuckRkpPermission();
-        long token = Binder.clearCallingIdentity();
-        try {
-            return AxExtServiceFactory.getSpoofManager().getDuckRkpManager().getState();
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
-    @Override
-    public void setDuckRkpEnabled(boolean enabled) {
-        enforceDuckRkpPermission();
-        long token = Binder.clearCallingIdentity();
-        try {
-            AxExtServiceFactory.getSpoofManager().getDuckRkpManager().setEnabled(enabled);
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
-    @Override
-    public void provisionDuckRkp() {
-        enforceDuckRkpPermission();
-        long token = Binder.clearCallingIdentity();
-        try {
-            AxExtServiceFactory.getSpoofManager().getDuckRkpManager().provision();
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
     @Override
     public void setSpoofTrickyStoreKeyBox(String keybox) {
-        enforceDuckRkpPermission();
+        mContext.enforceCallingOrSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS,
+                "TrickyStore keybox requires WRITE_SECURE_SETTINGS");
+        if (UserHandle.getUserId(Binder.getCallingUid()) != UserHandle.USER_SYSTEM) {
+            throw new SecurityException("TrickyStore keybox is managed by the system user");
+        }
         long token = Binder.clearCallingIdentity();
         try {
-            AxExtServiceFactory.getSpoofManager().getDuckRkpManager().setImportedKeybox(keybox);
+            AxExtServiceFactory.getSpoofManager().setTrickyStoreKeyBox(keybox);
         } finally {
             Binder.restoreCallingIdentity(token);
         }

@@ -30,5 +30,5 @@ public interface IAxSpoofManager {
 
     String getTrickyStorePatch();
 
-    com.android.server.security.rkp.DuckRkpManager getDuckRkpManager();
+    void setTrickyStoreKeyBox(String keybox);
 }
