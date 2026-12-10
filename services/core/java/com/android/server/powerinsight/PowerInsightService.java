@@ -47,6 +47,7 @@ import com.android.internal.os.PowerInsightAppUsage;
 import com.android.internal.os.PowerInsightFlowSample;
 import com.android.internal.os.PowerInsightHistoryBucket;
 import com.android.internal.os.PowerInsightStats;
+import com.android.internal.os.PowerProfile;
 import com.android.internal.util.DumpUtils;
 import com.android.server.SystemService;
 
@@ -89,6 +90,7 @@ public class PowerInsightService extends SystemService {
     private static final int MAX_MONITOR_INTERVAL_MS = 300000;
     private static final int DEFAULT_MONITOR_INTERVAL = 10000;
     private static final int DEFAULT_CAPACITY_MAH = 5000;
+    private static final int MIN_PROFILE_CAPACITY_MAH = 1000;
 
     private static final String KEY_ENABLED = "power_insight_enabled";
     private static final String KEY_NOTIF_ENABLED = "power_insight_notif_enabled";
@@ -134,6 +136,7 @@ public class PowerInsightService extends SystemService {
     private boolean mInitialized;
     private boolean mWasEnabled;
     private int mCachedChargeFullDesign;
+    private volatile int mCachedProfileCapacityMah = -1;
     private volatile int mCachedTotalCapacityMah = DEFAULT_CAPACITY_MAH;
 
     private long mLastFlowSampleTime;
@@ -581,6 +584,8 @@ public class PowerInsightService extends SystemService {
             if (chargeDesign > 0) chargeDesign /= 1000;
             if (chargeCounter > 0) chargeCounter /= 1000;
         }
+        if (chargeDesign <= 0 && chargeFull <= 0) chargeDesign = getProfileCapacityMah();
+        if (chargeCounter <= 0) chargeCounter = readFrameworkChargeCounterMah();
 
         boolean enabled = isEnabled();
         boolean notifEnabled = isNotificationEnabled();
@@ -647,7 +652,9 @@ public class PowerInsightService extends SystemService {
             } else {
                 stats.totalCapacity = chargeFull > 0 ? chargeFull
                         : (chargeDesign > 0 ? chargeDesign : DEFAULT_CAPACITY_MAH);
-                stats.currentCapacity = chargeCounter > 0 ? chargeCounter : stats.totalCapacity;
+                stats.currentCapacity = chargeCounter > 0 && stats.level >= 20
+                        ? Math.min(stats.totalCapacity, Math.round(chargeCounter * 100f / stats.level))
+                        : stats.totalCapacity;
                 stats.capacityHealth = 100f;
                 stats.healthPercent = stats.cycleCount > 0 ? cycleHealth : 100f;
             }
@@ -1032,7 +1039,39 @@ public class PowerInsightService extends SystemService {
             return chargeDesign;
         }
 
+        int profileCapacity = getProfileCapacityMah();
+        if (profileCapacity > 0) {
+            mCachedTotalCapacityMah = profileCapacity;
+            return profileCapacity;
+        }
+
         return DEFAULT_CAPACITY_MAH;
+    }
+
+    private int getProfileCapacityMah() {
+        int cached = mCachedProfileCapacityMah;
+        if (cached >= 0) return cached;
+        int capacity = 0;
+        try {
+            capacity = (int) Math.round(new PowerProfile(mContext).getBatteryCapacity());
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Failed to read power profile battery capacity", e);
+        }
+        if (capacity <= MIN_PROFILE_CAPACITY_MAH) capacity = 0;
+        mCachedProfileCapacityMah = capacity;
+        return capacity;
+    }
+
+    private int readFrameworkChargeCounterMah() {
+        try {
+            BatteryManager batteryManager = mContext.getSystemService(BatteryManager.class);
+            if (batteryManager == null) return 0;
+            int counter = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+            if (counter <= 0) return 0;
+            return counter > 20000 ? counter / 1000 : counter;
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     private String readBatteryHealth(int health) {
