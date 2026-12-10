@@ -48,7 +48,7 @@ final class BatteryCurrentReader {
         }
 
         Integer current = mFrameworkReader.get();
-        return isAvailable(current) ? current / 1000 : 0;
+        return isAvailable(current) ? current / mDivisor : 0;
     }
 
     private static boolean isAvailable(Integer current) {
