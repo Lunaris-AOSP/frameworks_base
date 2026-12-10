@@ -19,6 +19,7 @@ package android.security.trickystore;
 import android.app.ActivityManager;
 import android.app.IActivityManager;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.JsonReader;
@@ -89,6 +90,9 @@ public class TrickyStoreService {
     private volatile long mLastRevocationCheckMs = 0L;
     private volatile long mLastTargetsRefreshMs = 0L;
     private static final long TARGETS_REFRESH_COOLDOWN_MS = 5_000L;
+    private static final long CONFIG_REFRESH_COOLDOWN_MS = 5_000L;
+    private volatile long mLastKeyboxRefreshMs = 0L;
+    private volatile long mLastPatchRefreshMs = 0L;
     private static final long REVOCATION_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000L;
     private static final long CACHE_TRUST_WINDOW_MS = 7L * 24 * 60 * 60 * 1000L;
     private static final java.io.File REVOCATION_CACHE_FILE =
@@ -282,6 +286,7 @@ public class TrickyStoreService {
     }
 
     public synchronized void refreshKeyBox() {
+        mLastKeyboxRefreshMs = SystemClock.elapsedRealtime();
         FetchResult fetched = fetchFromAms(am -> am.getSpoofTrickyStoreKeyBox());
         if (!fetched.success) return;
         String raw = fetched.value;
@@ -368,6 +373,7 @@ public class TrickyStoreService {
     }
 
     public synchronized void refreshPatchLevel() {
+        mLastPatchRefreshMs = SystemClock.elapsedRealtime();
         FetchResult fetched = fetchFromAms(am -> am.getSpoofTrickyStorePatch());
         if (!fetched.success) return;
         String content = fetched.value;
@@ -761,18 +767,32 @@ public class TrickyStoreService {
         }
     }
 
+    private void maybeRefreshKeyBox() {
+        long last = mLastKeyboxRefreshMs;
+        if (last == 0L || SystemClock.elapsedRealtime() - last >= CONFIG_REFRESH_COOLDOWN_MS) {
+            refreshKeyBox();
+        }
+    }
+
+    private void maybeRefreshPatchLevel() {
+        long last = mLastPatchRefreshMs;
+        if (last == 0L || SystemClock.elapsedRealtime() - last >= CONFIG_REFRESH_COOLDOWN_MS) {
+            refreshPatchLevel();
+        }
+    }
+
     public KeyBoxManager getKeyBoxManager() {
-        refreshKeyBox();
+        maybeRefreshKeyBox();
         return mKeyBoxManager;
     }
 
     public CustomPatchLevel getCustomPatchLevel() {
-        refreshPatchLevel();
+        maybeRefreshPatchLevel();
         return mPatchConfig.global;
     }
 
     public CustomPatchLevel getCustomPatchLevelForPackage(String[] packages) {
-        refreshPatchLevel();
+        maybeRefreshPatchLevel();
         PatchConfig config = mPatchConfig;
         if (packages != null) {
             for (String pkg : packages) {
@@ -804,7 +824,7 @@ public class TrickyStoreService {
     }
 
     public boolean hasKeyboxes() {
-        refreshKeyBox();
+        maybeRefreshKeyBox();
         return mKeyBoxManager.hasKeyboxes();
     }
 

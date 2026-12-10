@@ -92,6 +92,10 @@ public final class AttestationUtils {
         return true;
     }
 
+    public static boolean isNullOrZeroBootHash(byte[] hash) {
+        return isNullOrZeroBootKey(hash);
+    }
+
     public static synchronized byte[] getBootKey() {
         Object version = sKeyboxVersion;
         if (isNullOrZeroBootKey(sBootKey)
@@ -323,6 +327,10 @@ public final class AttestationUtils {
                                     + hash.length);
                             return null;
                         }
+                        if (isNullOrZeroBootHash(hash)) {
+                            Log.i(TAG, "TEE reports a zeroed verifiedBootHash");
+                            return null;
+                        }
                         Log.i(TAG, "TEE probe returned a hardware-level verifiedBootHash");
                         return hash;
                     }
@@ -350,7 +358,8 @@ public final class AttestationUtils {
             return null;
         }
         try {
-            return hexStringToByteArray(digest);
+            byte[] hash = hexStringToByteArray(digest);
+            return isNullOrZeroBootHash(hash) ? null : hash;
         } catch (Exception e) {
             Log.e(TAG, "Failed to parse vbmeta.digest", e);
             return null;
@@ -578,13 +587,8 @@ public final class AttestationUtils {
     }
 
     public static int getPatchLevel(boolean isLong, String[] packages) {
-        TrickyStoreService.CustomPatchLevel customLevel =
-            TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages);
-        if (customLevel != null && customLevel.system != null) {
-            Integer parsed = parsePatchLevel(customLevel.system, isLong);
-            if (parsed != null) return parsed;
-        }
-        return convertPatchLevel(Build.VERSION.SECURITY_PATCH, isLong);
+        return resolveSystemPatchLevel(
+                TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages), isLong);
     }
 
     public static int getVendorPatchLevel(boolean isLong) {
@@ -592,18 +596,8 @@ public final class AttestationUtils {
     }
 
     public static int getVendorPatchLevel(boolean isLong, String[] packages) {
-        TrickyStoreService.CustomPatchLevel customLevel =
-            TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages);
-        if (customLevel != null && customLevel.vendor != null) {
-            Integer parsed = parsePatchLevel(customLevel.vendor, isLong);
-            if (parsed != null) return parsed;
-        }
-        String vendorPatch = SystemProperties.get("ro.vendor.build.security_patch");
-        if (!vendorPatch.isEmpty()) {
-            Integer parsed = parsePatchLevel(vendorPatch, isLong);
-            if (parsed != null) return parsed;
-        }
-        return convertPatchLevel(Build.VERSION.SECURITY_PATCH, isLong);
+        return resolveVendorPatchLevel(
+                TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages), isLong);
     }
 
     public static int getBootPatchLevel(boolean isLong) {
@@ -611,13 +605,66 @@ public final class AttestationUtils {
     }
 
     public static int getBootPatchLevel(boolean isLong, String[] packages) {
-        TrickyStoreService.CustomPatchLevel customLevel =
-            TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages);
-        if (customLevel != null && customLevel.boot != null) {
-            Integer parsed = parsePatchLevel(customLevel.boot, isLong);
-            if (parsed != null) return parsed;
+        return resolveBootPatchLevel(
+                TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages), isLong);
+    }
+
+    public static int[] getPatchLevels(String[] packages) {
+        TrickyStoreService.CustomPatchLevel level =
+                TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages);
+        return new int[] {
+                resolveSystemPatchLevel(level, false),
+                resolveVendorPatchLevel(level, true),
+                resolveBootPatchLevel(level, true)
+        };
+    }
+
+    private static int resolveSystemPatchLevel(
+            TrickyStoreService.CustomPatchLevel level, boolean isLong) {
+        return resolvePatchLevel(level != null ? level.system : null, isLong,
+                Build.VERSION.SECURITY_PATCH);
+    }
+
+    private static int resolveVendorPatchLevel(
+            TrickyStoreService.CustomPatchLevel level, boolean isLong) {
+        return resolvePatchLevel(level != null ? level.vendor : null, isLong,
+                SystemProperties.get("ro.vendor.build.security_patch"),
+                Build.VERSION.SECURITY_PATCH);
+    }
+
+    private static int resolveBootPatchLevel(
+            TrickyStoreService.CustomPatchLevel level, boolean isLong) {
+        return resolvePatchLevel(level != null ? level.boot : null, isLong,
+                Build.VERSION.SECURITY_PATCH);
+    }
+
+    private static int resolvePatchLevel(String configured, boolean isLong, String... fallbacks) {
+        Integer parsed = parsePatchLevel(configured, isLong);
+        if (parsed != null) return parsed;
+        for (String candidate : fallbacks) {
+            int[] date = parsePatchDate(candidate);
+            if (date != null && isRecentPatchDate(date)) return encodePatchDate(date, isLong);
         }
-        return convertPatchLevel(Build.VERSION.SECURITY_PATCH, isLong);
+        return getRecentFallbackPatchLevel(isLong);
+    }
+
+    private static boolean isRecentPatchDate(int[] date) {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        int ageMonths = (today.getYear() * 12 + today.getMonthValue())
+                - (date[0] * 12 + date[1]);
+        return ageMonths >= 0 && ageMonths < 12;
+    }
+
+    private static int getRecentFallbackPatchLevel(boolean isLong) {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        java.time.YearMonth month = java.time.YearMonth.from(today);
+        if (today.getDayOfMonth() < 5) month = month.minusMonths(1);
+        return encodePatchDate(new int[] {month.getYear(), month.getMonthValue(), 5}, isLong);
+    }
+
+    private static int encodePatchDate(int[] date, boolean isLong) {
+        return isLong ? date[0] * 10000 + date[1] * 100 + date[2]
+                : date[0] * 100 + date[1];
     }
 
     /** Check YYYYMM or YYYYMMDD patch dates (with optional dashes), including leap years. */

@@ -97,6 +97,7 @@ public final class PlayIntegritySpoofService {
     // Set once spoofProvider() has armed the DroidGuard certificate-chain block in
     // this process. Static so AndroidKeyStoreSpi can check it without an instance.
     private static volatile boolean sBlockCertificateChain = false;
+    private static volatile boolean sBuildSpoofedInProcess = false;
     private volatile boolean mDebug = false;
 
     private final Map<String, String> mBuildFields = new ConcurrentHashMap<>();
@@ -405,6 +406,7 @@ public final class PlayIntegritySpoofService {
         for (Map.Entry<String, String> entry : mBuildFields.entrySet()) {
             spoofField(entry.getKey(), entry.getValue(), "DG");
         }
+        sBuildSpoofedInProcess = true;
     }
 
     /**
@@ -798,6 +800,10 @@ public final class PlayIntegritySpoofService {
     public boolean isSpoofBuildEnabled() {
         ensureLoaded();
         return mSpoofBuild && mConfigLoaded;
+    }
+
+    public static boolean isBuildSpoofedInProcess() {
+        return sBuildSpoofedInProcess;
     }
 
     public byte[] getRomSignatureBytes() {

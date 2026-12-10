@@ -104,6 +104,7 @@ public final class CertificateHacker {
 
             ASN1EncodableVector vector = new ASN1EncodableVector();
             ASN1Encodable originalRootOfTrust = null;
+            java.util.Set<Integer> presentIdTags = new java.util.HashSet<>();
 
             for (ASN1Encodable element : teeEnforced) {
                 ASN1TaggedObject taggedObject = (ASN1TaggedObject) element;
@@ -115,6 +116,7 @@ public final class CertificateHacker {
                     // them with the configured values, so keeping the originals would
                     // emit each tag twice.
                 } else if (attestationIdOverrides.containsKey(tagNo)) {
+                    presentIdTags.add(tagNo);
                     // Dropped here; the spoofed replacement is added back in
                     // hackAttestExtension() so the certified identity and the
                     // GMS-visible Build fields can't disagree.
@@ -122,6 +124,8 @@ public final class CertificateHacker {
                     vector.add(taggedObject);
                 }
             }
+
+            attestationIdOverrides.keySet().retainAll(presentIdTags);
 
             String algorithm = leaf.getPublicKey().getAlgorithm();
             KeyBoxManager keyboxManager = TrickyStoreService.getInstance().getKeyBoxManager();
@@ -340,7 +344,8 @@ public final class CertificateHacker {
         Map<Integer, byte[]> overrides = new java.util.HashMap<>();
         try {
             PlayIntegritySpoofService pif = PlayIntegritySpoofService.getInstance();
-            if (!pif.isSpoofBuildEnabled()) {
+            if (!PlayIntegritySpoofService.isBuildSpoofedInProcess()
+                    || !pif.isSpoofBuildEnabled()) {
                 return overrides;
             }
 
@@ -384,11 +389,14 @@ public final class CertificateHacker {
         rot.add(new ASN1Enumerated(0));
         if (hasBootHash) {
             byte[] bootHash = rootOfTrustOctet(originalRootOfTrust, 3);
-            if (bootHash == null) bootHash = AttestationUtils.getBootHash();
+            if (AttestationUtils.isNullOrZeroBootHash(bootHash)) {
+                bootHash = AttestationUtils.getBootHash();
+            }
             rot.add(new DEROctetString(bootHash));
         }
         DERSequence hackedRootOfTrust = new DERSequence(rot);
 
+        final int[] patchLevels = AttestationUtils.getPatchLevels(packages);
         // Collect everything by tag so the list is emitted in ascending tag order,
         // like real KeyMint output.
         java.util.TreeMap<Integer, ASN1Encodable> ordered = new java.util.TreeMap<>();
@@ -397,11 +405,11 @@ public final class CertificateHacker {
             ordered.put(t.getTagNo(), t);
         }
         ordered.put(718, new DERTaggedObject(true, 718,
-            new ASN1Integer(AttestationUtils.getVendorPatchLevel(true, packages))));
+            new ASN1Integer(patchLevels[1])));
         ordered.put(719, new DERTaggedObject(true, 719,
-            new ASN1Integer(AttestationUtils.getBootPatchLevel(true, packages))));
+            new ASN1Integer(patchLevels[2])));
         ordered.put(706, new DERTaggedObject(true, 706,
-            new ASN1Integer(AttestationUtils.getPatchLevel(false, packages))));
+            new ASN1Integer(patchLevels[0])));
         ordered.put(705, new DERTaggedObject(true, 705,
             new ASN1Integer(AttestationUtils.getOsVersion())));
         ordered.put(704, new DERTaggedObject(704, hackedRootOfTrust));
