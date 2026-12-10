@@ -56,6 +56,10 @@ interface ScreenStateAnimator {
     /** Turning off: the screen is sucked into the physical power button edge (ElectronBeam only). */
     int MODE_BLACKHOLE = 7;
 
+    int MODE_BURN = 8;
+
+    int MODE_PARTICLE = 9;
+
     boolean prepare(Context context, int mode);
 
     void dismissResources();
