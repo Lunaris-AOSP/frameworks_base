@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.ringer.RingerSliderWidget
@@ -32,9 +33,11 @@ import com.android.systemui.common.ringer.RingerModeInteractorImpl
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileHeight
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileShapeMode
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
 
 @Composable
 fun QSTileRingerSlider(
+    squishiness: () -> Float = { 1f },
     border: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -64,15 +67,19 @@ fun QSTileRingerSlider(
 
     val animatedContainerRadius by animateDpAsState(targetValue = containerCornerRadius, label = "RingerContainerRadius")
     val animatedThumbRadius by animateDpAsState(targetValue = thumbCornerRadius, label = "RingerThumbRadius")
+    val containerShape = RoundedCornerShape(animatedContainerRadius)
     
     RingerSliderWidget(
         interactor = interactor,
         theme = QSTileRingerTheme(),
         dimens = QSTileRingerDimens(TileHeight),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .clip(containerShape)
+            .verticalSquish(squishiness)
+            .fillMaxWidth(),
         isDozing = false,
         border = border,
-        containerShape = RoundedCornerShape(animatedContainerRadius),
+        containerShape = containerShape,
         thumbShape = RoundedCornerShape(animatedThumbRadius),
         onLongClick = {
             interactor.toggleDnd()
