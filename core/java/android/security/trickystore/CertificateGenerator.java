@@ -234,6 +234,7 @@ public final class CertificateGenerator {
             };
             DERSequence rootOfTrust = new DERSequence(rootOfTrustElements);
 
+            final int[] patchLevels = AttestationUtils.getPatchLevels(params.packages);
             // AuthorizationList entries must be emitted in ascending tag order,
             // exactly as KeyMint does, so collect them in a TreeMap first.
             java.util.TreeMap<Integer, ASN1Encodable> tee = new java.util.TreeMap<>();
@@ -263,7 +264,7 @@ public final class CertificateGenerator {
             tee.put(702, new ASN1Integer(0));
             tee.put(704, rootOfTrust);
             tee.put(705, new ASN1Integer(AttestationUtils.getOsVersion()));
-            tee.put(706, new ASN1Integer(AttestationUtils.getPatchLevel(false, params.packages)));
+            tee.put(706, new ASN1Integer(patchLevels[0]));
             if (params.brand != null) {
                 tee.put(710, new DEROctetString(params.brand));
             }
@@ -279,8 +280,8 @@ public final class CertificateGenerator {
             if (params.model != null) {
                 tee.put(717, new DEROctetString(params.model));
             }
-            tee.put(718, new ASN1Integer(AttestationUtils.getVendorPatchLevel(true, params.packages)));
-            tee.put(719, new ASN1Integer(AttestationUtils.getBootPatchLevel(true, params.packages)));
+            tee.put(718, new ASN1Integer(patchLevels[1]));
+            tee.put(719, new ASN1Integer(patchLevels[2]));
 
             final int attestVersion = AttestationUtils.getAttestVersion();
             java.util.TreeMap<Integer, ASN1Encodable> sw = new java.util.TreeMap<>();
