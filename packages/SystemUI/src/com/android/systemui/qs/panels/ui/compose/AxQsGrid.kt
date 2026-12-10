@@ -131,7 +131,9 @@ fun <T> AxQsGrid(
             modifier =
                 if (miuiMotion != null && miuiGeometry != null) {
                     modifier.onPlaced {
-                        miuiMotion.updateGrid(miuiGeometry, motionRowOffset, it.positionInRoot())
+                        if (it.isAttached) {
+                            miuiMotion.updateGrid(miuiGeometry, motionRowOffset, it.positionInRoot())
+                        }
                     }
                 } else modifier,
         ) { measurables, constraints ->

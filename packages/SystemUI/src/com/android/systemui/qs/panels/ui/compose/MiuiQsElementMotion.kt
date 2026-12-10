@@ -248,6 +248,7 @@ internal val LocalMiuiQsHeaderMotion = staticCompositionLocalOf<MiuiQsPanelMotio
 internal fun Modifier.miuiQsMotionBounds(motion: MiuiQsPanelMotion?): Modifier =
     if (motion == null) this
     else onPlaced {
+        if (!it.isAttached) return@onPlaced
         val origin = it.positionInRoot()
         motion.updateBounds(
             Rect(origin.x, origin.y, origin.x + it.size.width, origin.y + it.size.height)
