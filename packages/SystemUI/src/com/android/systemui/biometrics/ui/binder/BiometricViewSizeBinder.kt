@@ -26,7 +26,6 @@ import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewGroup.MarginLayoutParams
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
@@ -36,7 +35,6 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.constraintlayout.widget.Guideline
 import androidx.core.animation.addListener
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.biometrics.Utils
@@ -95,7 +93,6 @@ object BiometricViewSizeBinder {
         val midGuideline = view.findViewById<Guideline>(R.id.midGuideline)
 
         val indicatorView = view.requireViewById<View>(R.id.indicator)
-        val scrollView = view.requireViewById<View>(R.id.scrollView)
         val iconHolderView = view.requireViewById<View>(R.id.biometric_icon)
         val panelView = view.requireViewById<View>(R.id.panel)
         val cornerRadius = view.resources.getDimension(R.dimen.biometric_dialog_corner_size)
@@ -493,60 +490,6 @@ object BiometricViewSizeBinder {
                             ) ->
                             if (!isUdfpsIndicating) return@collect
                             when (position) {
-                                PromptPosition.Bottom -> {
-                                    val indicatorMarginTop =
-                                        (indicatorView.layoutParams as MarginLayoutParams).topMargin
-                                    val indicatorHeight = indicatorView.measuredHeight +
-                                        indicatorMarginTop
-                                    val bottomInset = Utils.getNavbarInsets(view.context).bottom
-                                    val marginBottom = view.resources.getDimensionPixelSize(
-                                        R.dimen.biometric_indicator_above_margin_bottom
-                                    )
-                                    // move the indicator text above udfps icon if we don't have
-                                    // enough space
-                                    if (indicatorHeight + bottomInset > iconPosition.bottom) {
-                                        mediumConstraintSet.apply {
-                                            clear(
-                                                R.id.indicator,
-                                                ConstraintSet.TOP
-                                            )
-                                            setVerticalBias(
-                                                R.id.indicator,
-                                                1.0f
-                                            )
-                                            setVerticalBias(
-                                                R.id.scrollView,
-                                                0f
-                                            )
-                                            connect(
-                                                R.id.indicator,
-                                                ConstraintSet.BOTTOM,
-                                                R.id.biometric_icon,
-                                                ConstraintSet.TOP
-                                            )
-                                            setMargin(
-                                                R.id.indicator,
-                                                ConstraintSet.BOTTOM,
-                                                marginBottom
-                                            )
-                                            setMargin(
-                                                R.id.scrollView,
-                                                ConstraintSet.BOTTOM,
-                                                indicatorMarginTop
-                                            )
-                                        }
-                                        indicatorView
-                                            .updateLayoutParams<ConstraintLayout.LayoutParams> {
-                                                topToBottom = ConstraintLayout.LayoutParams.UNSET
-                                                bottomToTop = R.id.biometric_icon
-                                                bottomMargin = marginBottom
-                                            }
-                                        scrollView
-                                            .updateLayoutParams<ConstraintLayout.LayoutParams> {
-                                                bottomMargin = indicatorMarginTop
-                                            }
-                                    }
-                                }
                                 // prevent the text from going out of screen bounds as it is
                                 // centered below the udfps icon in landscape positions
                                 PromptPosition.Right -> {
@@ -685,6 +628,19 @@ object BiometricViewSizeBinder {
                         } else if (position.isTop) {
                             // Top position is only used for 180 rotation Udfps
                             // Requires repositioning due to sensor location at top of screen
+                            mediumConstraintSet.clear(R.id.indicator, ConstraintSet.BOTTOM)
+                            mediumConstraintSet.connect(
+                                R.id.indicator,
+                                ConstraintSet.TOP,
+                                R.id.biometric_icon,
+                                ConstraintSet.BOTTOM,
+                            )
+                            mediumConstraintSet.setMargin(
+                                R.id.indicator,
+                                ConstraintSet.TOP,
+                                (24 * pxToDp).toInt(),
+                            )
+                            mediumConstraintSet.setMargin(R.id.indicator, ConstraintSet.BOTTOM, 0)
                             mediumConstraintSet.connect(
                                 R.id.scrollView,
                                 ConstraintSet.TOP,
