@@ -504,6 +504,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     static final int SCREEN_OFF_DESATURATE = 4;
     static final int SCREEN_OFF_SHUTTER = 5;
     static final int SCREEN_OFF_BLACKHOLE = 6;
+    static final int SCREEN_OFF_BURN = 7;
+    static final int SCREEN_OFF_PARTICLE = 8;
     private int mScreenOffAnimation = SCREEN_OFF_FADE;
 
     // True if this DisplayPowerController has been stopped and should no longer be running.
@@ -1040,6 +1042,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
             case SCREEN_OFF_DESATURATE:
             case SCREEN_OFF_SHUTTER:
             case SCREEN_OFF_BLACKHOLE:
+            case SCREEN_OFF_BURN:
+            case SCREEN_OFF_PARTICLE:
                 return style;
             default:
                 return SCREEN_OFF_FADE;
@@ -1110,6 +1114,10 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     return ScreenStateAnimator.MODE_SHUTTER;
                 case SCREEN_OFF_BLACKHOLE:
                     return ScreenStateAnimator.MODE_BLACKHOLE;
+                case SCREEN_OFF_BURN:
+                    return ScreenStateAnimator.MODE_BURN;
+                case SCREEN_OFF_PARTICLE:
+                    return ScreenStateAnimator.MODE_PARTICLE;
                 default:
                     return ScreenStateAnimator.MODE_FADE;
             }
