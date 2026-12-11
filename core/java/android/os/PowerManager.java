@@ -602,10 +602,13 @@ public final class PowerManager {
      */
     public static final int GO_TO_SLEEP_REASON_TOUCH = 15;
 
+    /** @hide */
+    public static final int GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE = 16;
+
     /**
      * @hide
      */
-    public static final int GO_TO_SLEEP_REASON_MAX =  GO_TO_SLEEP_REASON_TOUCH;
+    public static final int GO_TO_SLEEP_REASON_MAX = GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE;
 
     /**
      * @hide
@@ -627,6 +630,7 @@ public final class PowerManager {
             case GO_TO_SLEEP_REASON_SLEEP_BUTTON: return "sleep_button";
             case GO_TO_SLEEP_REASON_TIMEOUT: return "timeout";
             case GO_TO_SLEEP_REASON_TOUCH: return "touch";
+            case GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE: return "touch_animation_complete";
             case GO_TO_SLEEP_REASON_UNKNOWN: return "unknown";
             default: return Integer.toString(sleepReason);
         }
@@ -741,6 +745,7 @@ public final class PowerManager {
             GO_TO_SLEEP_REASON_SLEEP_BUTTON,
             GO_TO_SLEEP_REASON_TIMEOUT,
             GO_TO_SLEEP_REASON_TOUCH,
+            GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE,
             GO_TO_SLEEP_REASON_UNKNOWN,
     })
     @Retention(RetentionPolicy.SOURCE)

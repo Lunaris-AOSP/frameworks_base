@@ -538,9 +538,11 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                 mHandler.post(() -> {
                     mPowerInteractor.setLastTouchToSleepPosition(
                             event.getX(), event.getY());
+                    final int reason = event.getActionMasked() == MotionEvent.ACTION_UP
+                            ? PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
+                            : PowerManager.GO_TO_SLEEP_REASON_TOUCH;
                     mContext.getSystemService(PowerManager.class)
-                            .goToSleep(event.getEventTime(),
-                                    PowerManager.GO_TO_SLEEP_REASON_TOUCH, 0);
+                            .goToSleep(event.getEventTime(), reason, 0);
                     event.recycle();
                 });
             });

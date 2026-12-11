@@ -67,8 +67,12 @@ constructor(
         scope.launch {
             transitionInteractor.startedKeyguardTransitionStep.collect {
                 scrimLogger.d(TAG, "listenForStartedKeyguardTransitionStep", it)
+                val reveal = willBeRevealedInState(it.to)
+                val lastSleepReason = powerInteractor.get().detailedWakefulness.value.lastSleepReason
                 val animationDuration =
-                    if (it.to == KeyguardState.AOD && isLastSleepDueToFold) {
+                    if (!reveal && lastSleepReason == WakeSleepReason.TOUCH_ANIMATION_COMPLETE) {
+                        0L
+                    } else if (it.to == KeyguardState.AOD && lastSleepReason == WakeSleepReason.FOLD) {
                         // Do not animate the scrim when folding as we want to cover the screen
                         // with the scrim immediately while displays are switching.
                         // This is needed to play the fold to AOD animation which starts with
@@ -81,16 +85,12 @@ constructor(
                     }
 
                 repository.startRevealAmountAnimator(
-                    willBeRevealedInState(it.to),
+                    reveal,
                     duration = animationDuration,
                 )
             }
         }
     }
-
-    private val isLastSleepDueToFold: Boolean
-        get() =
-            powerInteractor.get().detailedWakefulness.value.lastSleepReason == WakeSleepReason.FOLD
 
     /**
      * Whenever a keyguard transition starts, sample the latest reveal effect from the repository

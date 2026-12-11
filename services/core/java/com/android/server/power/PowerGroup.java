@@ -212,9 +212,7 @@ public class PowerGroup {
                 }
             } else if (isInteractive(mWakefulness) && !isInteractive(newWakefulness)) {
                 mLastSleepTime = eventTime;
-                if (mFeatureFlags.isPolicyReasonInDisplayPowerRequestEnabled()) {
-                    mLastSleepReason = reason;
-                }
+                mLastSleepReason = reason;
             }
 
             // Since the group is transitioning to interactive wakefulness, we should reset the
@@ -613,6 +611,8 @@ public class PowerGroup {
         if (mFeatureFlags.isPolicyReasonInDisplayPowerRequestEnabled()) {
             mDisplayPowerRequest.policyReason = policyReason;
         }
+        mDisplayPowerRequest.skipScreenOffTransition = !isInteractive(wakefulness)
+                && mLastSleepReason == PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE;
         mDisplayPowerRequest.policy = policy;
     }
 

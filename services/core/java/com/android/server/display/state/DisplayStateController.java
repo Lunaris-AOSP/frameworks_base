@@ -66,7 +66,8 @@ public class DisplayStateController {
         switch (displayPowerRequest.policy) {
             case DisplayManagerInternal.DisplayPowerRequest.POLICY_OFF:
                 state = Display.STATE_OFF;
-                mPerformScreenOffTransition = !mShouldSkipScreenOffTransition;
+                mPerformScreenOffTransition = !mShouldSkipScreenOffTransition
+                        && !displayPowerRequest.skipScreenOffTransition;
                 break;
             case DisplayManagerInternal.DisplayPowerRequest.POLICY_DOZE:
                 if (mDozeStateOverride != Display.STATE_UNKNOWN) {

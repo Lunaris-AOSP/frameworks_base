@@ -297,6 +297,12 @@ constructor(
     }
 
     override fun startAnimation(): Boolean {
+        if (wakefulnessLifecycle.lastSleepReason ==
+            PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
+        ) {
+            decidedToAnimateGoingToSleep = false
+            return false
+        }
         if (shouldPlayUnlockedScreenOffAnimation()) {
             decidedToAnimateGoingToSleep = true
 
