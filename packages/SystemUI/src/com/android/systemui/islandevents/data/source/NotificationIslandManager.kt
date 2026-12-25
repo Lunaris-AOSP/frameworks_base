@@ -284,6 +284,7 @@ constructor(
                 }
 
                 if (pkg in CLOCK_PACKAGES) {
+                    if (sbn.notification.flags and Notification.FLAG_AUTOGROUP_SUMMARY != 0) return
                     val channelId = sbn.notification?.channelId?.lowercase() ?: ""
                     val actionLabels =
                         sbn.notification?.actions?.map { it.title?.toString()?.lowercase() ?: "" }
