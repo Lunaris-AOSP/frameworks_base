@@ -25,8 +25,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,10 +66,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +86,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.systemui.axdynamicbar.shared.IslandActions
 import com.android.systemui.res.R
@@ -108,6 +109,11 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
+import com.android.systemui.qs.panels.ui.media.mediaSeekBarHeight
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -123,6 +129,7 @@ internal fun AnimatedVisibilityScope.KeyguardExpandedContent(
     interactor: IslandActions,
     onCollapse: () -> Unit,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
+    seekBarStyle: MediaSeekBarStyle,
 ) {
     if (event is IslandEvent.KeyguardIndication ||
         event is IslandEvent.AppSwitch ||
@@ -158,7 +165,12 @@ internal fun AnimatedVisibilityScope.KeyguardExpandedContent(
         contentAlignment = Alignment.Center,
     ) {
         if (event is IslandEvent.Media) {
-            KeyguardMediaPanel(event, interactor, Modifier.align(Alignment.BottomCenter))
+            KeyguardMediaPanel(
+                event,
+                interactor,
+                seekBarStyle,
+                Modifier.align(Alignment.BottomCenter),
+            )
         } else {
             when (event) {
                 is IslandEvent.Timer -> KeyguardTimerPanel(event, interactor)
@@ -257,6 +269,7 @@ private fun TonalBanner(
 private fun KeyguardMediaPanel(
     event: IslandEvent.Media,
     interactor: IslandActions,
+    seekBarStyle: MediaSeekBarStyle,
     modifier: Modifier,
 ) {
     val colors = rememberMediaColors(event, useAlbumArt = true)
@@ -501,75 +514,7 @@ private fun KeyguardMediaPanel(
 
                         if (event.duration > 0L) {
                             Spacer(Modifier.height(SpaceMd))
-                            val mediaProgress = rememberMediaProgress(event)
-                            var isSeeking by remember(event.track, event.artist, event.duration) {
-                                mutableStateOf(false)
-                            }
-                            var seekProgress by remember(event.track, event.artist, event.duration) {
-                                mutableFloatStateOf(mediaProgress.progress)
-                            }
-                            if (!isSeeking) seekProgress = mediaProgress.progress
-                            val displayMs =
-                                if (isSeeking) (seekProgress * event.duration).toLong()
-                                else mediaProgress.positionMs
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(SpaceSection)
-                                    .pointerInput(interactor, event.track, event.artist, event.duration) {
-                                        detectTapGestures { offset ->
-                                            val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                            seekProgress = f
-                                            interactor.seekTo((f * event.duration).toLong())
-                                        }
-                                    }
-                                    .pointerInput(interactor, event.track, event.artist, event.duration) {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { offset ->
-                                                isSeeking = true
-                                                seekProgress =
-                                                    (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                            },
-                                            onDragEnd = {
-                                                isSeeking = false
-                                                interactor.seekTo((seekProgress * event.duration).toLong())
-                                            },
-                                            onDragCancel = { isSeeking = false },
-                                            onHorizontalDrag = { change, _ ->
-                                                seekProgress =
-                                                    (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                                change.consume()
-                                            },
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                LinearWavyProgressIndicator(
-                                    progress = { seekProgress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = colors.accent,
-                                    trackColor = colors.accent.copy(alpha = AlphaSubtle),
-                                    amplitude = { if (event.isPlaying) 1f else 0f },
-                                )
-                            }
-
-                            Spacer(Modifier.height(SpaceXs))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    formatElapsedTime(displayMs),
-                                    color = Color.White.copy(alpha = AlphaSecondary),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                                Text(
-                                    formatElapsedTime(event.duration),
-                                    color = Color.White.copy(alpha = AlphaSecondary),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
+                            KeyguardMediaSeekBar(event, interactor, seekBarStyle, colors)
                         }
 
                         Spacer(Modifier.height(SpaceMd))
@@ -706,6 +651,58 @@ private fun KeyguardMediaPanel(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyguardMediaSeekBar(
+    event: IslandEvent.Media,
+    interactor: IslandActions,
+    style: MediaSeekBarStyle,
+    colors: IslandColorScheme,
+) {
+    val duration = event.duration
+    key(event.owner, event.track, event.artist, duration, style) {
+        var scrubProgress by remember { mutableStateOf<Float?>(null) }
+        val progress = scrubProgress ?: event.progress
+        val position = scrubProgress?.let { (it * duration).roundToLong() } ?: event.position
+        val elapsed = formatElapsedTime(position)
+        val total = formatElapsedTime(duration)
+
+        AndroidMediaSeekBar(
+            progress = progress,
+            durationMs = duration,
+            onScrubChange = { scrubProgress = it },
+            onScrubFinished = { delta ->
+                if (abs(delta.x) >= abs(delta.y)) {
+                    scrubProgress?.let { interactor.seekTo((it * duration).roundToLong()) }
+                }
+                scrubProgress = null
+            },
+            style = style,
+            artwork = event.albumArt,
+            isPlaying = event.isPlaying,
+            enabled = true,
+            contentDescription = stringResource(
+                R.string.controls_media_seekbar_description,
+                elapsed,
+                total,
+            ),
+            color = colors.accent,
+            backgroundColor = colors.accent.copy(alpha = AlphaTrack),
+            modifier = Modifier.fillMaxWidth().height(mediaSeekBarHeight(style, dense = true)),
+        )
+
+        Spacer(Modifier.height(SpaceXs))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(elapsed, color = Color.White.copy(alpha = AlphaSecondary), style = MaterialTheme.typography.labelSmall)
+                Text(total, color = Color.White.copy(alpha = AlphaSecondary), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

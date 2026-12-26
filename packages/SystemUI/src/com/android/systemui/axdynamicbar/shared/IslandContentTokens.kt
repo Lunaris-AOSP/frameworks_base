@@ -624,13 +624,6 @@ internal fun ExpressivePillButton(
     }
 }
 
-internal data class MediaProgress(val progress: Float, val positionMs: Long)
-
-@Composable
-internal fun rememberMediaProgress(event: IslandEvent.Media): MediaProgress {
-    return MediaProgress(event.progress, event.position)
-}
-
 internal fun formatElapsedTime(ms: Long): String {
     val secs = (ms / 1000).coerceAtLeast(0)
     return "%02d:%02d".format(secs / 60, secs % 60)
