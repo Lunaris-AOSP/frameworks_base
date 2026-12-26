@@ -41,6 +41,8 @@ import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 
+import java.util.LinkedHashSet;
+
 /**
  * A drawable that keeps track of a blur region, pokes a hole under it, and propagates its state
  * to SurfaceFlinger.
@@ -353,7 +355,7 @@ public final class BackgroundBlurDrawable extends Drawable {
     public static final class Aggregator {
         private final Object mRtLock = new Object();
         // Maintains a list of all *visible* blur drawables. Confined to  UI thread
-        private final ArraySet<BackgroundBlurDrawable> mDrawables = new ArraySet();
+        private final LinkedHashSet<BackgroundBlurDrawable> mDrawables = new LinkedHashSet<>();
         @GuardedBy("mRtLock")
         private final LongSparseArray<ArraySet<Runnable>> mFrameRtUpdates = new LongSparseArray();
         private long mLastFrameNumber = 0;
@@ -475,8 +477,9 @@ public final class BackgroundBlurDrawable extends Drawable {
         public BlurRegion[] getBlurRegionsCopyForRT() {
             if (mHasUiUpdates) {
                 mTmpBlurRegionsForFrame = new BlurRegion[mDrawables.size()];
-                for (int i = 0; i < mDrawables.size(); i++) {
-                    mTmpBlurRegionsForFrame[i] = new BlurRegion(mDrawables.valueAt(i));
+                int i = 0;
+                for (BackgroundBlurDrawable drawable : mDrawables) {
+                    mTmpBlurRegionsForFrame[i++] = new BlurRegion(drawable);
                 }
                 mHasUiUpdates = false;
             }
