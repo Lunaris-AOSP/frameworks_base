@@ -6,17 +6,19 @@ package org.lunaris.clockmaker.spatial;
 final class SpatialWallpaperMesh {
     static final int COLUMNS = 64;
     static final int ROWS = 128;
-    private static final float SUBJECT_PERSPECTIVE_STRENGTH = 0.30f;
+    private static final float PIVOT_DEPTH = 0.45f;
+    private static final float RELIEF = 0.9f;
+    private static final float CAMERA_DISTANCE = 2.4f;
+    private static final float CAMERA_TRAVEL_X = 0.24f;
+    private static final float CAMERA_TRAVEL_Y = 0.18f;
+    private static final float MAX_DEPTH_STEP = 0.075f;
+    private static final float VISIBLE_HALF = 0.5f / SpatialWallpaperMotion.OVERSCAN;
     final float[] vertices = new float[(COLUMNS + 1) * (ROWS + 1) * 2];
     final float[] textureCoordinates = new float[vertices.length];
     final short[] indices = new short[COLUMNS * ROWS * 6];
     private final float[] depth = new float[(COLUMNS + 1) * (ROWS + 1)];
     private final float[] smoothedDepth = new float[depth.length];
     private final float[] positions = new float[depth.length * 3];
-    private float depthOrigin = 0.24f;
-    private float depthRange = 0.12f;
-    private float referenceRelief;
-    private boolean background;
     private float horizontal;
     private float vertical;
     private float left;
@@ -29,7 +31,8 @@ final class SpatialWallpaperMesh {
     private final int mapHeight;
     private float offsetX;
     private float offsetY;
-    private boolean depthDirty;
+    private float verticalDepthStep;
+    private boolean depthDirty = true;
     private boolean geometryDirty = true;
 
     SpatialWallpaperMesh(float[] map, int mapWidth, int mapHeight) {
@@ -39,7 +42,6 @@ final class SpatialWallpaperMesh {
         original = map.clone();
         this.mapWidth = mapWidth;
         this.mapHeight = mapHeight;
-        rebuildDepth();
         int i = 0;
         for (int y = 0; y < ROWS; y++) {
             for (int x = 0; x < COLUMNS; x++) {
@@ -67,23 +69,22 @@ final class SpatialWallpaperMesh {
                         u - offsetX, v - offsetY);
             }
         }
-        for (int y = 0; y <= ROWS; y++) {
-            for (int x = 0; x <= COLUMNS; x++) {
-                int vertex = y * (COLUMNS + 1) + x;
-                float low = 0f;
-                float high = 1f;
-                if (x > 0) {
-                    low = Math.max(low, depth[vertex - 1] - 0.15f);
-                    high = Math.min(high, depth[vertex - 1] + 0.15f);
-                }
-                if (y > 0) {
-                    low = Math.max(low, depth[vertex - COLUMNS - 1] - 0.15f);
-                    high = Math.min(high, depth[vertex - COLUMNS - 1] + 0.15f);
-                }
-                depth[vertex] = Math.max(low, Math.min(high, depth[vertex]));
+        limitSlope();
+        smoothDepth();
+    }
+
+    private void limitSlope() {
+        int stride = COLUMNS + 1;
+        for (int i = 0; i < depth.length; i++) {
+            if (i % stride > 0) depth[i] = Math.max(depth[i], depth[i - 1] - MAX_DEPTH_STEP);
+            if (i >= stride) depth[i] = Math.max(depth[i], depth[i - stride] - verticalDepthStep);
+        }
+        for (int i = depth.length - 1; i >= 0; i--) {
+            if (i % stride < COLUMNS) depth[i] = Math.max(depth[i], depth[i + 1] - MAX_DEPTH_STEP);
+            if (i < depth.length - stride) {
+                depth[i] = Math.max(depth[i], depth[i + stride] - verticalDepthStep);
             }
         }
-        if (!background) smoothDepth();
     }
 
     private void smoothDepth() {
@@ -122,14 +123,6 @@ final class SpatialWallpaperMesh {
         return true;
     }
 
-    void setBackground() {
-        if (background) return;
-        background = true;
-        depthOrigin = -0.24f;
-        depthRange = 0.08f;
-        depthDirty = geometryDirty = dirty = true;
-    }
-
     boolean setTilt(float x, float y) {
         x = clamp(x, -1f, 1f);
         y = clamp(y, -1f, 1f);
@@ -149,21 +142,24 @@ final class SpatialWallpaperMesh {
             geometryDirty = dirty = true;
         }
         if (!dirty || w <= 0f || h <= 0f) return;
+        float step = MAX_DEPTH_STEP * Math.min(1f, h / (w * 2f));
+        if (verticalDepthStep != step) {
+            verticalDepthStep = step;
+            depthDirty = geometryDirty = true;
+        }
         if (depthDirty) rebuildDepth();
         dirty = false;
-        double focal = w * 2.4;
+        double focal = w * CAMERA_DISTANCE;
         if (geometryDirty) {
             geometryDirty = false;
             int i = 0;
-            double reliefSum = 0d;
             for (int y = 0; y <= ROWS; y++) {
                 for (int x = 0; x <= COLUMNS; x++) {
                     float sx = x * w / COLUMNS;
                     float sy = y * h / ROWS;
                     textureCoordinates[i * 2] = l + sx;
                     textureCoordinates[i * 2 + 1] = t + sy;
-                    double relief = (depthOrigin + depth[i] * depthRange) * w;
-                    reliefSum += relief;
+                    double relief = (depth[i] - PIVOT_DEPTH) * RELIEF * w;
                     double sourceScale = (focal - relief) / focal;
                     positions[i * 3] = (float) ((sx - w * 0.5) * sourceScale);
                     positions[i * 3 + 1] = (float) ((sy - h * 0.5) * sourceScale);
@@ -171,10 +167,9 @@ final class SpatialWallpaperMesh {
                     i++;
                 }
             }
-            referenceRelief = (float) (reliefSum / depth.length);
         }
-        double cameraX = horizontal * w * 0.12;
-        double cameraY = vertical * w * 0.09;
+        double cameraX = horizontal * w * CAMERA_TRAVEL_X;
+        double cameraY = vertical * w * CAMERA_TRAVEL_Y;
         double distance = Math.sqrt(focal * focal + cameraX * cameraX + cameraY * cameraY);
         double planarDistance = Math.sqrt(focal * focal + cameraX * cameraX);
         double rightX = focal / planarDistance;
@@ -185,17 +180,6 @@ final class SpatialWallpaperMesh {
         double downX = -rightZ * forwardY;
         double downY = rightZ * forwardX - rightX * forwardZ;
         double downZ = rightX * forwardY;
-        double referenceX = 0d;
-        double referenceY = 0d;
-        double referenceScale = 1d;
-        if (!background) {
-            double pz = referenceRelief - focal;
-            double z = -cameraX * forwardX - cameraY * forwardY + pz * forwardZ;
-            double scale = focal / z;
-            referenceX = (-cameraX * rightX + pz * rightZ) * scale;
-            referenceY = (-cameraX * downX - cameraY * downY + pz * downZ) * scale;
-            referenceScale = -pz / z;
-        }
         for (int i = 0; i < depth.length; i++) {
             double px = positions[i * 3] - cameraX;
             double py = positions[i * 3 + 1] - cameraY;
@@ -204,16 +188,25 @@ final class SpatialWallpaperMesh {
             double scale = focal / z;
             double projectedX = (px * rightX + pz * rightZ) * scale;
             double projectedY = (px * downX + py * downY + pz * downZ) * scale;
-            if (!background) {
-                double rigidX = referenceX
-                        + (textureCoordinates[i * 2] - l - w * 0.5) * referenceScale;
-                double rigidY = referenceY
-                        + (textureCoordinates[i * 2 + 1] - t - h * 0.5) * referenceScale;
-                projectedX = rigidX + (projectedX - rigidX) * SUBJECT_PERSPECTIVE_STRENGTH;
-                projectedY = rigidY + (projectedY - rigidY) * SUBJECT_PERSPECTIVE_STRENGTH;
-            }
             vertices[i * 2] = (float) (l + w * 0.5 + projectedX);
             vertices[i * 2 + 1] = (float) (t + h * 0.5 + projectedY);
+        }
+        coverScreen(l + w * 0.5f, t + h * 0.5f, w * VISIBLE_HALF, h * VISIBLE_HALF);
+    }
+
+    private void coverScreen(float centerX, float centerY, float halfWidth, float halfHeight) {
+        int stride = (COLUMNS + 1) * 2;
+        for (int y = 0; y <= ROWS; y++) {
+            int start = y * stride;
+            int end = start + COLUMNS * 2;
+            vertices[start] = Math.min(vertices[start], centerX - halfWidth);
+            vertices[end] = Math.max(vertices[end], centerX + halfWidth);
+        }
+        for (int x = 0; x <= COLUMNS; x++) {
+            int top = x * 2 + 1;
+            int bottom = ROWS * stride + top;
+            vertices[top] = Math.min(vertices[top], centerY - halfHeight);
+            vertices[bottom] = Math.max(vertices[bottom], centerY + halfHeight);
         }
     }
 

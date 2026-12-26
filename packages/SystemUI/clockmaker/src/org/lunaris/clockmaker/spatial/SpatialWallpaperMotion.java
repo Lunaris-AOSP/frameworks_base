@@ -16,7 +16,7 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
         void onPose(float horizontal, float vertical, float scale);
     }
 
-    public static final float OVERSCAN = 1.08f;
+    public static final float OVERSCAN = 1.12f;
     private static final float THRESHOLD = 0.0005f;
     private static final float VELOCITY_THRESHOLD = 0.005f;
     private static final float SPRING_FREQUENCY = 18f;

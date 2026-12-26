@@ -28,7 +28,6 @@ public class SpatialWallpaperDrawable extends FadeBottomDrawable {
     }
 
     public void setSubjectUnderlay(Bitmap subject, float[] depth, int width, int height) {
-        if (mesh != null) mesh.setBackground();
         subjectUnderlay = new SpatialWallpaperDrawable(subject, depth, width, height);
         invalidateSelf();
     }

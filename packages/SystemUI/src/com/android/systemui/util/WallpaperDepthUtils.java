@@ -825,7 +825,7 @@ public class WallpaperDepthUtils {
             }
             mLoadWallpaperTask = new LoadWallpaperTask(mWallpaperSubjectPath, mOffsetX, mOffsetY,
                     mSubjectUserId);
-            mLoadWallpaperTask.execute();
+            mLoadWallpaperTask.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
         }
 
         updateDepthWallpaperVisibility();
