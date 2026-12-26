@@ -23,7 +23,7 @@ data class LunarisQsPhotoFrame(
     val positionY: Float = .5f,
     val zoom: Float = 1f,
     val borderDp: Int = 0,
-    val cornerDp: Int = 24,
+    val cornerDp: Int = 28,
     val filter: LunarisQsPhotoFilter = LunarisQsPhotoFilter.ORIGINAL,
     val grayscale: Float = 0f,
     val dim: Float = 0f,
@@ -73,7 +73,7 @@ data class LunarisQsPhotoFrame(
                     positionY = fraction("y", .5f),
                     zoom = fraction("zoom", 1f, 1f, 3f),
                     borderDp = json.optInt("border", 0).coerceIn(0, 15),
-                    cornerDp = json.optInt("corner", 24).coerceIn(0, 48),
+                    cornerDp = json.optInt("corner", 28).coerceIn(0, 48),
                     filter =
                         LunarisQsPhotoFilter.entries.firstOrNull {
                             it.name == json.optString("filter")

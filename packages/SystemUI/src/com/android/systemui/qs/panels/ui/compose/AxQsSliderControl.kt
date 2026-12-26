@@ -281,15 +281,14 @@ internal fun axQsControlShape(
                 LunarisQsSliderStyle.PLATFORM,
                 LunarisQsSliderStyle.PILL_FLAT -> CircleShape
                 LunarisQsSliderStyle.ROUNDED_SQUARE,
-                LunarisQsSliderStyle.ROUNDED_SQUARE_FLAT ->
-                    RoundedCornerShape(AxQsControlCornerRadius)
+                LunarisQsSliderStyle.ROUNDED_SQUARE_FLAT -> AxQsRoundedSquareShape
             }
         span == AxQsSpan.TileDefault && control != AxQsControl.MEDIA -> CircleShape
         else -> RoundedCornerShape(AxQsControlCornerRadius)
     }
 }
 
-internal val AxQsControlCornerRadius = 24.dp
+internal val AxQsControlCornerRadius = 28.dp
 internal val AxNotificationMediaCornerRadius = 36.dp
 private val ExpressiveSliderShape = RoundedCornerShape(30)
 private val AxSliderTrackHeight = 64.dp
@@ -415,9 +414,10 @@ internal fun AxQsSlider(
             sliderStyle == LunarisQsSliderStyle.ROUNDED_SQUARE ||
                 sliderStyle == LunarisQsSliderStyle.ROUNDED_SQUARE_FLAT
         val defaultTrackShape =
-            if (roundedSquare) RoundedCornerShape(AxQsControlCornerRadius) else CircleShape
+            if (roundedSquare) AxQsRoundedSquareShape else CircleShape
         val trackShape = rim.surfaceShape(defaultTrackShape)
         val trackHeight = AxTileDefaults.TileHeight * sliderScale
+        val squareCornerRadius = AxQsControlCornerRadius * sliderScale.coerceAtMost(1f)
         val indicatorColor by animateColorAsState(
             if (enabled) activeTrackColor else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
             label = "AxQsSliderStrokeColor",
@@ -448,19 +448,19 @@ internal fun AxQsSlider(
                         disabledLabelColor = inactiveContentColor.copy(alpha = 0.38f),
                     ),
                 draggingCornersRadius =
-                    if (roundedSquare) AxQsControlCornerRadius
+                    if (roundedSquare) squareCornerRadius
                     else
                         PlatformSliderDefaults.DefaultPlatformSliderDraggingCornerRadius *
                             sliderScale,
                 sliderHeight = trackHeight,
-                trackCornerRadius = rimRadius ?: AxQsControlCornerRadius.takeIf { roundedSquare },
+                trackCornerRadius = rimRadius ?: squareCornerRadius.takeIf { roundedSquare },
                 indicatorInset = if (strokeStyle) strokeWidth else 0.dp,
                 indicatorBackground =
                     if (fluidAnimation || activeTrackBrush != null || strokeStyle || flatFill) {
                         { indicatorModifier, cornerRadius ->
                             val startCorner =
                                 rimRadius
-                                    ?: if (roundedSquare) AxQsControlCornerRadius else trackHeight / 2
+                                    ?: if (roundedSquare) squareCornerRadius else trackHeight / 2
                             val indicatorShape =
                                 remember(startCorner, flatFill, cornerRadius) {
                                     RoundedCornerShape(

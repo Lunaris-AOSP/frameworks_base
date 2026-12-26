@@ -183,13 +183,24 @@ object AxTileDefaults {
 private fun usesPillShape(span: AxQsSpan, style: AxQsTileStyle, state: Int): Boolean =
     span.rows == 1 && style.usesPillShape(isActive = state == STATE_ACTIVE)
 
+private val AxQsRoundedSquareCornerSize =
+    object : CornerSize {
+        override fun toPx(shapeSize: Size, density: Density): Float =
+            with(density) { AxQsControlCornerRadius.toPx() }
+                .coerceAtMost(
+                    shapeSize.minDimension * (AxQsControlCornerRadius / AxTileDefaults.TileHeight)
+                )
+    }
+
+internal val AxQsRoundedSquareShape = RoundedCornerShape(AxQsRoundedSquareCornerSize)
+
 internal fun axQsTileShape(
     span: AxQsSpan,
     style: AxQsTileStyle = AxQsTileStyle.PILL,
     state: Int = STATE_INACTIVE,
 ): RoundedCornerShape =
     if (usesPillShape(span, style, state)) CircleShape
-    else RoundedCornerShape(AxQsControlCornerRadius)
+    else AxQsRoundedSquareShape
 
 @Composable
 internal fun animateAxQsInsetTileShape(active: Boolean): RoundedCornerShape {
@@ -217,8 +228,7 @@ internal fun animateAxQsTileShape(span: AxQsSpan, state: Int): RoundedCornerShap
             object : CornerSize {
                 override fun toPx(shapeSize: Size, density: Density): Float {
                     val pillRadius = shapeSize.minDimension / 2f
-                    val squareRadius =
-                        with(density) { AxQsControlCornerRadius.toPx() }.coerceAtMost(pillRadius)
+                    val squareRadius = AxQsRoundedSquareCornerSize.toPx(shapeSize, density)
                     return squareRadius +
                         (pillRadius - squareRadius) * pillProgress.value.coerceIn(0f, 1f)
                 }
