@@ -255,7 +255,9 @@ sealed class PopupChipModel {
         /** Determines the colors used for the chip. Defaults to system themed colors. */
         val colors: ColorsModel = ColorsModel.SystemTheme,
         val isPopupShown: Boolean = false,
+        val isPopupStacked: Boolean = false,
         val showPopup: () -> Unit = {},
+        val showStackedPopup: () -> Unit = {},
         val hidePopup: () -> Unit = {},
         val dismiss: () -> Unit = {},
         val hoverBehavior: HoverBehavior = HoverBehavior.None,

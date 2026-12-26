@@ -127,13 +127,13 @@ private fun LunarisBarPopupWindow(
 ) {
     val density = LocalDensity.current
     val settings = LocalLunarisBarState.current.settings
+    val stacked = isLunarisBarStacked
     val notification = viewModel.popupContent.isNotificationPopup
     val unlock =
         (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
     val connect = viewModel.popupContent.isConnectPopup
     val passive = notification || connect
-    val stackedMode =
-        settings.isStackedCompact && !passive && !unlock && stackedChips.isNotEmpty()
+    val stackedMode = stacked && !passive && !unlock && stackedChips.isNotEmpty()
     var notificationReplyExpanded by remember(viewModel.chipId, stackedMode) { mutableStateOf(false) }
     val currentPassive by rememberUpdatedState(passive)
     val currentChipId by rememberUpdatedState(viewModel.chipId)
@@ -264,13 +264,13 @@ private fun LunarisBarPopupWindow(
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
             fastEnter = unlock,
             useRedesignedMediaBackground =
-                !settings.isStackedCompact &&
+                !stacked &&
                     !LocalLunarisBarState.current.useMorphMotion &&
                     LocalLunarisBarState.current.alternativeMedia &&
                     (viewModel.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
                         true,
             secondaryContent = {
-                if (!settings.isStackedCompact) {
+                if (!stacked) {
                     val media = viewModel.popupContent as? PopupContentModel.Media
                     if (
                         media != null &&
@@ -436,7 +436,7 @@ private fun IslandPopupContent(
     viewModel: PopupChipModel.Shown,
     onReplyInputExpanded: (Boolean) -> Unit = {},
 ) {
-    if (LocalLunarisBarState.current.settings.isStackedCompact) {
+    if (isLunarisBarStacked) {
         LunarisBarCompactPopupContent(
             viewModel = viewModel,
             onDismiss = viewModel.hidePopup,

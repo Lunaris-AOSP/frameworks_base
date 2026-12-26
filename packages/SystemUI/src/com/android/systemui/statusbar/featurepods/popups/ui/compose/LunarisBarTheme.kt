@@ -33,7 +33,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -72,9 +74,17 @@ internal data class LunarisBarColors(
 internal data class LunarisBarDynamicSchemes(val light: ColorScheme, val dark: ColorScheme)
 
 internal val LocalLunarisBarState = staticCompositionLocalOf { LunarisBarState() }
+internal val LocalLunarisBarStackRequested = compositionLocalOf { false }
 internal val LocalLunarisBarColors = staticCompositionLocalOf { LunarisBarColors() }
 internal val LocalLunarisBarDynamicSchemes =
     staticCompositionLocalOf<LunarisBarDynamicSchemes?> { null }
+
+internal val isLunarisBarStacked: Boolean
+    @Composable
+    @ReadOnlyComposable
+    get() =
+        LocalLunarisBarStackRequested.current ||
+            LocalLunarisBarState.current.settings.isStackedCompact
 
 internal fun readLunarisBarState(context: Context): LunarisBarState {
     val resolver = context.contentResolver

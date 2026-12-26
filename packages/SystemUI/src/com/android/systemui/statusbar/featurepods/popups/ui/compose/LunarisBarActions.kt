@@ -78,6 +78,7 @@ internal fun lunarisBarAction(
             when (action) {
                 "none" -> Unit
                 "expand" -> expand()
+                "expand_stacked" -> model?.showStackedPopup?.invoke()
                 "dismiss" -> model?.dismiss?.invoke()
                 "next_card" -> page(1)
                 "previous_card" -> page(-1)

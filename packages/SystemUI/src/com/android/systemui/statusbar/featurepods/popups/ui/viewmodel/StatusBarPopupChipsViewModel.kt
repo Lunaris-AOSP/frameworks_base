@@ -247,7 +247,11 @@ constructor(
             else -> false
         }
 
-    private fun showPopup(id: PopupChipId?, isConnectAnimation: Boolean = false) {
+    private fun showPopup(
+        id: PopupChipId?,
+        isConnectAnimation: Boolean = false,
+        isStacked: Boolean = false,
+    ) {
         if (
             id != null &&
                 (!isDynamicIslandEnabled ||
@@ -278,6 +282,7 @@ constructor(
                 }
         currentShownPopupChipId = id
         currentShownPopupIsStandalone = isStandalone
+        currentShownPopupIsStacked = isStacked && id != null && !isStandalone
         currentShownPopupIsConnectAnimation = isConnectAnimation
         systemEventChips.chips.firstOrNull { it.chipId == id }?.onPopupShown?.invoke()
     }
@@ -290,7 +295,8 @@ constructor(
     }
 
     private fun nextStackablePopupId(): PopupChipId? {
-        if (!resolvedSettings.isStackedCompact || currentShownPopupIsStandalone) return null
+        val isStacked = resolvedSettings.isStackedCompact || currentShownPopupIsStacked
+        if (!isStacked || currentShownPopupIsStandalone) return null
         return visiblePopupChips
             .firstOrNull { chip ->
                 chip.chipId != currentShownPopupChipId &&
@@ -305,6 +311,7 @@ constructor(
 
     private var currentShownPopupChipId by mutableStateOf<PopupChipId?>(null)
     private var currentShownPopupIsStandalone by mutableStateOf(false)
+    private var currentShownPopupIsStacked by mutableStateOf(false)
     private var currentShownPopupIsConnectAnimation by mutableStateOf(false)
 
     private fun canPlayConnectAnimation(chip: PopupChipModel.Shown): Boolean {
@@ -562,7 +569,10 @@ constructor(
                         content.copy(isConnectAnimation = true)
                     } else content,
                 isPopupShown = chip.chipId == currentShownPopupChipId,
+                isPopupStacked =
+                    chip.chipId == currentShownPopupChipId && currentShownPopupIsStacked,
                 showPopup = { showPopup(chip.chipId) },
+                showStackedPopup = { showPopup(chip.chipId, isStacked = true) },
                 hidePopup = { if (currentShownPopupChipId == chip.chipId) showPopup(null) },
                 dismiss = { dismissChip(chip) },
                 onNotificationPopupReplyChanged = { replying ->
@@ -606,7 +616,10 @@ constructor(
                 snapshotFlow { visiblePopupChips.map { it.chipId } }
                     .collect { ids ->
                         if (currentShownPopupChipId != null && currentShownPopupChipId !in ids)
-                            showPopup(nextStackablePopupId())
+                            showPopup(
+                                nextStackablePopupId(),
+                                isStacked = currentShownPopupIsStacked,
+                            )
                     }
             }
             launch {
@@ -739,7 +752,10 @@ constructor(
                             currentShownPopupChipId is PopupChipId.SystemEvent &&
                                 currentShownPopupChipId !in ids
                         ) {
-                            showPopup(nextStackablePopupId())
+                            showPopup(
+                                nextStackablePopupId(),
+                                isStacked = currentShownPopupIsStacked,
+                            )
                         }
                         val requests =
                             candidates.filter { it.third }.map { it.first }
@@ -754,7 +770,11 @@ constructor(
                                     (!request.isBluetooth || canPlayConnectAnimation(request))
                             }
                             ?.let { chip ->
-                                showPopup(chip.chipId, isConnectAnimation = chip.isBluetooth)
+                                showPopup(
+                                    chip.chipId,
+                                    isConnectAnimation = chip.isBluetooth,
+                                    isStacked = currentShownPopupIsStacked,
+                                )
                                 chip.onAutoPopupShown()
                                 if (
                                     chip.autoPopupDurationMs > 0L &&

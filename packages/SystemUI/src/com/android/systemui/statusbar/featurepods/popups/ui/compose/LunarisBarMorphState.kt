@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -54,9 +55,11 @@ internal val LunarisBarState.useMorphMotion: Boolean
         settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_MORPH &&
             !settings.isReducedMotion
 
+@Composable
+@ReadOnlyComposable
 internal fun LunarisBarState.morphs(content: PopupContentModel?): Boolean =
     useMorphMotion &&
-        !settings.isStackedCompact &&
+        !isLunarisBarStacked &&
         content?.isNotificationPopup != true &&
         content?.isConnectPopup != true
 

@@ -283,7 +283,7 @@ private fun LunarisBarChipContent(
     }
     val hideForPopup =
         viewModel.isPopupShown ||
-            (settings.isStackedCompact && popupAttached) ||
+            (isLunarisBarStacked && popupAttached) ||
             (original && (popupAttached || originalHidden)) ||
             (morph && popupAttached) ||
             (!state.alternativeAnimation &&
