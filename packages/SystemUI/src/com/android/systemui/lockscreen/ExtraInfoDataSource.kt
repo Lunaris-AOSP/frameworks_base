@@ -157,6 +157,7 @@ internal class ExtraInfoDataSource(
                     layers.getJSONObject(it).optString("format") == "bluetooth"
                 }
             }
+    private val needsBluetoothImage = "BT_DEVICE_IMAGE" in types
     private val needsCpu =
         "CPU_USAGE" in types ||
             widgets.any { widget ->
@@ -212,6 +213,10 @@ internal class ExtraInfoDataSource(
             }
         }
     private var lastBluetoothName: String? = null
+    private var lastBluetoothDevice: BluetoothDevice? = null
+    private var bluetoothImageDevice: BluetoothDevice? = null
+    private var bluetoothImageUri: Uri? = null
+    private var bluetoothImage: Bitmap? = null
     private val bluetoothUpdate = Runnable {
         if (running) {
             current = current.copy(bluetooth = readBluetooth())
@@ -517,16 +522,21 @@ internal class ExtraInfoDataSource(
     private fun readBluetooth(): InfoBluetooth? =
         runCatching {
                 if (!bluetooth.isBluetoothEnabled)
-                    return@runCatching InfoBluetooth(name = lastBluetoothName, enabled = false)
+                    return@runCatching InfoBluetooth(
+                        name = lastBluetoothName,
+                        enabled = false,
+                        image = bluetoothImage,
+                    )
                 val device =
                     bluetooth.connectedDevices
                         .filter { it.isConnected }
                         .maxByOrNull(::bluetoothPriority)
                         ?: return@runCatching InfoBluetooth(
-                            name = lastBluetoothName ?: recentBluetoothName()
+                            name = lastBluetoothName ?: recentBluetoothName(),
+                            image = readBluetoothImage(lastBluetoothDevice),
                         )
                 val name = device.name.also { lastBluetoothName = it }
-                val raw = device.device
+                val raw = device.device.also { lastBluetoothDevice = it }
                 InfoBluetooth(
                     name = name,
                     connected = true,
@@ -538,9 +548,37 @@ internal class ExtraInfoDataSource(
                                 BluetoothDevice.METADATA_UNTETHERED_RIGHT_CHARGING,
                             )
                             .any { BluetoothUtils.getBooleanMetaData(raw, it) },
+                    image = readBluetoothImage(raw),
                 )
             }
             .getOrNull()
+
+    private fun readBluetoothImage(device: BluetoothDevice?): Bitmap? {
+        if (!needsBluetoothImage) return null
+        val uri =
+            BluetoothUtils.getStringMetaData(device, BluetoothDevice.METADATA_MAIN_ICON)
+                ?.takeIf(String::isNotBlank)
+                ?.let(Uri::parse)
+        if (uri == null && device == bluetoothImageDevice) return bluetoothImage
+        bluetoothImageDevice = device
+        if (uri != bluetoothImageUri || bluetoothImage == null) {
+            bluetoothImageUri = uri
+            bluetoothImage = uri?.let(::loadBluetoothImage)
+        }
+        return bluetoothImage
+    }
+
+    private fun loadBluetoothImage(uri: Uri): Bitmap? {
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        return loadBitmapFromUri(uri)?.also { it.setHasMipMap(true) }
+    }
 
     private fun recentBluetoothName(): String? {
         val recent =
@@ -553,6 +591,7 @@ internal class ExtraInfoDataSource(
             recent.firstOrNull {
                 it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO
             } ?: recent.firstOrNull()
+        lastBluetoothDevice = device
         return device?.let { it.alias ?: it.name }?.also { lastBluetoothName = it }
     }
 

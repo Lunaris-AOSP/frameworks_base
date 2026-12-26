@@ -21,6 +21,7 @@ data class InfoBluetooth(
     val connected: Boolean = false,
     val battery: Int? = null,
     val charging: Boolean = false,
+    val image: Bitmap? = null,
 )
 
 data class InfoData(
