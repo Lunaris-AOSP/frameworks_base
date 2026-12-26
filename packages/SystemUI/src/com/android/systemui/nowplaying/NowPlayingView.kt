@@ -110,6 +110,14 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             invalidate()
         }
 
+    var horizontalPosition: Float = 0.5f
+        set(value) {
+            val position = value.coerceIn(0f, 1f)
+            if (field == position) return
+            field = position
+            invalidate()
+        }
+
     var iconStyle: Int = ICON_STYLE_DISABLED
         set(value) {
             field = value.coerceIn(ICON_STYLE_DISABLED, ICON_STYLE_MUSIC)
@@ -478,7 +486,6 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
         if (!hasDisplayContent()) return
 
-        val centerX = width / 2f
         val yPosition = height * verticalPosition
 
         if (cachedWidth != width) {
@@ -487,6 +494,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             cachedMaxWidth = width * MAX_WIDTH_RATIO
         }
 
+        val centerX = horizontalCenter(cachedMaxWidth)
         if (lyricsMode && currentLyric.isNotEmpty()) {
             val gap = trackPaint.textSize * 1.12f
             val top = gap - trackPaint.ascent()
@@ -499,6 +507,9 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             drawNormalStyle(canvas, centerX, yPosition, cachedMaxWidth)
         }
     }
+
+    private fun horizontalCenter(contentWidth: Float): Float =
+        contentWidth / 2f + (width - contentWidth) * horizontalPosition
 
     private fun hasDisplayContent(): Boolean =
         if (lyricsMode) currentLyric.isNotEmpty() || trackTitle.isNotEmpty() else trackTitle.isNotEmpty()
@@ -661,7 +672,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             canvas.drawText(truncatedArtist, centerX, artistY, artistPaint)
         }
 
-        val halfW = (maxWidth / 2f).coerceAtLeast(trackPaint.measureText(trackTitle) / 2f)
+        val halfW = maxWidth / 2f
         val bottomY = if (artistName.isNotEmpty())
             currentY + trackPaint.textSize + titleArtistGap + artistPaint.textSize
         else

@@ -36,6 +36,7 @@ data class NowPlayingSettings(
     val iconSize: Int,
     val useCompactStyle: Boolean,
     val verticalPosition: Float,
+    val horizontalPosition: Float,
     val trackTextSize: Float,
     val artistTextSize: Float,
     val showOnAod: Boolean,
@@ -51,6 +52,7 @@ class NowPlayingSettingsRepository(context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
     private val DEFAULT_VERTICAL_POSITION = 88
+    private val DEFAULT_HORIZONTAL_POSITION = 50
     private val DEFAULT_TRACK_SIZE = 14
     private val DEFAULT_ARTIST_SIZE = 12
     private val DEFAULT_ICON_STYLE = 0
@@ -71,6 +73,7 @@ class NowPlayingSettingsRepository(context: Context) {
         MediaSeekBarStyle.observe(context),
         observeSettingInt(SETTING_LYRICS_MODE, 0),
         observeSettingInt(SETTING_CUSTOM_COLOR, Color.WHITE),
+        observeSettingInt(SETTING_HORIZONTAL_POSITION, DEFAULT_HORIZONTAL_POSITION),
     ) { flows: Array<Any?> ->
         val enabled = flows[0] as Int
         val colorMode = flows[1] as Int
@@ -86,6 +89,7 @@ class NowPlayingSettingsRepository(context: Context) {
         val seekBarStyle = flows[11] as MediaSeekBarStyle
         val lyricsMode = flows[12] as Int
         val customColor = flows[13] as Int
+        val horizontalPositionInt = flows[14] as Int
         val position = (positionInt / 100f).coerceIn(0.1f, 1.0f)
         val iconStyleClamped = iconStyle.coerceIn(0, 2)
         val iconSizeClamped = iconSize.coerceIn(5, 40)
@@ -99,6 +103,7 @@ class NowPlayingSettingsRepository(context: Context) {
             iconSize = iconSizeClamped,
             useCompactStyle = compactStyle == 1,
             verticalPosition = position,
+            horizontalPosition = (horizontalPositionInt / 100f).coerceIn(0f, 1f),
             trackTextSize = trackSizeClamped,
             artistTextSize = artistSizeClamped,
             showOnAod = showAod == 1,
@@ -116,6 +121,12 @@ class NowPlayingSettingsRepository(context: Context) {
             SETTING_VERTICAL_POSITION, 
             DEFAULT_VERTICAL_POSITION, 
             UserHandle.USER_CURRENT
+        )
+        val horizontalPositionInt = Settings.System.getIntForUser(
+            resolver,
+            SETTING_HORIZONTAL_POSITION,
+            DEFAULT_HORIZONTAL_POSITION,
+            UserHandle.USER_CURRENT,
         )
         val trackSizeInt = Settings.System.getIntForUser(
             resolver, 
@@ -155,6 +166,7 @@ class NowPlayingSettingsRepository(context: Context) {
                 resolver, SETTING_USE_COMPACT_STYLE, 0, UserHandle.USER_CURRENT
             ) == 1,
             verticalPosition = (positionInt / 100f).coerceIn(0.1f, 1.0f),
+            horizontalPosition = (horizontalPositionInt / 100f).coerceIn(0f, 1f),
             trackTextSize = trackSizeInt.toFloat().coerceIn(8f, 24f),
             artistTextSize = artistSizeInt.toFloat().coerceIn(5f, 20f),
             showOnAod = Settings.System.getIntForUser(
@@ -214,6 +226,7 @@ class NowPlayingSettingsRepository(context: Context) {
         private const val SETTING_ICON_SIZE = "nowplaying_icon_size"
         private const val SETTING_USE_COMPACT_STYLE = "nowplaying_use_compact_style"
         private const val SETTING_VERTICAL_POSITION = "nowplaying_vertical_position"
+        private const val SETTING_HORIZONTAL_POSITION = "nowplaying_horizontal_position"
         private const val SETTING_TRACK_TEXT_SIZE = "nowplaying_track_text_size"
         private const val SETTING_ARTIST_TEXT_SIZE = "nowplaying_artist_text_size"
         private const val SETTING_SHOW_ON_AOD = "nowplaying_show_on_aod"
