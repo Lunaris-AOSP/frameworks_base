@@ -473,12 +473,15 @@ private fun KeyguardChipContent(viewModel: AxDynamicBarChipViewModel, modifier: 
         ) {
             panelEvent?.let { event ->
                 val seekBarStyle by viewModel.mediaSeekBarStyle.collectAsStateWithLifecycle()
+                val shadeInteracting by
+                    viewModel.interactor.isShadeInteracting.collectAsStateWithLifecycle()
                 KeyguardExpandedContent(
                     event = event,
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
                     seekBarStyle = seekBarStyle,
+                    animationsAllowed = !shadeInteracting,
                 )
             }
         }

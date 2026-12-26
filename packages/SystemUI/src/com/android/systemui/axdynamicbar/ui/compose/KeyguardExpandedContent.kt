@@ -130,6 +130,7 @@ internal fun AnimatedVisibilityScope.KeyguardExpandedContent(
     onCollapse: () -> Unit,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     seekBarStyle: MediaSeekBarStyle,
+    animationsAllowed: Boolean,
 ) {
     if (event is IslandEvent.KeyguardIndication ||
         event is IslandEvent.AppSwitch ||
@@ -169,6 +170,7 @@ internal fun AnimatedVisibilityScope.KeyguardExpandedContent(
                 event,
                 interactor,
                 seekBarStyle,
+                animationsAllowed,
                 Modifier.align(Alignment.BottomCenter),
             )
         } else {
@@ -270,6 +272,7 @@ private fun KeyguardMediaPanel(
     event: IslandEvent.Media,
     interactor: IslandActions,
     seekBarStyle: MediaSeekBarStyle,
+    animationsAllowed: Boolean,
     modifier: Modifier,
 ) {
     val colors = rememberMediaColors(event, useAlbumArt = true)
@@ -514,7 +517,13 @@ private fun KeyguardMediaPanel(
 
                         if (event.duration > 0L) {
                             Spacer(Modifier.height(SpaceMd))
-                            KeyguardMediaSeekBar(event, interactor, seekBarStyle, colors)
+                            KeyguardMediaSeekBar(
+                                event,
+                                interactor,
+                                seekBarStyle,
+                                colors,
+                                animationsAllowed,
+                            )
                         }
 
                         Spacer(Modifier.height(SpaceMd))
@@ -662,6 +671,7 @@ private fun KeyguardMediaSeekBar(
     interactor: IslandActions,
     style: MediaSeekBarStyle,
     colors: IslandColorScheme,
+    animationsAllowed: Boolean,
 ) {
     val duration = event.duration
     key(event.owner, event.track, event.artist, duration, style) {
@@ -685,6 +695,7 @@ private fun KeyguardMediaSeekBar(
             artwork = event.albumArt,
             isPlaying = event.isPlaying,
             enabled = true,
+            animationsAllowed = animationsAllowed,
             contentDescription = stringResource(
                 R.string.controls_media_seekbar_description,
                 elapsed,
