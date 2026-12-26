@@ -99,6 +99,8 @@ constructor(
     val isKeyguardEnabled: StateFlow<Boolean> = interactor.settings.isKeyguardEnabled
     val keyguardBatteryChipMode: StateFlow<Int> = interactor.settings.keyguardBatteryChipMode
     val isKeyguardMusicPillEnabled: StateFlow<Boolean> = interactor.settings.isKeyguardMusicPillEnabled
+    val isKeyguardLargeChipsEnabled: StateFlow<Boolean> =
+        interactor.settings.isKeyguardLargeChipsEnabled
     val isKeyguardColorOsActive: StateFlow<Boolean> = colorOsController.isModeActive
     val isKeyguardColorOsRevealed: StateFlow<Boolean> = colorOsController.isRevealed
     val totalNotificationCount: StateFlow<Int> =

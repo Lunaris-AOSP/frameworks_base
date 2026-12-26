@@ -125,6 +125,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.buildAnnotatedString
@@ -135,6 +136,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -167,6 +169,12 @@ private val ActionSize = SpacePanel
 private val ActionIconSize = SizeBadge
 private val BatteryIconSize = ChipHeight - SpaceXxl
 private val CountBadgeHeight = ChipHeight / 2
+private val LargeCompactIconSize = MusicPlayPauseSize
+private val LargeCompactActionSize = 26.dp
+private val LargeIconReferenceSize = 26.dp
+private val LargeTeamBadgeSize = 38.dp
+private val LargeBatteryIconSize = 18.dp
+private val LargeBoltIconSize = 24.dp
 
 private const val PILL_SPLIT_GAP_DP = 5f
 private const val PILL_MERGE_START = 0.55f
@@ -180,11 +188,25 @@ private const val MINUTE_MS = 60_000L
 
 private val LocalDozeTick = compositionLocalOf<Long?> { null }
 
+private val LocalLargeChip = compositionLocalOf { false }
+
 private val ChipPrimary: TextStyle
     @Composable
+    get() {
+        val style = if (LocalLargeChip.current) PillPrimary.copy(fontSize = 13.sp) else PillPrimary
+        return if (LocalDozeTick.current != null) style.copy(fontWeight = FontWeight.Light)
+        else style
+    }
+
+private val ChipMono: TextStyle
+    @Composable
     get() =
-        if (LocalDozeTick.current != null) PillPrimary.copy(fontWeight = FontWeight.Light)
-        else PillPrimary
+        if (LocalLargeChip.current) {
+            PillMono.copy(
+                fontSize = with(LocalDensity.current) { 13.dp.toSp() },
+                letterSpacing = 0.sp,
+            )
+        } else PillMono
 
 private val GreyscalePaint =
     ComposePaint().apply {
@@ -385,7 +407,11 @@ fun AxDynamicBarKeyguardChip(
 ) {
     val isDozing by viewModel.isDozing.collectAsStateWithLifecycle()
     val dozeTick by viewModel.dozeTimeTick.collectAsStateWithLifecycle(0L)
-    CompositionLocalProvider(LocalDozeTick provides if (isDozing) dozeTick else null) {
+    val largeChips by viewModel.isKeyguardLargeChipsEnabled.collectAsStateWithLifecycle()
+    CompositionLocalProvider(
+        LocalDozeTick provides if (isDozing) dozeTick else null,
+        LocalLargeChip provides largeChips,
+    ) {
         KeyguardChipContent(viewModel, modifier)
     }
 }
@@ -761,7 +787,27 @@ private fun KeyguardChipBody(
     var toggleCount by remember { mutableIntStateOf(0) }
     val isMedia = event is IslandEvent.Media
     val isNotification = event is IslandEvent.Notification
-    val isLargePill = isMedia || isNotification
+    val largeChip = LocalLargeChip.current
+    val isLargePill = isMedia || isNotification || largeChip
+    val isIconOnly =
+        event is IslandEvent.AospChip &&
+            when (val content = event.active.content) {
+                is OngoingActivityChipModel.Content.IconOnly -> true
+                is OngoingActivityChipModel.Content.Text -> content.text.isBlank()
+                else -> false
+            }
+    val actions = if (isMedia || dozing) emptyList() else actionsFor(event, context)
+    val iconFrameSize = if (actions.size > 1) LargeCompactIconSize else MusicActionSize
+    val actionSize = when {
+        !largeChip -> ActionSize
+        actions.size > 1 -> LargeCompactActionSize
+        else -> MusicPlayPauseSize
+    }
+    val actionIconSize = when {
+        !largeChip -> ActionIconSize
+        actions.size > 1 -> SizeBadge
+        else -> SizeIconSm
+    }
     val parts = rememberChargingParts(batteryString)
     val isMultiLineCharging = event is IslandEvent.Charging && parts.size >= 2
     val dynamicHeight = when {
@@ -769,7 +815,11 @@ private fun KeyguardChipBody(
         isMultiLineCharging -> 48.dp
         else -> ChipHeight
     }
-    val dynamicMinWidth = if (isLargePill) MusicChipMinWidth else 48.dp
+    val dynamicMinWidth = when {
+        isLargePill && isIconOnly -> MusicChipHeight
+        isLargePill -> MusicChipMinWidth
+        else -> 48.dp
+    }
 
     Box(contentAlignment = Alignment.Center) {
         Box(
@@ -1041,7 +1091,8 @@ private fun KeyguardChipBody(
                     }
                 }
             } else if (event is IslandEvent.Sports && event.team2Name.isNotEmpty()) {
-                SportsChipTeamBadge(event.team1Name, event.team1Icon, contentColor)
+                val badgeSize = if (largeChip) LargeTeamBadgeSize else ChipIconSize
+                SportsChipTeamBadge(event.team1Name, event.team1Icon, contentColor, badgeSize)
                 Spacer(Modifier.width(SpaceXs))
                 Text(
                     if (event.score1.isNotEmpty()) "${event.score1} - ${event.score2}"
@@ -1049,9 +1100,11 @@ private fun KeyguardChipBody(
                     style = ChipPrimary,
                     color = contentColor,
                     maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = if (largeChip) Modifier.weight(1f) else Modifier,
                 )
                 Spacer(Modifier.width(SpaceXs))
-                SportsChipTeamBadge(event.team2Name, event.team2Icon, contentColor)
+                SportsChipTeamBadge(event.team2Name, event.team2Icon, contentColor, badgeSize)
             } else {
                 AnimatedContent(
                     targetState = event,
@@ -1065,13 +1118,22 @@ private fun KeyguardChipBody(
                     contentKey = { iconKeyFor(it) },
                     label = "kg_chip_icon",
                 ) { ev ->
-                    if (!dozing && ev is IslandEvent.Call && ev.callType == "Phone:incoming") {
-                        IncomingCallShakeIcon(ev)
-                    } else {
-                        PillEventIcon(ev, tint = contentColor, animated = false)
+                    ChipIconFrame(
+                        size = iconFrameSize,
+                        color = lerp(accent, contentColor, AlphaSubtle).copy(alpha = 0.35f),
+                    ) {
+                        if (!dozing && ev is IslandEvent.Call && ev.callType == "Phone:incoming") {
+                            IncomingCallShakeIcon(ev)
+                        } else {
+                            PillEventIcon(ev, tint = contentColor, animated = false)
+                        }
                     }
                 }
-                Spacer(Modifier.width(SpaceXs))
+                if (!largeChip) {
+                    Spacer(Modifier.width(SpaceXs))
+                } else if (!isIconOnly) {
+                    Spacer(Modifier.width(if (actions.size > 1) SpaceSm else SpaceMd))
+                }
                 AnimatedContent(
                     targetState = event,
                     transitionSpec = {
@@ -1083,8 +1145,12 @@ private fun KeyguardChipBody(
                     },
                     contentKey = { textKeyFor(it) },
                     label = "kg_chip_text",
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = largeChip && !isIconOnly),
                 ) { ev ->
+                    if (largeChip) {
+                        LargeChipText(ev, contentColor, batteryString)
+                        return@AnimatedContent
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         KeyguardPrimaryText(ev, contentColor, Modifier.weight(1f, fill = false).widthIn(max = 110.dp), batteryString)
                         val secondary = secondaryTextFor(ev)
@@ -1107,25 +1173,21 @@ private fun KeyguardChipBody(
                 }
             }
 
-            if (event !is IslandEvent.Media && !dozing) {
-                val actionsCtx = LocalContext.current
-                val actions = actionsFor(event, actionsCtx)
-                if (actions.isNotEmpty()) {
-                    Spacer(Modifier.width(SpaceXs))
-                    actions.forEach { action ->
-                        Spacer(Modifier.width(SpaceXxs))
-                        ActionButton(
-                            icon = action.icon,
-                            color = contentColor,
-                            bgColor = accent.copy(alpha = 0.5f),
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                action.perform(viewModel, event, context)
-                            },
-                            size = ActionSize,
-                            iconSize = ActionIconSize,
-                        )
-                    }
+            if (actions.isNotEmpty()) {
+                Spacer(Modifier.width(SpaceXs))
+                actions.forEach { action ->
+                    Spacer(Modifier.width(SpaceXxs))
+                    ActionButton(
+                        icon = action.icon,
+                        color = contentColor,
+                        bgColor = accent.copy(alpha = 0.5f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            action.perform(viewModel, event, context)
+                        },
+                        size = actionSize,
+                        iconSize = actionIconSize,
+                    )
                 }
             }
 
@@ -1149,6 +1211,64 @@ private fun KeyguardChipBody(
             }
         }
     }
+}
+
+@Composable
+private fun ChipIconFrame(size: Dp, color: Color, content: @Composable () -> Unit) {
+    if (!LocalLargeChip.current) {
+        content()
+        return
+    }
+    val density = LocalDensity.current
+    val scale = size / LargeIconReferenceSize
+    Box(
+        modifier = Modifier.size(size).clip(CircleShape).background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density * scale, density.fontScale),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun LargeChipText(event: IslandEvent, color: Color, batteryString: String) {
+    Column(verticalArrangement = Arrangement.Center) {
+        if (event is IslandEvent.NowPlaying) {
+            MarqueeText(event.songTitle, color, Modifier)
+        } else {
+            KeyguardPrimaryText(event, color, Modifier, batteryString)
+        }
+        largeSecondaryTextFor(event)?.let { LargeChipSecondaryText(it, color) }
+    }
+}
+
+@Composable
+private fun LargeChipSecondaryText(text: String, color: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+        color = color.copy(alpha = AlphaSecondary),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun largeSecondaryTextFor(event: IslandEvent): String? = when (event) {
+    is IslandEvent.Timer ->
+        if (event.endTimeMs > 0L) {
+            event.label.ifEmpty { stringResource(R.string.ax_dynamic_bar_timer) }
+        } else if (event.isPaused) {
+            stringResource(R.string.ax_dynamic_bar_paused)
+        } else null
+    is IslandEvent.Stopwatch ->
+        event.label.ifEmpty { stringResource(R.string.ax_dynamic_bar_stopwatch) }
+    is IslandEvent.Torch ->
+        if (event.supportsLevel) stringResource(R.string.ax_dynamic_bar_flashlight) else null
+    is IslandEvent.NowPlaying -> event.artist.takeIf { it.isNotBlank() }
+    else -> secondaryTextFor(event)?.takeIf { it.isNotBlank() }
 }
 
 @Composable
@@ -1307,7 +1427,12 @@ private fun KeyguardBatteryChip(
 
     val parts = rememberChargingParts(batteryString)
     val isMultiLine = info.isCharging && parts.size >= 2
-    val dynamicHeight = if (isMultiLine) 48.dp else ChipHeight
+    val largeChip = LocalLargeChip.current
+    val dynamicHeight = when {
+        largeChip -> MusicChipHeight
+        isMultiLine -> 48.dp
+        else -> ChipHeight
+    }
 
     Box(contentAlignment = Alignment.Center) {
         Box(
@@ -1328,7 +1453,7 @@ private fun KeyguardBatteryChip(
             modifier = modifier
                 .keyguardPillContent(pager)
                 .height(dynamicHeight)
-                .widthIn(min = 48.dp, max = 180.dp)
+                .widthIn(min = if (largeChip) MusicChipMinWidth else 48.dp, max = 180.dp)
                 .clip(ChipShape)
                 .background(Color.Transparent)
                 .then(
@@ -1340,6 +1465,48 @@ private fun KeyguardBatteryChip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             
+            if (largeChip) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(MusicActionSize)
+                            .clip(CircleShape)
+                            .background(
+                                if (dozing) contentColor.copy(alpha = AlphaSubtle)
+                                else accent.copy(alpha = 0.35f)
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (info.isCharging) {
+                        AnimatedChargingBoltIcon(contentColor, LargeBoltIconSize)
+                    } else {
+                        AnimatedBatteryFillIcon(info.level, contentColor, LargeBatteryIconSize)
+                    }
+                }
+                Spacer(Modifier.width(SpaceMd))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    val statusLabel = when {
+                        info.isCharging && info.isWireless ->
+                            stringResource(R.string.ax_dynamic_bar_wireless)
+                        info.isCharging -> stringResource(R.string.ax_dynamic_bar_charging)
+                        info.isPowerSave -> stringResource(R.string.ax_dynamic_bar_saver)
+                        else -> null
+                    }
+                    MarqueeText(
+                        if (info.isCharging && parts.isNotEmpty()) parts[0] else "${info.level}%",
+                        contentColor,
+                        Modifier,
+                    )
+                    val secondary =
+                        if (isMultiLine) parts[1]
+                        else listOfNotNull(statusLabel, info.timeRemaining).joinToString(" · ")
+                    if (secondary.isNotBlank()) LargeChipSecondaryText(secondary, contentColor)
+                }
+                return
+            }
             if (info.isCharging) {
                 AnimatedChargingBoltIcon(contentColor, BatteryIconSize)
             } else {
@@ -1622,7 +1789,7 @@ private fun AospKeyguardChipText(
     when (val content = event.active.content) {
         is OngoingActivityChipModel.Content.Text -> {
             if (event.active.key == "ScreenRecord") {
-                Text(content.text, color = color, style = PillMono, modifier = modifier)
+                Text(content.text, color = color, style = ChipMono, maxLines = 1, modifier = modifier)
             } else if (content.text.isNotBlank()) {
                 MarqueeText(content.text, color, modifier)
             }
@@ -1632,7 +1799,8 @@ private fun AospKeyguardChipText(
         is OngoingActivityChipModel.Content.Countdown -> Text(
             formatCountdownLong(content.secondsUntilStarted * 1000L),
             color = color,
-            style = PillMono,
+            style = ChipMono,
+            maxLines = 1,
             modifier = modifier,
         )
         is OngoingActivityChipModel.Content.IconOnly -> Unit
@@ -1654,7 +1822,8 @@ private fun AospKeyguardTimerText(
     Text(
         liveTimeText(elapsedMs, content.isEventInFuture, ::formatCountdownLong),
         color = color,
-        style = PillMono,
+        style = ChipMono,
+        maxLines = 1,
         modifier = modifier,
     )
 }
@@ -1750,7 +1919,8 @@ private fun CallTimerText(event: IslandEvent.Call, modifier: Modifier, overrideC
         Text(
             liveTimeText(elapsedMs, format = ::formatElapsedTime),
             color = color,
-            style = PillMono,
+            style = ChipMono,
+            maxLines = 1,
             modifier = modifier,
         )
     } else {
@@ -1763,23 +1933,23 @@ private fun CallTimerText(event: IslandEvent.Call, modifier: Modifier, overrideC
 }
 
 @Composable
-private fun SportsChipTeamBadge(name: String, icon: Drawable?, contentColor: Color) {
+private fun SportsChipTeamBadge(name: String, icon: Drawable?, contentColor: Color, size: Dp) {
     if (icon != null) {
         Image(
-            bitmap = icon.toScaledBitmap(ChipIconSize),
+            bitmap = icon.toScaledBitmap(size),
             contentDescription = name,
-            modifier = Modifier.size(ChipIconSize).clip(CircleShape),
+            modifier = Modifier.size(size).clip(CircleShape),
             contentScale = ContentScale.Crop,
         )
     } else {
         Box(
-            modifier = Modifier.size(ChipIconSize).clip(CircleShape)
+            modifier = Modifier.size(size).clip(CircleShape)
                 .background(contentColor.copy(alpha = AlphaIconBg)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 name.take(2).uppercase(),
-                style = TsBadge,
+                style = if (LocalLargeChip.current) ChipPrimary else TsBadge,
                 color = contentColor,
             )
         }
@@ -1902,7 +2072,8 @@ private fun ElapsedTimeText(
     Text(
         liveTimeText(elapsedMs, format = ::formatCountdownLong),
         color = color,
-        style = PillMono,
+        style = ChipMono,
+        maxLines = 1,
         modifier = modifier,
     )
 }
@@ -1910,7 +2081,7 @@ private fun ElapsedTimeText(
 @Composable
 private fun CountdownText(event: IslandEvent.Timer, color: Color, modifier: Modifier) {
     if (event.isPaused) {
-        Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = PillMono, modifier = modifier)
+        Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = ChipMono, maxLines = 1, modifier = modifier)
     } else {
         val remainingMs = rememberLiveMs(event.endTimeMs, nextDelayMs = { 500L }) {
             (event.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
@@ -1918,7 +2089,8 @@ private fun CountdownText(event: IslandEvent.Timer, color: Color, modifier: Modi
         Text(
             liveTimeText(remainingMs, countsDown = true, format = ::formatCountdownLong),
             color = color,
-            style = PillMono,
+            style = ChipMono,
+            maxLines = 1,
             modifier = modifier,
         )
     }
@@ -1927,7 +2099,7 @@ private fun CountdownText(event: IslandEvent.Timer, color: Color, modifier: Modi
 @Composable
 private fun StopwatchTimeText(event: IslandEvent.Stopwatch, color: Color, modifier: Modifier) {
     if (!event.isRunning) {
-        Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = PillMono, modifier = modifier)
+        Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = ChipMono, maxLines = 1, modifier = modifier)
     } else {
         val elapsedMs = rememberLiveMs(event.startTimeMs, nextDelayMs = { 200L }) {
             (System.currentTimeMillis() - event.startTimeMs).coerceAtLeast(0L)
@@ -1935,7 +2107,8 @@ private fun StopwatchTimeText(event: IslandEvent.Stopwatch, color: Color, modifi
         Text(
             liveTimeText(elapsedMs, format = ::formatStopwatch),
             color = color,
-            style = PillMono,
+            style = ChipMono,
+            maxLines = 1,
             modifier = modifier,
         )
     }
