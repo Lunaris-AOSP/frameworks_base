@@ -697,13 +697,15 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                             data.bluetooth?.takeIf { it.connected }?.battery?.div(100f) ?: 0f
                         "cpu" -> (data.cpu ?: 0) / 100f
                         "ram" -> (data.ram ?: 0) / 100f
+                        "temperature" -> (data.temperature ?: 0) / MAX_TEMPERATURE
                         else -> (data.battery ?: 0) / 100f
                     }
                 val start = layer.optDouble("start", 135.0).toFloat()
                 val sweep = layer.optDouble("sweep", 270.0).toFloat()
                 val targetProgress = value.coerceIn(0f, 1f)
                 val progress =
-                    if (format == "cpu" || format == "ram") animateGauge(id, targetProgress)
+                    if (format == "cpu" || format == "ram" || format == "temperature")
+                        animateGauge(id, targetProgress)
                     else targetProgress
                 paint.style = Paint.Style.STROKE
                 paint.strokeCap = Paint.Cap.ROUND
@@ -1260,6 +1262,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         const val SLIDE_MS = 420f
         const val RINGER_SLIDE_MS = 250f
         const val GAUGE_ANIM_MS = 300f
+        const val MAX_TEMPERATURE = 60f
         const val RINGER_SILENT = 0
         const val RINGER_NORMAL = 1
         const val RINGER_VIBRATE = 2

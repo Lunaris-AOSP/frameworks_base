@@ -504,6 +504,10 @@ internal class ExtraInfoDataSource(
         return base.copy(
             battery = level.takeIf { it >= 0 }?.let { (it * 100 / scale).coerceIn(0, 100) },
             charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
+            temperature =
+                if (intent.hasExtra(BatteryManager.EXTRA_TEMPERATURE))
+                    intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10
+                else null,
         )
     }
 

@@ -46,6 +46,7 @@ data class InfoData(
     val lyricNext: String? = null,
     val cpu: Int? = null,
     val ram: Int? = null,
+    val temperature: Int? = null,
 ) {
     fun tile(name: String) =
         if (name == "MEDIA") {
@@ -58,6 +59,7 @@ data class InfoData(
             "BATTERY_LEVEL" -> battery?.let { "$it%" } ?: "—"
             "CPU_USAGE" -> cpu?.let { "$it%" } ?: "—"
             "RAM_USAGE" -> ram?.let { "$it%" } ?: "—"
+            "DEVICE_TEMPERATURE" -> temperature?.let { "$it°C" } ?: "—"
             "STEPS" -> steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
             "DATA_USAGE" -> usage?.let { Formatter.formatShortFileSize(context, it) } ?: "—"
             "ALARM_TIME" ->
@@ -197,6 +199,7 @@ data class InfoData(
                 lyricNext = "Waking up the city lights",
                 cpu = 42,
                 ram = 64,
+                temperature = 32,
             )
     }
 }
