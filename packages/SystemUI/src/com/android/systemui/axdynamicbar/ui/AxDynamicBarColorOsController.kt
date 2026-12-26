@@ -127,8 +127,9 @@ constructor(
         combine(
             interactor.uiState.map { it.shouldShow }.distinctUntilChanged(),
             hasRevealableEvents,
-        ) { shouldShow, hasEvents ->
-            shouldShow && hasEvents
+            interactor.isDreaming,
+        ) { shouldShow, hasEvents, dreaming ->
+            shouldShow && hasEvents && !dreaming
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)

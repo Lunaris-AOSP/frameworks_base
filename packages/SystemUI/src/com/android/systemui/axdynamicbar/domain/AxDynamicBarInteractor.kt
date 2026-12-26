@@ -143,7 +143,7 @@ constructor(
     val isDreaming: StateFlow<Boolean> = _isDreaming.asStateFlow()
 
     private val statusBlocking: Boolean
-        get() = _isDozing.value || _isDreaming.value
+        get() = (_isDozing.value || _isDreaming.value) && !_isOnKeyguard.value
 
     companion object {
         private const val TAG = "AxDynamicBarInteractor"
@@ -216,8 +216,9 @@ constructor(
                 },
                 _isPanelExpanded,
                 qsExpansion.map { it > 0f },
-            ) { mediaActive, panelExpanded, qsOpen ->
-                mediaActive && !panelExpanded && !qsOpen
+                combine(_isDozing, _isDreaming) { dozing, dreaming -> dozing || dreaming },
+            ) { mediaActive, panelExpanded, qsOpen, ambient ->
+                mediaActive && !panelExpanded && !qsOpen && !ambient
             }.distinctUntilChanged().collect { needsPolling ->
                 if (needsPolling) repository.media.startProgressPolling()
                 else repository.media.stopProgressPolling()
@@ -276,6 +277,7 @@ constructor(
 
                 override fun onDozingChanged(dozing: Boolean) {
                     _isDozing.value = dozing
+                    _lockscreenPrivacyTick.update { it + 1 }
                     updateChipVisibility()
                 }
 
@@ -911,6 +913,7 @@ constructor(
         currentUserId: Int,
     ): Boolean {
         if (keyguardNotificationVisibilityProvider.shouldHideNotification(entry)) return true
+        if (_isDozing.value && entry.shouldSuppressAmbient()) return true
         if (notif.visibility == Notification.VISIBILITY_SECRET) return true
         val userId = resolveNotificationUserId(sbn, currentUserId)
         return isLocked && !lockscreenUserManager.userAllowsNotificationsInPublic(userId)

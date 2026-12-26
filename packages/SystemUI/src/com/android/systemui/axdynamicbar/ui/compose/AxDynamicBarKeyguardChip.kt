@@ -7,6 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.drawable.GradientDrawable
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.DisposableEffect
@@ -77,6 +80,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -98,8 +104,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint as ComposePaint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
@@ -123,6 +134,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,6 +148,7 @@ import kotlinx.coroutines.delay
 import android.content.Context
 import android.graphics.drawable.Drawable
 import java.util.Calendar
+import java.util.Locale
 
 private val ChipHeight = 36.dp
 private val ChipShape = ShapeChip
@@ -161,6 +174,71 @@ private const val PILL_BLOB_ALPHA = 0x99
 private const val PILL_REVEAL_FADE_START = 0.02f
 private const val PILL_REVEAL_FADE_END = 0.22f
 private const val PILL_REVEAL_TIMEOUT_MS = 360L
+private const val AOD_OUTLINE_DP = 1f
+private const val AOD_OUTLINE_COLOR = 0x80FFFFFF.toInt()
+private const val MINUTE_MS = 60_000L
+
+private val LocalDozeTick = compositionLocalOf<Long?> { null }
+
+private val ChipPrimary: TextStyle
+    @Composable
+    get() =
+        if (LocalDozeTick.current != null) PillPrimary.copy(fontWeight = FontWeight.Light)
+        else PillPrimary
+
+private val GreyscalePaint =
+    ComposePaint().apply {
+        colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
+
+private fun Modifier.greyscale(enabled: Boolean): Modifier =
+    if (!enabled) this
+    else
+        drawWithContent {
+            drawIntoCanvas { canvas ->
+                canvas.saveLayer(Rect(Offset.Zero, size), GreyscalePaint)
+                drawContent()
+                canvas.restore()
+            }
+        }
+
+@Composable
+private fun Modifier.chipMarquee(): Modifier =
+    if (LocalDozeTick.current != null) this else basicMarquee(iterations = 1)
+
+@Composable
+private fun rememberLiveMs(
+    vararg keys: Any?,
+    nextDelayMs: () -> Long,
+    read: () -> Long,
+): Long {
+    val dozeTick = LocalDozeTick.current
+    var value by remember(*keys) { mutableLongStateOf(read()) }
+    LaunchedEffect(*keys, dozeTick) {
+        value = read()
+        while (dozeTick == null) {
+            delay(nextDelayMs())
+            value = read()
+        }
+    }
+    return value
+}
+
+@Composable
+private fun liveTimeText(ms: Long, countsDown: Boolean = false, format: (Long) -> String): String {
+    if (LocalDozeTick.current == null) return format(ms)
+    val minutes = (if (countsDown) ms + MINUTE_MS - 1 else ms) / MINUTE_MS
+    val formatter =
+        MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT)
+    return if (minutes < 60) {
+        formatter.formatMeasures(Measure(minutes, MeasureUnit.MINUTE))
+    } else {
+        formatter.formatMeasures(
+            Measure(minutes / 60, MeasureUnit.HOUR),
+            Measure(minutes % 60, MeasureUnit.MINUTE),
+        )
+    }
+}
 
 private class MusicPillBlurHost(context: Context) : View(context) {
     private val blur = AxBlurBackgroundRenderer(this)
@@ -193,6 +271,20 @@ private class MusicPillBlurHost(context: Context) : View(context) {
     private val bodyPath = AndroidPath()
     private val blobPath = AndroidPath()
     private var splitProgress = 0f
+    private var dozing = false
+    private val outlinePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = context.resources.displayMetrics.density * AOD_OUTLINE_DP
+            color = AOD_OUTLINE_COLOR
+        }
+
+    fun setDozing(value: Boolean) {
+        if (dozing == value) return
+        dozing = value
+        blur.setEnabled(!value)
+        invalidate()
+    }
 
     fun setSplitProgress(progress: Float) {
         if (splitProgress == progress) return
@@ -253,6 +345,14 @@ private class MusicPillBlurHost(context: Context) : View(context) {
 
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
+            if (dozing) {
+                val inset = outlinePaint.strokeWidth / 2f
+                val radius = height / 2f - inset
+                canvas.drawRoundRect(
+                    inset, inset, width - inset, height - inset, radius, radius, outlinePaint,
+                )
+                return
+            }
             if (splitProgress != 0f) {
                 drawSplit(canvas)
                 return
@@ -283,6 +383,18 @@ fun AxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val isDozing by viewModel.isDozing.collectAsStateWithLifecycle()
+    val dozeTick by viewModel.dozeTimeTick.collectAsStateWithLifecycle(0L)
+    CompositionLocalProvider(LocalDozeTick provides if (isDozing) dozeTick else null) {
+        KeyguardChipContent(viewModel, modifier)
+    }
+}
+
+@Composable
+private fun KeyguardChipContent(viewModel: AxDynamicBarChipViewModel, modifier: Modifier) {
+    val dozing = LocalDozeTick.current != null
+    val dozeAlpha = viewModel.keyguardChipDozeAlpha.collectAsStateWithLifecycle()
+    val burnIn = viewModel.keyguardChipBurnIn.collectAsStateWithLifecycle()
     val state by viewModel.chipState.collectAsStateWithLifecycle()
     val isKeyguardChipVisible by viewModel.isKeyguardChipVisible.collectAsStateWithLifecycle()
     val isKeyguardEnabled by viewModel.isKeyguardEnabled.collectAsStateWithLifecycle()
@@ -308,7 +420,7 @@ fun AxDynamicBarKeyguardChip(
         (state?.allEvents?.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media } ?: 0) +
             if (chargingChip != null) 1 else 0
     }
-    val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
+    val pagerEnabled = isKeyguardColorOsActive && pageCount > 1 && !dozing
     LaunchedEffect(pagerEnabled) {
         if (!pagerEnabled) pager.release(0f, 1f) {}
     }
@@ -440,15 +552,18 @@ fun AxDynamicBarKeyguardChip(
                 .graphicsLayer {
                     scaleX = impactScaleX.value
                     scaleY = impactScaleY.value
-                    translationY = impactOffsetYDp.value.dp.toPx()
-                    alpha = if (isKeyguardColorOsActive && !revealSettled) {
+                    translationX = burnIn.value.x
+                    translationY = impactOffsetYDp.value.dp.toPx() + burnIn.value.y
+                    val revealAlpha = if (isKeyguardColorOsActive && !revealSettled) {
                         pillRevealAlpha(revealFraction.value)
                     } else {
                         1f
                     }
+                    alpha = revealAlpha * dozeAlpha.value
                 }
                 .keyguardPillArcs(pager) { pagerEnabled }
-                .pointerInput(viewModel, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
+                .pointerInput(viewModel, dozing, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
+                    if (dozing) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         val start = down.position
@@ -566,11 +681,11 @@ fun AxDynamicBarKeyguardChip(
                     )
                     val isDark = isSystemInDarkTheme()
                     val contentColor by animateColorAsState(
-                        if (isDark) Color.White else Color.Black,
+                        if (isDark || dozing) Color.White else Color.Black,
                         MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "kg_content",
                     )
-                    val rawProgress = chipProgressFor(event)
+                    val rawProgress = if (dozing) null else chipProgressFor(event)
                     val progressTarget = rawProgress ?: 0f
                     val progressAnim = remember { Animatable(progressTarget) }
                     LaunchedEffect(progressTarget) {
@@ -641,6 +756,7 @@ private fun KeyguardChipBody(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val dozing = LocalDozeTick.current != null
     val motionScheme = MaterialTheme.motionScheme
     var toggleCount by remember { mutableIntStateOf(0) }
     val isMedia = event is IslandEvent.Media
@@ -662,7 +778,10 @@ private fun KeyguardChipBody(
         ) {
             AndroidView(
                 factory = { ctx -> MusicPillBlurHost(ctx) },
-                update = { it.setSplitProgress(pager.progress) },
+                update = {
+                    it.setSplitProgress(pager.progress)
+                    it.setDozing(dozing)
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(ChipShape),
@@ -670,6 +789,7 @@ private fun KeyguardChipBody(
         }
         Row(
             modifier = Modifier
+                .greyscale(dozing)
                 .keyguardPillContent(pager)
                 .height(dynamicHeight)
                 .widthIn(min = dynamicMinWidth, max = 180.dp)
@@ -690,7 +810,7 @@ private fun KeyguardChipBody(
                         }
                     } else Modifier
                 )
-                .clickable {
+                .clickable(enabled = !dozing) {
                     if (viewModel.colorOsController.shouldUseColorOsRevealFor(event)) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         viewModel.colorOsController.toggleReveal()
@@ -770,12 +890,12 @@ private fun KeyguardChipBody(
                     ) {
                         Text(
                             ev.track.ifEmpty { stringResource(R.string.ax_dynamic_bar_music) },
-                            style = PillPrimary.copy(fontSize = 13.sp),
+                            style = ChipPrimary.copy(fontSize = 13.sp),
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = 1),
+                            modifier = Modifier.fillMaxWidth().chipMarquee(),
                         )
                         if (ev.artist.isNotBlank()) {
                             Text(
@@ -790,26 +910,28 @@ private fun KeyguardChipBody(
                         }
                     }
                 }
-                Spacer(Modifier.width(SpaceXs))
-                Surface(
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        viewModel.togglePlayPause()
-                    },
-                    modifier = Modifier.size(MusicPlayPauseSize),
-                    shape = CircleShape,
-                    color = lerp(accent, contentColor, AlphaSubtle).copy(alpha = 0.4f),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(MusicPlayPauseSize)) {
-                        Icon(
-                            if (event.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(
-                                if (event.isPlaying) R.string.ax_dynamic_bar_pause
-                                else R.string.ax_dynamic_bar_play,
-                            ),
-                            tint = contentColor,
-                            modifier = Modifier.size(MusicPlayPauseIconSize),
-                        )
+                if (!dozing) {
+                    Spacer(Modifier.width(SpaceXs))
+                    Surface(
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            viewModel.togglePlayPause()
+                        },
+                        modifier = Modifier.size(MusicPlayPauseSize),
+                        shape = CircleShape,
+                        color = lerp(accent, contentColor, AlphaSubtle).copy(alpha = 0.4f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(MusicPlayPauseSize)) {
+                            Icon(
+                                if (event.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (event.isPlaying) R.string.ax_dynamic_bar_pause
+                                    else R.string.ax_dynamic_bar_play,
+                                ),
+                                tint = contentColor,
+                                modifier = Modifier.size(MusicPlayPauseIconSize),
+                            )
+                        }
                     }
                 }
             } else if (event is IslandEvent.Notification) {
@@ -898,12 +1020,12 @@ private fun KeyguardChipBody(
                     ) {
                         Text(
                             primaryText,
-                            style = PillPrimary.copy(fontSize = 13.sp),
+                            style = ChipPrimary.copy(fontSize = 13.sp),
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Start,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = 1),
+                            modifier = Modifier.fillMaxWidth().chipMarquee(),
                         )
                         if (!summaryText.isNullOrBlank()) {
                             Text(
@@ -924,7 +1046,7 @@ private fun KeyguardChipBody(
                 Text(
                     if (event.score1.isNotEmpty()) "${event.score1} - ${event.score2}"
                         else stringResource(R.string.ax_dynamic_bar_sports_vs),
-                    style = PillPrimary,
+                    style = ChipPrimary,
                     color = contentColor,
                     maxLines = 1,
                 )
@@ -943,7 +1065,7 @@ private fun KeyguardChipBody(
                     contentKey = { iconKeyFor(it) },
                     label = "kg_chip_icon",
                 ) { ev ->
-                    if (ev is IslandEvent.Call && ev.callType == "Phone:incoming") {
+                    if (!dozing && ev is IslandEvent.Call && ev.callType == "Phone:incoming") {
                         IncomingCallShakeIcon(ev)
                     } else {
                         PillEventIcon(ev, tint = contentColor, animated = false)
@@ -978,14 +1100,14 @@ private fun KeyguardChipBody(
                                 color = contentColor.copy(alpha = AlphaSecondary),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 60.dp).basicMarquee(iterations = 1),
+                                modifier = Modifier.widthIn(max = 60.dp).chipMarquee(),
                             )
                         }
                     }
                 }
             }
 
-            if (event !is IslandEvent.Media) {
+            if (event !is IslandEvent.Media && !dozing) {
                 val actionsCtx = LocalContext.current
                 val actions = actionsFor(event, actionsCtx)
                 if (actions.isNotEmpty()) {
@@ -1180,7 +1302,8 @@ private fun KeyguardBatteryChip(
         info.isPowerSave -> BatteryPowerSaveColor
         else -> BatteryNeutralColor
     }
-    val contentColor = chipContentColorOn(accent)
+    val dozing = LocalDozeTick.current != null
+    val contentColor = if (dozing) Color.White else chipContentColorOn(accent)
 
     val parts = rememberChargingParts(batteryString)
     val isMultiLine = info.isCharging && parts.size >= 2
@@ -1194,7 +1317,10 @@ private fun KeyguardBatteryChip(
         ) {
             AndroidView(
                 factory = { ctx -> MusicPillBlurHost(ctx) },
-                update = { it.setSplitProgress(pager.progress) },
+                update = {
+                    it.setSplitProgress(pager.progress)
+                    it.setDozing(dozing)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1205,7 +1331,10 @@ private fun KeyguardBatteryChip(
                 .widthIn(min = 48.dp, max = 180.dp)
                 .clip(ChipShape)
                 .background(Color.Transparent)
-                .then(if (info.isCharging) Modifier.clickable(onClick = onChargingClick) else Modifier)
+                .then(
+                    if (info.isCharging && !dozing) Modifier.clickable(onClick = onChargingClick)
+                    else Modifier
+                )
                 .padding(horizontal = SpaceMd)
                 .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
             verticalAlignment = Alignment.CenterVertically,
@@ -1225,14 +1354,14 @@ private fun KeyguardBatteryChip(
                     ) {
                         Text(
                             parts[0],
-                            style = PillPrimary,
+                            style = ChipPrimary,
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             parts[1],
-                            style = PillPrimary.copy(fontSize = 10.sp),
+                            style = ChipPrimary.copy(fontSize = 10.sp),
                             color = contentColor.copy(alpha = AlphaSecondary),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1241,11 +1370,11 @@ private fun KeyguardBatteryChip(
                 } else {
                     Text(
                         if (parts.isNotEmpty()) parts[0] else batteryString,
-                        style = PillPrimary,
+                        style = ChipPrimary,
                         color = contentColor.copy(alpha = AlphaSecondary),
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
-                        modifier = Modifier.basicMarquee(),
+                        modifier = if (dozing) Modifier else Modifier.basicMarquee(),
                     )
                 }
                 return
@@ -1260,7 +1389,7 @@ private fun KeyguardBatteryChip(
             val tertiaryColor = contentColor.copy(alpha = AlphaTertiary)
             val secondaryColor = contentColor.copy(alpha = AlphaSecondary)
             val labelSmallFontSize = MaterialTheme.typography.labelSmall.fontSize
-            val pillPrimaryFontSize = PillPrimary.fontSize
+            val pillPrimaryFontSize = ChipPrimary.fontSize
             val infoLine = remember(info.level, secondaryLabel, timeRemaining, contentColor, labelSmallFontSize, pillPrimaryFontSize) {
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = contentColor, fontSize = pillPrimaryFontSize)) {
@@ -1288,7 +1417,7 @@ private fun KeyguardBatteryChip(
                 infoLine,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
-                modifier = Modifier.widthIn(max = 130.dp).basicMarquee(iterations = 1),
+                modifier = Modifier.widthIn(max = 130.dp).chipMarquee(),
             )
         }
     }
@@ -1296,16 +1425,20 @@ private fun KeyguardBatteryChip(
 
 @Composable
 private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSize) {
-    val transition = rememberInfiniteTransition(label = "kg_bolt")
-    val glow by transition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(800, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "kg_bolt_glow",
-    )
+    val glow: State<Float> =
+        if (LocalDozeTick.current != null) {
+            rememberUpdatedState(1f)
+        } else {
+            rememberInfiniteTransition(label = "kg_bolt").animateFloat(
+                initialValue = 0.5f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    tween(800, easing = FastOutSlowInEasing),
+                    RepeatMode.Reverse,
+                ),
+                label = "kg_bolt_glow",
+            )
+        }
     val boltPath = remember { Path() }
     Canvas(modifier = Modifier.size(iconSize)) {
         val w = size.width
@@ -1318,7 +1451,7 @@ private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSiz
         boltPath.lineTo(w * 0.75f, h * 0.42f)
         boltPath.lineTo(w * 0.55f, h * 0.42f)
         boltPath.close()
-        drawPath(boltPath, color.copy(alpha = glow))
+        drawPath(boltPath, color.copy(alpha = glow.value))
     }
 }
 
@@ -1426,14 +1559,14 @@ private fun KeyguardPrimaryText(event: IslandEvent, color: Color, modifier: Modi
                 Column(modifier = modifier, verticalArrangement = Arrangement.Center) {
                     Text(
                         parts[0],
-                        style = PillPrimary,
+                        style = ChipPrimary,
                         color = color,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         parts[1],
-                        style = PillPrimary.copy(fontSize = 10.sp),
+                        style = ChipPrimary.copy(fontSize = 10.sp),
                         color = color.copy(alpha = AlphaSecondary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1512,16 +1645,18 @@ private fun AospKeyguardTimerText(
     color: Color,
     modifier: Modifier,
 ) {
-    var elapsedMs by remember(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        mutableLongStateOf(aospTimerElapsedMs(content))
-    }
-    LaunchedEffect(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        while (true) {
-            elapsedMs = aospTimerElapsedMs(content)
-            delay(1000L - abs(content.startTimeMs - content.timeSource.getCurrentTime()) % 1000L)
-        }
-    }
-    Text(formatCountdownLong(elapsedMs), color = color, style = PillMono, modifier = modifier)
+    val elapsedMs = rememberLiveMs(
+        content.startTimeMs, content.isEventInFuture, content.timeSource,
+        nextDelayMs = {
+            1000L - abs(content.startTimeMs - content.timeSource.getCurrentTime()) % 1000L
+        },
+    ) { aospTimerElapsedMs(content) }
+    Text(
+        liveTimeText(elapsedMs, content.isEventInFuture, ::formatCountdownLong),
+        color = color,
+        style = PillMono,
+        modifier = modifier,
+    )
 }
 
 private fun aospTimerElapsedMs(content: OngoingActivityChipModel.Content.Timer): Long {
@@ -1539,14 +1674,8 @@ private fun AospKeyguardDeltaText(
     color: Color,
     modifier: Modifier,
 ) {
-    var deltaMs by remember(content.time) {
-        mutableLongStateOf(System.currentTimeMillis() - content.time)
-    }
-    LaunchedEffect(content.time) {
-        while (true) {
-            deltaMs = System.currentTimeMillis() - content.time
-            delay(30_000)
-        }
+    val deltaMs = rememberLiveMs(content.time, nextDelayMs = { 30_000L }) {
+        System.currentTimeMillis() - content.time
     }
     MarqueeText(aospShortDeltaText(deltaMs), color, modifier)
 }
@@ -1614,17 +1743,16 @@ private fun String.takeIfDistinctFrom(vararg others: String?): String? {
 private fun CallTimerText(event: IslandEvent.Call, modifier: Modifier, overrideColor: Color? = null) {
     val isActive = event.callType == "Phone:active"
     if (isActive && event.callStartTimeMs > 0L) {
-        var elapsedMs by remember(event.callStartTimeMs) {
-            mutableLongStateOf((System.currentTimeMillis() - event.callStartTimeMs).coerceAtLeast(0L))
-        }
-        LaunchedEffect(event.callStartTimeMs) {
-            while (true) {
-                delay(1000)
-                elapsedMs = (System.currentTimeMillis() - event.callStartTimeMs).coerceAtLeast(0L)
-            }
+        val elapsedMs = rememberLiveMs(event.callStartTimeMs, nextDelayMs = { 1000L }) {
+            (System.currentTimeMillis() - event.callStartTimeMs).coerceAtLeast(0L)
         }
         val color = overrideColor ?: GreenAccent
-        Text(formatElapsedTime(elapsedMs), color = color, style = PillMono, modifier = modifier)
+        Text(
+            liveTimeText(elapsedMs, format = ::formatElapsedTime),
+            color = color,
+            style = PillMono,
+            modifier = modifier,
+        )
     } else {
         MarqueeText(
             stringResource(if (isActive) R.string.ax_dynamic_bar_call else R.string.ax_dynamic_bar_incoming_call),
@@ -1754,10 +1882,10 @@ private fun MarqueeText(text: String, color: Color, modifier: Modifier) {
     Text(
         text,
         color = color,
-        style = PillPrimary,
+        style = ChipPrimary,
         maxLines = 1,
         overflow = TextOverflow.Clip,
-        modifier = modifier.widthIn(max = 120.dp).basicMarquee(iterations = 1),
+        modifier = modifier.widthIn(max = 120.dp).chipMarquee(),
     )
 }
 
@@ -1768,19 +1896,15 @@ private fun ElapsedTimeText(
     modifier: Modifier,
     pausedDurationMs: Long = 0L,
 ) {
-    var elapsedMs by remember(startTimeMs, pausedDurationMs) {
-        mutableLongStateOf(
-            (System.currentTimeMillis() - startTimeMs - pausedDurationMs).coerceAtLeast(0L)
-        )
+    val elapsedMs = rememberLiveMs(startTimeMs, pausedDurationMs, nextDelayMs = { 1000L }) {
+        (System.currentTimeMillis() - startTimeMs - pausedDurationMs).coerceAtLeast(0L)
     }
-    LaunchedEffect(startTimeMs, pausedDurationMs) {
-        while (true) {
-            delay(1000)
-            elapsedMs = (System.currentTimeMillis() - startTimeMs - pausedDurationMs)
-                .coerceAtLeast(0L)
-        }
-    }
-    Text(formatCountdownLong(elapsedMs), color = color, style = PillMono, modifier = modifier)
+    Text(
+        liveTimeText(elapsedMs, format = ::formatCountdownLong),
+        color = color,
+        style = PillMono,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1788,16 +1912,15 @@ private fun CountdownText(event: IslandEvent.Timer, color: Color, modifier: Modi
     if (event.isPaused) {
         Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = PillMono, modifier = modifier)
     } else {
-        var remainingMs by remember(event.endTimeMs) {
-            mutableLongStateOf((event.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L))
+        val remainingMs = rememberLiveMs(event.endTimeMs, nextDelayMs = { 500L }) {
+            (event.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
         }
-        LaunchedEffect(event.endTimeMs) {
-            while (remainingMs > 0L) {
-                delay(500)
-                remainingMs = (event.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
-            }
-        }
-        Text(formatCountdownLong(remainingMs), color = color, style = PillMono, modifier = modifier)
+        Text(
+            liveTimeText(remainingMs, countsDown = true, format = ::formatCountdownLong),
+            color = color,
+            style = PillMono,
+            modifier = modifier,
+        )
     }
 }
 
@@ -1806,16 +1929,15 @@ private fun StopwatchTimeText(event: IslandEvent.Stopwatch, color: Color, modifi
     if (!event.isRunning) {
         Text(stringResource(R.string.ax_dynamic_bar_paused), color = color, style = PillMono, modifier = modifier)
     } else {
-        var elapsedMs by remember(event.startTimeMs) {
-            mutableLongStateOf((System.currentTimeMillis() - event.startTimeMs).coerceAtLeast(0L))
+        val elapsedMs = rememberLiveMs(event.startTimeMs, nextDelayMs = { 200L }) {
+            (System.currentTimeMillis() - event.startTimeMs).coerceAtLeast(0L)
         }
-        LaunchedEffect(event.startTimeMs) {
-            while (true) {
-                delay(200)
-                elapsedMs = (System.currentTimeMillis() - event.startTimeMs).coerceAtLeast(0L)
-            }
-        }
-        Text(formatStopwatch(elapsedMs), color = color, style = PillMono, modifier = modifier)
+        Text(
+            liveTimeText(elapsedMs, format = ::formatStopwatch),
+            color = color,
+            style = PillMono,
+            modifier = modifier,
+        )
     }
 }
 

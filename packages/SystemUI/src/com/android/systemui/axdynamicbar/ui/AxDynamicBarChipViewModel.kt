@@ -1,5 +1,6 @@
 package com.android.systemui.axdynamicbar.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.android.systemui.animation.Expandable
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
@@ -10,6 +11,8 @@ import com.android.systemui.biometrics.AuthController
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.keyguard.domain.interactor.BurnInInteractor
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import javax.inject.Inject
@@ -17,6 +20,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -52,6 +57,8 @@ constructor(
     val statusBarExpansion: AxDynamicBarStatusBarExpansion,
     val colorOsController: AxDynamicBarColorOsController,
     activeNotificationsInteractor: ActiveNotificationsInteractor,
+    keyguardInteractor: KeyguardInteractor,
+    burnInInteractor: BurnInInteractor,
 ) {
     val isLowUdfps: StateFlow<Boolean> =
         udfpsOverlayInteractor.udfpsOverlayParams
@@ -66,19 +73,25 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     val chipState: StateFlow<AxDynamicBarChipState?> =
-        interactor.uiState
-            .map { uiState ->
-                if (!uiState.shouldShow) return@map null
-                val alert = uiState.notificationAlert
-                val topEvent = uiState.topEvent ?: alert ?: return@map null
-                AxDynamicBarChipState(
-                    event = topEvent,
-                    eventCount = uiState.events.count { it !is IslandEvent.Notification },
-                    pinnedIndex = uiState.pinnedEventIndex,
-                    allEvents = uiState.events,
-                    notificationAlert = alert,
-                )
-            }
+        combine(interactor.uiState, interactor.isDozing) { uiState, dozing ->
+            if (!uiState.shouldShow) return@combine null
+            val alert = uiState.notificationAlert
+            val events =
+                if (dozing) uiState.events.filter { it.behavior.autoDismissMs == null }
+                else uiState.events
+            val topEvent =
+                uiState.topEvent?.takeIf { !dozing || it.behavior.autoDismissMs == null }
+                    ?: events.firstOrNull()
+                    ?: alert
+                    ?: return@combine null
+            AxDynamicBarChipState(
+                event = topEvent,
+                eventCount = events.count { it !is IslandEvent.Notification },
+                pinnedIndex = uiState.pinnedEventIndex,
+                allEvents = events,
+                notificationAlert = alert,
+            )
+        }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Lazily, null)
 
@@ -102,6 +115,34 @@ constructor(
     val chipStyle: StateFlow<Int> = interactor.settings.chipStyle
 
     val keyguardBatteryInfo = keyguardExpansion.batteryInfo
+
+    val isDozing: StateFlow<Boolean> = interactor.isDozing
+
+    val dozeTimeTick: Flow<Long> = keyguardInteractor.dozeTimeTick
+
+    val keyguardChipDozeAlpha: StateFlow<Float> =
+        combine(
+            interactor.settings.isKeyguardShownOnAod,
+            interactor.dozeAmount,
+            interactor.isKeyguardFadingAway,
+        ) { showOnAod, dozeAmount, fadingAway ->
+            Triple(showOnAod, dozeAmount, fadingAway)
+        }
+            .runningFold(1f) { previous, (showOnAod, dozeAmount, fadingAway) ->
+                val target = 1f - dozeAmount * (if (showOnAod) 1f - AOD_CHIP_ALPHA else 1f)
+                if (!showOnAod && fadingAway) minOf(previous, target) else target
+            }
+            .stateIn(applicationScope, SharingStarted.Eagerly, 1f)
+
+    val keyguardChipBurnIn: StateFlow<Offset> =
+        combine(
+            burnInInteractor.deviceEntryIconXOffset,
+            burnInInteractor.deviceEntryIconYOffset,
+            interactor.dozeAmount,
+        ) { x, y, dozeAmount ->
+            Offset(x * dozeAmount, y * dozeAmount)
+        }
+            .stateIn(applicationScope, SharingStarted.WhileSubscribed(), Offset.Zero)
 
     init {
         applicationScope.launch {
@@ -148,7 +189,7 @@ constructor(
         }
     }
 
-    private val batteryIndicationTick: kotlinx.coroutines.flow.Flow<Unit> = callbackFlow {
+    private val batteryIndicationTick: Flow<Unit> = callbackFlow {
         val listener = KeyguardIndicationController.IndicationListener { type, _ ->
             if (type == KeyguardIndicationController.AX_TYPE_BATTERY) trySend(Unit)
         }
@@ -276,6 +317,7 @@ constructor(
 
     companion object {
         private const val LOW_UDFPS_THRESHOLD = 0.93f
+        private const val AOD_CHIP_ALPHA = 0.7f
         private const val NO_OUTSIDE_COLLAPSE = -1L
         private const val SAME_GESTURE_TOLERANCE_MS = 100L
     }

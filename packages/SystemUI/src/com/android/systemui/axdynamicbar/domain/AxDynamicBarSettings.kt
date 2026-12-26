@@ -41,6 +41,7 @@ class AxDynamicBarSettings @Inject constructor(
         const val KEY_KEYGUARD_MUSIC_PILL_ENABLED = "ax_dynamic_bar_keyguard_music_pill"
         const val KEY_KEYGUARD_COLOROS_STYLE = "ax_dynamic_bar_keyguard_coloros_style"
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
+        const val KEY_KEYGUARD_SHOW_ON_AOD = "ax_dynamic_bar_keyguard_show_on_aod"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
     }
@@ -62,6 +63,9 @@ class AxDynamicBarSettings @Inject constructor(
 
     private val _keyguardBatteryChipMode = MutableStateFlow(1)
     val keyguardBatteryChipMode: StateFlow<Int> = _keyguardBatteryChipMode.asStateFlow()
+
+    private val _isKeyguardShownOnAod = MutableStateFlow(true)
+    val isKeyguardShownOnAod: StateFlow<Boolean> = _isKeyguardShownOnAod.asStateFlow()
 
     private val _seekBarStyle = MutableStateFlow(MediaSeekBarStyle.DEFAULT)
     val seekBarStyle: StateFlow<MediaSeekBarStyle> = _seekBarStyle.asStateFlow()
@@ -148,6 +152,12 @@ class AxDynamicBarSettings @Inject constructor(
             UserHandle.USER_ALL,
         )
         secureSettings.registerContentObserverForUserSync(
+            KEY_KEYGUARD_SHOW_ON_AOD,
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
             KEY_CHIP_STYLE,
             false,
             settingsObserver,
@@ -209,6 +219,8 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_KEYGUARD_MUSIC_PILL_ENABLED, 0, UserHandle.USER_CURRENT) == 1
         _isKeyguardColorOsStyleEnabled.value =
             secureSettings.getIntForUser(KEY_KEYGUARD_COLOROS_STYLE, 0, UserHandle.USER_CURRENT) == 1
+        _isKeyguardShownOnAod.value =
+            secureSettings.getIntForUser(KEY_KEYGUARD_SHOW_ON_AOD, 1, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
         _seekBarStyle.value = MediaSeekBarStyle.read(context, userTracker.userId)
