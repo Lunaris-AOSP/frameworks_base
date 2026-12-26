@@ -28,7 +28,11 @@ public final class SpatialEffectController implements ParallaxTiltSensor.Listene
         if (SENSITIVITY.equals(key)) setSensitivity(TunerService.parseInteger(value, 100));
     };
 
-    public SpatialEffectController(Context context) {
+    public interface ScaleListener {
+        void onScaleChanged(float scale);
+    }
+
+    public SpatialEffectController(Context context, ScaleListener scaleListener) {
         tuner = Dependency.get(TunerService.class);
         motion = new SpatialWallpaperMotion(context, (x, y, scale) -> {
             applyPose(background, x, y);
@@ -36,6 +40,7 @@ public final class SpatialEffectController implements ParallaxTiltSensor.Listene
             if (spatialScale != scale) {
                 spatialScale = scale;
                 applyScale();
+                scaleListener.onScaleChanged(scale);
             }
         });
     }

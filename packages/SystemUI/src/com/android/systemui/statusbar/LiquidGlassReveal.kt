@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import com.android.systemui.keyguard.shared.model.LiquidGlassWallpaperZoom
@@ -70,8 +71,10 @@ internal class LiquidGlassRevealRenderer {
     private var placedWidth = 0f
     private var placedHeight = 0f
     private var placedZoom: LiquidGlassWallpaperZoom? = null
+    private var placedScale = 1f
 
     init {
+        shader.setInputShader("subject", blank)
         setWallpaper(null)
     }
 
@@ -84,8 +87,17 @@ internal class LiquidGlassRevealRenderer {
         shader.setInputShader("frosted", frosted)
     }
 
-    fun draw(
-        canvas: Canvas,
+    fun draw(canvas: Canvas, width: Float, height: Float) {
+        shader.setFloatUniform("hasSubject", 0f)
+        canvas.drawRect(0f, 0f, width, height, paint)
+    }
+
+    fun createSubjectEffect(): RenderEffect {
+        shader.setFloatUniform("hasSubject", 1f)
+        return RenderEffect.createRuntimeShaderEffect(shader, "subject")
+    }
+
+    fun update(
         amount: Float,
         width: Float,
         height: Float,
@@ -93,11 +105,12 @@ internal class LiquidGlassRevealRenderer {
         origin: PointF,
         showWallpaper: Boolean,
         zoom: LiquidGlassWallpaperZoom,
+        scale: Float,
         dimColor: Int,
         dimAlpha: Float,
     ) {
         val material = wallpaper?.takeIf { showWallpaper }
-        if (material != null) placeWallpaper(material, width, height, zoom)
+        if (material != null) placeWallpaper(material, width, height, zoom, scale)
 
         val far =
             hypot(max(origin.x, width - origin.x), max(origin.y, height - origin.y))
@@ -150,7 +163,6 @@ internal class LiquidGlassRevealRenderer {
                 dimAlpha.coerceIn(0f, 1f),
             )
         }
-        canvas.drawRect(0f, 0f, width, height, paint)
     }
 
     private fun placeWallpaper(
@@ -158,13 +170,22 @@ internal class LiquidGlassRevealRenderer {
         width: Float,
         height: Float,
         zoom: LiquidGlassWallpaperZoom,
+        scale: Float,
     ) {
-        if (placedWidth == width && placedHeight == height && placedZoom == zoom) return
+        if (
+            placedWidth == width &&
+                placedHeight == height &&
+                placedZoom == zoom &&
+                placedScale == scale
+        ) {
+            return
+        }
         placedWidth = width
         placedHeight = height
         placedZoom = zoom
-        clear.place(clearMatrix, material.clear, width, height, zoom)
-        frosted.place(frostedMatrix, material.frosted, width, height, zoom)
+        placedScale = scale
+        clear.place(clearMatrix, material.clear, width, height, zoom, scale)
+        frosted.place(frostedMatrix, material.frosted, width, height, zoom, scale)
         shader.setInputShader("wallpaper", clear)
         shader.setInputShader("frosted", frosted)
     }
@@ -180,8 +201,10 @@ internal class LiquidGlassRevealRenderer {
         width: Float,
         height: Float,
         zoom: LiquidGlassWallpaperZoom,
+        scale: Float,
     ) {
         matrix.setScale(width / bitmap.width, height / bitmap.height)
+        matrix.postScale(scale, scale, width / 2f, height / 2f)
         matrix.postScale(zoom.scale, zoom.scale, zoom.pivotX, zoom.pivotY)
         setLocalMatrix(matrix)
     }
@@ -199,6 +222,7 @@ internal class LiquidGlassRevealRenderer {
             """
             uniform shader wallpaper;
             uniform shader frosted;
+            uniform shader subject;
             uniform float2 origin;
             uniform float radius;
             uniform float bevel;
@@ -216,6 +240,7 @@ internal class LiquidGlassRevealRenderer {
             uniform float rim;
             uniform float appear;
             uniform float hasWallpaper;
+            uniform float hasSubject;
             uniform float fade;
             uniform float4 dim;
 
@@ -245,6 +270,11 @@ internal class LiquidGlassRevealRenderer {
                 float2 normal = normalize(ray
                     - float2(-ray.y, ray.x) * slope * radius / max(reach, edge * 0.5));
                 float gap = (reach - edge) * dot(normal, ray);
+                half4 settled = half4(0.0);
+                if (hasSubject > 0.5) {
+                    settled = subject.eval(position) * half(1.0 - fade);
+                    if (gap >= 0.8) return settled;
+                }
                 if (gap > glow * 5.0) {
                     return half4(0.0, 0.0, 0.0, 1.0) * half(fade);
                 }
@@ -272,6 +302,11 @@ internal class LiquidGlassRevealRenderer {
                     + stretchBand * mix(streak, smear, stretch);
                 float sampled = (spot < 1.0 - stretchBand ? spot : pull) * edge * zoom;
                 float2 base = origin + ray * sampled;
+                float cover = 0.0;
+                if (hasSubject > 0.5) {
+                    cover = float(subject.eval(base - bend).a) * inside * appear;
+                    if (cover <= 0.0) return settled;
+                }
                 float3 halo = float3(0.0);
                 if (inside < 1.0) {
                     float spill = exp(-max(gap, 0.0) / glow) * 0.05 * appear;
@@ -301,6 +336,10 @@ internal class LiquidGlassRevealRenderer {
                 }
                 color = mix(color, dim.rgb, dim.a);
                 color += shine * 0.2;
+                if (hasSubject > 0.5) {
+                    float3 cut = clamp(color, 0.0, 1.0) * appear * cover;
+                    return settled + half4(half3(cut), half(cover)) * half(fade);
+                }
                 color = mix(halo, clamp(color, 0.0, 1.0) * appear, inside);
                 return half4(half3(color), 1.0) * half(fade);
             }

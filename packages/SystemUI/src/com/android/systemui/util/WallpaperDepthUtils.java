@@ -118,7 +118,11 @@ public class WallpaperDepthUtils {
     private float mAppliedAmbientBlurRadius;
     private boolean mShowingAmbientWallpaper;
     private LightRevealScrim mLightRevealScrim;
+    private boolean mGlassSubject;
+    private boolean mGlassSubjectDirty;
     private final Runnable mAmbientScrimChangedListener = () -> {
+        mGlassSubjectDirty = true;
+        if (mGlassSubject) return;
         if (canShowAmbientWallpaper()
                 || mLockScreenSubject.getVisibility() == View.VISIBLE) {
             mLockScreenSubject.invalidate();
@@ -145,7 +149,11 @@ public class WallpaperDepthUtils {
         mTunerService = Dependency.get(TunerService.class);
         mBroadcastDispatcher = Dependency.get(BroadcastDispatcher.class);
         mUserTracker = Dependency.get(UserTracker.class);
-        mSpatialEffectController = new SpatialEffectController(mContext);
+        mSpatialEffectController = new SpatialEffectController(mContext, scale -> {
+            if (mLightRevealScrim != null) {
+                mLightRevealScrim.setLiquidGlassWallpaperScale(scale);
+            }
+        });
 
         mLockScreenBackground = new FrameLayout(mContext) {
             @Override
@@ -221,6 +229,7 @@ public class WallpaperDepthUtils {
         mDepthLayer = new FrameLayout(mContext) {
             private final ViewTreeObserver.OnPreDrawListener mCounterScale = () -> {
                 counterDepthLayerParentScale();
+                if (mGlassSubjectDirty) updateGlassSubject();
                 return true;
             };
 
@@ -253,6 +262,20 @@ public class WallpaperDepthUtils {
         mDepthLayer.setElevation(DEPTH_SUBJECT_Z);
         mDepthLayer.addView(mLockScreenSubject);
         registerTunable();
+    }
+
+    private void updateGlassSubject() {
+        mGlassSubjectDirty = false;
+        RenderEffect effect = mLightRevealScrim != null
+                && mLockScreenSubject.getVisibility() == View.VISIBLE
+                ? mLightRevealScrim.createLiquidGlassSubjectEffect() : null;
+        boolean glassSubject = effect != null;
+        if (!glassSubject && !mGlassSubject) return;
+        mDepthLayer.setRenderEffect(effect);
+        if (mGlassSubject != glassSubject) {
+            mGlassSubject = glassSubject;
+            mLockScreenSubject.invalidate();
+        }
     }
 
     private void counterDepthLayerParentScale() {
@@ -697,6 +720,7 @@ public class WallpaperDepthUtils {
                     showDepth || showAmbient ? View.VISIBLE : View.GONE);
             mLockScreenBackground.setVisibility(
                     showDepth || showAmbient ? View.VISIBLE : View.GONE);
+            mGlassSubjectDirty = true;
         });
 
         updateSpatialEffectActive();
@@ -941,7 +965,8 @@ public class WallpaperDepthUtils {
 
         @Override
         public void draw(Canvas canvas) {
-            if (mLightRevealScrim == null
+            if (mGlassSubject
+                    || mLightRevealScrim == null
                     || mLightRevealScrim.getVisibility() != View.VISIBLE
                     || mLightRevealScrim.getAlpha() == 0f
                     || (mLightRevealScrim.getRevealAmount() >= 1f
@@ -950,16 +975,6 @@ public class WallpaperDepthUtils {
                 return;
             }
             Rect bounds = getBounds();
-            if (mLightRevealScrim.isLiquidGlassWallpaperShowing()) {
-                int alpha = Math.round(mLightRevealScrim.getLiquidGlassHandoff() * 255f);
-                if (alpha > 0) {
-                    int glassLayer = canvas.saveLayerAlpha(
-                            bounds.left, bounds.top, bounds.right, bounds.bottom, alpha);
-                    super.draw(canvas);
-                    canvas.restoreToCount(glassLayer);
-                }
-                return;
-            }
             int subjectLayer = canvas.saveLayer(
                     bounds.left, bounds.top, bounds.right, bounds.bottom, null);
             super.draw(canvas);
@@ -1192,7 +1207,9 @@ public class WallpaperDepthUtils {
     public void onDetachedFromWindow() {
         if (mLightRevealScrim != null) {
             mLightRevealScrim.setRevealChangedListener(null);
+            mLightRevealScrim.setLiquidGlassWallpaperScale(1f);
             mLightRevealScrim = null;
+            updateGlassSubject();
         }
         unregisterWallpaperZoomListener();
         clearDepthWallpaper();
