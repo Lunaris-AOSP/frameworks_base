@@ -8368,7 +8368,7 @@ public class NotificationStackScrollLayout
     }
 
     private static float getScaledTop(View view) {
-        return view.getY() + view.getHeight() * 0.5f * (1f - view.getScaleY());
+        return view.getY() + view.getPivotY() * (1f - view.getScaleY());
     }
 
     private boolean drawChildInSeparateShadeContainer(Canvas canvas, View child, long drawingTime) {

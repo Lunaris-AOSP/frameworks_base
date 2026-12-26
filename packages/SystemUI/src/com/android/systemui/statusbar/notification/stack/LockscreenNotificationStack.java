@@ -500,7 +500,7 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
             if (i == 0) {
                 firstTop = rowTop;
             }
-            final float targetY = rowTop - row.getHeight() * 0.5f * (1f - scale);
+            final float targetY = rowTop - (height / 2) * (1f - scale);
             final float deckAlpha = MathUtils.saturate(VISIBLE_CARDS - depth)
                     * edgeAlpha(rowTop, topLimit);
 
