@@ -98,6 +98,8 @@ public class ThemeEngineManagerService extends SystemService {
 
     private volatile String mActiveSystemThemeIcons = null;
     private volatile String mIconPackPackage = null;
+    private volatile boolean mOverrideWifiIcon = true;
+    private volatile boolean mOverrideSignalIcon = true;
 
     private final Map<ComponentName, String> mIconPackMap = new ConcurrentHashMap<>();
     private final List<String> mIconBackList = new CopyOnWriteArrayList<>();
@@ -206,6 +208,8 @@ public class ThemeEngineManagerService extends SystemService {
         mTargetArrayCache.clear();
         mResourceCategoryCache.clear();
         mActiveSystemThemeIcons = null;
+        mOverrideWifiIcon = true;
+        mOverrideSignalIcon = true;
         mSystemThemeIconTargets.clear();
         mCategoryThemes.clear();
         mBitmapCache.evictAll();
@@ -223,6 +227,8 @@ public class ThemeEngineManagerService extends SystemService {
             }
 
             JSONObject config = new JSONObject(json);
+            mOverrideWifiIcon = config.optBoolean(KEY_OVERRIDE_WIFI_ICON, true);
+            mOverrideSignalIcon = config.optBoolean(KEY_OVERRIDE_SIGNAL_ICON, true);
             JSONObject themes = config.optJSONObject("themes");
 
             if (themes != null) {
@@ -482,12 +488,12 @@ public class ThemeEngineManagerService extends SystemService {
         if (resourceName.startsWith("ic_signal_cellular_")) {
             String sigPkg = getFirstCategoryPackage(
                     "signal", "android.theme.customization.signal_icon", "statusbar_signal");
-            if (sigPkg != null) return sigPkg;
+            if (sigPkg != null || !mOverrideSignalIcon) return sigPkg;
         } else if (resourceName.startsWith("ic_wifi_signal_")
                 || resourceName.startsWith("ic_qs_wifi_")) {
             String wifiPkg = getFirstCategoryPackage(
                     "wifi", "android.theme.customization.wifi_icon", "statusbar_wifi");
-            if (wifiPkg != null) return wifiPkg;
+            if (wifiPkg != null || !mOverrideWifiIcon) return wifiPkg;
         }
 
         String category = mResourceCategoryCache.get(resourceName);

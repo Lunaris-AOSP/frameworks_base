@@ -17,6 +17,8 @@
 package com.android.systemui.statusbar.connectivity
 
 import android.content.Context
+import android.content.res.ApkAssets
+import android.content.res.AssetManager
 import android.content.res.Resources
 import android.content.res.ThemeEngine
 import android.database.ContentObserver
@@ -123,13 +125,26 @@ object ThemeIconController {
         val sysuiPackPkg: String?,
         val androidPackPkg: String?,
         val unifiedPkg: String?,
+        val overrideSignal: Boolean,
+        val overrideWifi: Boolean,
     ) {
         val signalCandidates: List<String> =
-            listOfNotNull(signalPkg, androidPackPkg, sysuiPackPkg, unifiedPkg).distinct()
+            if (overrideSignal) {
+                listOfNotNull(signalPkg, androidPackPkg, sysuiPackPkg, unifiedPkg).distinct()
+            } else {
+                listOfNotNull(signalPkg)
+            }
         val wifiCandidates: List<String> =
-            listOfNotNull(wifiPkg, androidPackPkg, sysuiPackPkg, unifiedPkg).distinct()
+            if (overrideWifi) {
+                listOfNotNull(wifiPkg, androidPackPkg, sysuiPackPkg, unifiedPkg).distinct()
+            } else {
+                listOfNotNull(wifiPkg)
+            }
         val qsCandidates: List<String> =
             listOfNotNull(sysuiPackPkg, androidPackPkg, unifiedPkg).distinct()
+
+        val useStockWifi: Boolean =
+            !overrideWifi && (sysuiPackPkg != null || androidPackPkg != null)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -145,6 +160,7 @@ object ThemeIconController {
     @Volatile private var lastTilesRef: Collection<com.android.systemui.plugins.qs.QSTile>? = null
 
     private val pkgResourcesCache = ConcurrentHashMap<String, Resources>()
+    private val stockThemes = ConcurrentHashMap<Int, Resources.Theme>()
     private val resEntryNameCache = ConcurrentHashMap<Int, String>()
     private val qsBitmapCache = ConcurrentHashMap<Int, Bitmap>()
     private val signalBitmapCache = ConcurrentHashMap<Int, Bitmap>()
@@ -204,6 +220,8 @@ object ThemeIconController {
         var sysuiPackPkg: String? = null
         var androidPackPkg: String? = null
         var unifiedPkg: String? = null
+        var overrideSignal = true
+        var overrideWifi = true
 
         runCatching {
             val jsonStr = Settings.Secure.getStringForUser(
@@ -213,6 +231,8 @@ object ThemeIconController {
             )
             if (!jsonStr.isNullOrBlank()) {
                 val root = JSONObject(jsonStr)
+                overrideSignal = root.optBoolean(ThemeEngine.KEY_OVERRIDE_SIGNAL_ICON, true)
+                overrideWifi = root.optBoolean(ThemeEngine.KEY_OVERRIDE_WIFI_ICON, true)
                 val catThemes = root.optJSONObject("categoryThemes")
                 val themesObj = root.optJSONObject("themes")
                 fun resolveCat(vararg keys: String): String? {
@@ -282,6 +302,8 @@ object ThemeIconController {
             sysuiPackPkg = sysuiPackPkg,
             androidPackPkg = androidPackPkg,
             unifiedPkg = unifiedPkg,
+            overrideSignal = overrideSignal,
+            overrideWifi = overrideWifi,
         )
     }
 
@@ -299,6 +321,24 @@ object ThemeIconController {
             }
         }.getOrNull()
     }
+
+    private fun loadStockDrawable(context: Context, resId: Int): Drawable? =
+        runCatching {
+            val base = context.resources
+            stockThemes
+                .getOrPut(base.displayMetrics.densityDpi) {
+                    val assets =
+                        AssetManager.Builder()
+                            .addApkAssets(
+                                ApkAssets.loadFromPath(context.applicationInfo.sourceDir)
+                            )
+                            .build()
+                    Resources(assets, base.displayMetrics, base.configuration)
+                        .newTheme()
+                        .apply { applyStyle(R.style.Theme_SystemUI, true) }
+                }
+                .getDrawable(resId)
+        }.getOrNull()
 
     private fun loadDrawableFromPackages(
         context: Context,
@@ -428,11 +468,13 @@ object ThemeIconController {
     fun getThemedWifiIcon(context: Context, resId: Int): Drawable? {
         val snapshot = getSnapshot(context)
         val candidates = snapshot.wifiCandidates
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty() && !snapshot.useStockWifi) return null
 
         val level = mapWifiResIdToLevel(context, resId)
         if (level < 0) return null
-        if (missingWifiLevels.contains(level)) return null
+        if (missingWifiLevels.contains(level)) {
+            return if (snapshot.useStockWifi) loadStockDrawable(context, resId) else null
+        }
         wifiBitmapCache[level]?.let {
             if (!it.isRecycled) return BitmapDrawable(context.resources, it)
         }
@@ -444,7 +486,7 @@ object ThemeIconController {
         )
         if (d == null) {
             missingWifiLevels.add(level)
-            return null
+            return if (snapshot.useStockWifi) loadStockDrawable(context, resId) else null
         }
         val bmp = scaleDrawableToBitmap(d, getWifiIconSize(context))
         wifiBitmapCache[level] = bmp
@@ -468,16 +510,11 @@ object ThemeIconController {
 
         val wifiLevel = mapWifiResIdToLevel(context, resId)
         if (wifiLevel >= 0) {
-            val wifiPkgs = snapshot.wifiCandidates
-            if (wifiPkgs.isEmpty()) {
-                missingQsResIds.add(resId)
-                return null
-            }
             val raw = loadDrawableFromPackages(
                 context,
-                wifiPkgs,
+                snapshot.wifiCandidates,
                 listOf(WIFI_ICON_NAMES[wifiLevel], "ic_qs_wifi_$wifiLevel")
-            )
+            ) ?: if (snapshot.useStockWifi) loadStockDrawable(context, resId) else null
             if (raw == null) {
                 missingQsResIds.add(resId)
                 return null

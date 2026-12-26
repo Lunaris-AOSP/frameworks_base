@@ -48,6 +48,9 @@ public class ThemeEngine {
 
     public static final String SETTINGS_THEME_ENGINE_DATA = "theme_engine_data";
 
+    public static final String KEY_OVERRIDE_WIFI_ICON = "overrideWifiIcon";
+    public static final String KEY_OVERRIDE_SIGNAL_ICON = "overrideSignalIcon";
+
     public static final String ACTION_THEME_CHANGED = "android.intent.action.THEME_ENGINE_CHANGED";
     public static final String EXTRA_THEME_CATEGORY = "theme_category";
 
