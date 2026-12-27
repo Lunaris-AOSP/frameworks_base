@@ -34,6 +34,7 @@ import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.ProgressImageView
 import javax.inject.Inject
+import org.lunaris.clockmaker.ClockJellySettings
 import org.lunaris.extrainfowidgets.ExtraInfoCatalog
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformView
@@ -82,6 +83,7 @@ constructor(
         private var enabled = false
         private var independent = false
         private var showOnAod = true
+        private var jellyEnabled = true
         private var attached = false
         private var switchingUser = false
         private var tileKinds = emptySet<String>()
@@ -244,6 +246,7 @@ constructor(
         private fun isJellySuppressed(): Boolean =
             !attached ||
                 !enabled ||
+                !jellyEnabled ||
                 switchingUser ||
                 users.isUserSwitching ||
                 status.isDozing ||
@@ -295,6 +298,12 @@ constructor(
                     UserHandle.USER_ALL,
                 )
             }
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(ClockJellySettings.ENABLED),
+                false,
+                settings,
+                UserHandle.USER_ALL,
+            )
             users.addCallback(userCallback, context.mainExecutor)
             status.addCallback(statusCallback)
             keyguardStateController.addCallback(keyguardCallback)
@@ -354,6 +363,13 @@ constructor(
             enabled = integer(ExtraInfoLayout.ENABLED, 0) == 1
             independent = integer(ExtraInfoFreeformLayout.MODE, 0) == 1
             showOnAod = integer(ExtraInfoLayout.SHOW_ON_AOD, 1) == 1
+            jellyEnabled =
+                Settings.Secure.getIntForUser(
+                    context.contentResolver,
+                    ClockJellySettings.ENABLED,
+                    1,
+                    users.userId,
+                ) != 0
             extra.showOnAod = showOnAod
             freeform.showOnAod = showOnAod
             val oldEnabled = integer("lockscreen_info_widgets_enabled", 0) == 1

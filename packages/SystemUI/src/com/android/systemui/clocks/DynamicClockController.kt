@@ -467,6 +467,7 @@ internal class DynamicClockController(private val host: ClockStyle) {
     }
 
     private fun playDynamicJelly(pivotClock: ClockStyle?, impulse: ClockJellyAnimator.Impulse) {
+        if (!host.isJellyEnabled) return
         val pivotFace = pivotClock?.takeIf { it.isClockMakerFace } ?: return
         val pivotContainer = pivotFace.clockJellyContainer ?: return
         val pivotContent = pivotFace.clockJellyContent ?: return
