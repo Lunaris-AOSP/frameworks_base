@@ -59,6 +59,7 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsWidget
 import com.android.systemui.qs.panels.shared.model.LunarisQsWidgetKey
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderKey
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsSpacing
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaWideStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
@@ -380,7 +381,7 @@ constructor(
                     .map { configuration -> configuration.screenWidthDp }
                     .distinctUntilChanged(),
         )
-    private val isLandscape by
+    val isLandscape by
         hydrator.hydratedStateOf(
             traceName = "isLandscape",
             initialValue =
@@ -757,12 +758,25 @@ constructor(
             initialValue = repository.iconOnlyActiveColor.value,
             source = repository.iconOnlyActiveColor,
         )
-    val spacing by
+    private val portraitSpacing by
         hydrator.hydratedStateOf(
-            traceName = "spacing",
+            traceName = "portraitSpacing",
             initialValue = repository.spacing.value,
             source = repository.spacing,
         )
+    private val landscapeSpacing by
+        hydrator.hydratedStateOf(
+            traceName = "landscapeSpacing",
+            initialValue = repository.landscapeSpacing.value,
+            source = repository.landscapeSpacing,
+        )
+
+    val spacing: LunarisQsSpacing
+        get() = spacing(landscape = isLandscape && independentLandscapeLayout)
+
+    fun spacing(landscape: Boolean): LunarisQsSpacing =
+        if (landscape) landscapeSpacing else portraitSpacing
+
     val gradientSettings by
         hydrator.hydratedStateOf(
             traceName = "gradientSettings",
@@ -1170,13 +1184,16 @@ constructor(
 
     fun setTileStyle(style: AxQsTileStyle) = repository.setTileStyle(style)
 
-    fun setTileGap(gap: Int) = repository.setTileGap(gap)
+    fun setTileGap(gap: Int, landscape: Boolean) = repository.setTileGap(gap, landscape)
 
-    fun setSidePadding(padding: Int) = repository.setSidePadding(padding)
+    fun setSidePadding(padding: Int, landscape: Boolean) =
+        repository.setSidePadding(padding, landscape)
 
-    fun setTopPadding(padding: Int) = repository.setTopPadding(padding)
+    fun setTopPadding(padding: Int, landscape: Boolean) =
+        repository.setTopPadding(padding, landscape)
 
-    fun setHeaderTopOffset(offset: Int) = repository.setHeaderTopOffset(offset)
+    fun setHeaderTopOffset(offset: Int, landscape: Boolean) =
+        repository.setHeaderTopOffset(offset, landscape)
 
     fun configuredColumns(layout: AxQsGridLayout): Int? =
         gridColumns[layout]?.coerceIn(columnRange(layout))

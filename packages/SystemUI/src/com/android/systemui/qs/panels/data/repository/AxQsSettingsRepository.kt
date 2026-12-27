@@ -83,6 +83,7 @@ constructor(
     data class CarrierLabelSettings(val userId: Int, val showLabel: Boolean, val customLabel: String)
 
     private val spansMutex = Mutex()
+    private val spacingMutex = Mutex()
     private val initialUserId = userRepository.getSelectedUserInfo().id
     private val selectedUserId: Flow<Int> =
         userRepository.selectedUserInfo.map { it.id }.distinctUntilChanged()
@@ -217,7 +218,7 @@ constructor(
     fun setSplitQsPages(enabled: Boolean) {
         putInt(SPLIT_QS_PAGES, enabled.toSetting())
         if (enabled) {
-            setSidePadding(LunarisQsSpacing.SIDE_PADDING_RANGE.last)
+            setSidePadding(LunarisQsSpacing.SIDE_PADDING_RANGE.last, landscape = false)
         }
     }
 
@@ -494,41 +495,8 @@ constructor(
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, AxQsTileStyle.PILL)
 
-    val spacing: StateFlow<LunarisQsSpacing> =
-        selectedUserId
-            .flatMapLatest { userId ->
-                val defaults = LunarisQsSpacing()
-                secureSettings
-                    .observerFlow(userId, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET)
-                    .onStart { emit(Unit) }
-                    .map {
-                        LunarisQsSpacing(
-                            tileGap =
-                                secureSettings
-                                    .getIntForUser(TILE_GAP, defaults.tileGap, userId)
-                                    .coerceIn(LunarisQsSpacing.TILE_GAP_RANGE),
-                            sidePadding =
-                                secureSettings
-                                    .getIntForUser(SIDE_PADDING, defaults.sidePadding, userId)
-                                    .coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE),
-                            topPadding =
-                                secureSettings
-                                    .getIntForUser(TOP_PADDING, defaults.topPadding, userId)
-                                    .coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
-                            headerTopOffset =
-                                secureSettings
-                                    .getIntForUser(
-                                        HEADER_TOP_OFFSET,
-                                        defaults.headerTopOffset,
-                                        userId,
-                                    )
-                                    .coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE),
-                        )
-                    }
-            }
-            .distinctUntilChanged()
-            .flowOn(backgroundDispatcher)
-            .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsSpacing())
+    val spacing: StateFlow<LunarisQsSpacing> = spacingSetting(landscape = false)
+    val landscapeSpacing: StateFlow<LunarisQsSpacing> = spacingSetting(landscape = true)
 
     val sliderStyles: StateFlow<Map<LunarisQsSliderKey, LunarisQsSliderStyle>> =
         sliderStyleSettings()
@@ -929,16 +897,115 @@ constructor(
 
     fun setMediaMotionArt(enabled: Boolean) = putInt(MEDIA_MOTION_ART, enabled.toSetting())
 
-    fun setTileGap(gap: Int) = putInt(TILE_GAP, gap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE))
+    fun setTileGap(gap: Int, landscape: Boolean) =
+        setSpacing(
+            TILE_GAP,
+            gap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE),
+            LunarisQsSpacing().tileGap,
+            landscape,
+        )
 
-    fun setSidePadding(padding: Int) =
-        putInt(SIDE_PADDING, padding.coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE))
+    fun setSidePadding(padding: Int, landscape: Boolean) =
+        setSpacing(
+            SIDE_PADDING,
+            padding.coerceIn(LunarisQsSpacing.SIDE_PADDING_RANGE),
+            LunarisQsSpacing().sidePadding,
+            landscape,
+        )
 
-    fun setTopPadding(padding: Int) =
-        putInt(TOP_PADDING, padding.coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE))
+    fun setTopPadding(padding: Int, landscape: Boolean) =
+        setSpacing(
+            TOP_PADDING,
+            padding.coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
+            LunarisQsSpacing().topPadding,
+            landscape,
+        )
 
-    fun setHeaderTopOffset(offset: Int) =
-        putInt(HEADER_TOP_OFFSET, offset.coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE))
+    fun setHeaderTopOffset(offset: Int, landscape: Boolean) =
+        setSpacing(
+            HEADER_TOP_OFFSET,
+            offset.coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE),
+            LunarisQsSpacing().headerTopOffset,
+            landscape,
+        )
+
+    private fun setSpacing(key: String, value: Int, default: Int, landscape: Boolean) {
+        val userId = userRepository.getSelectedUserInfo().id
+        val independentLandscape = independentLandscapeLayout.value
+        val landscapeKey = LANDSCAPE_SPACING_KEYS.getValue(key)
+        applicationScope.launch(backgroundDispatcher) {
+            spacingMutex.withLock {
+                if (
+                    !landscape &&
+                        independentLandscape &&
+                        secureSettings.getStringForUser(landscapeKey, userId) == null
+                ) {
+                    val current = secureSettings.getIntForUser(key, default, userId)
+                    secureSettings.putIntForUser(landscapeKey, current, userId)
+                }
+                secureSettings.putIntForUser(if (landscape) landscapeKey else key, value, userId)
+            }
+        }
+    }
+
+    private fun spacingSetting(landscape: Boolean): StateFlow<LunarisQsSpacing> {
+        val defaults = LunarisQsSpacing()
+        val portraitKeys = LANDSCAPE_SPACING_KEYS.keys
+        val keys = if (landscape) portraitKeys + LANDSCAPE_SPACING_KEYS.values else portraitKeys
+        fun read(key: String, default: Int, range: IntRange, userId: Int): Int {
+            val portrait = secureSettings.getIntForUser(key, default, userId)
+            val value =
+                if (landscape) {
+                    secureSettings.getIntForUser(
+                        LANDSCAPE_SPACING_KEYS.getValue(key),
+                        portrait,
+                        userId,
+                    )
+                } else portrait
+            return value.coerceIn(range)
+        }
+        return selectedUserId
+            .flatMapLatest { userId ->
+                secureSettings
+                    .observerFlow(userId, *keys.toTypedArray())
+                    .onStart { emit(Unit) }
+                    .map {
+                        LunarisQsSpacing(
+                            tileGap =
+                                read(
+                                    TILE_GAP,
+                                    defaults.tileGap,
+                                    LunarisQsSpacing.TILE_GAP_RANGE,
+                                    userId,
+                                ),
+                            sidePadding =
+                                read(
+                                    SIDE_PADDING,
+                                    defaults.sidePadding,
+                                    LunarisQsSpacing.SIDE_PADDING_RANGE,
+                                    userId,
+                                ),
+                            topPadding =
+                                read(
+                                    TOP_PADDING,
+                                    defaults.topPadding,
+                                    LunarisQsSpacing.TOP_PADDING_RANGE,
+                                    userId,
+                                ),
+                            headerTopOffset =
+                                read(
+                                    HEADER_TOP_OFFSET,
+                                    defaults.headerTopOffset,
+                                    LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE,
+                                    userId,
+                                ),
+                        )
+                    }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, defaults)
+    }
 
     fun setSliderStyle(
         layout: AxQsLayout,
@@ -1439,6 +1506,14 @@ constructor(
         const val SIDE_PADDING = "ax_qs_side_padding"
         const val TOP_PADDING = "ax_qs_top_padding"
         const val HEADER_TOP_OFFSET = "ax_qs_header_top_offset"
+
+        val LANDSCAPE_SPACING_KEYS =
+            mapOf(
+                TILE_GAP to "ax_qs_landscape_tile_gap",
+                SIDE_PADDING to "ax_qs_landscape_side_padding",
+                TOP_PADDING to "ax_qs_landscape_top_padding",
+                HEADER_TOP_OFFSET to "ax_qs_landscape_header_top_offset",
+            )
 
         val SLIDER_KEYS =
             AxQsLayout.entries.flatMap { layout ->

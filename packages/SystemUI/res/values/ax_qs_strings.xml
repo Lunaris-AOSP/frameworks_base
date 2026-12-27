@@ -15,7 +15,7 @@
     <string name="lunaris_qs_shared_layout_summary">In portrait, keep the top tiles in place and reveal more when expanding. Uses the Full QS layout when split panels are off.</string>
     <string name="lunaris_qs_shared_qqs_rows">Collapsed QS rows</string>
     <string name="lunaris_qs_independent_landscape_layout">Independent landscape layout</string>
-    <string name="lunaris_qs_independent_landscape_layout_summary">Arrange landscape separately from portrait in every style, including Split Quick Settings. When off, landscape follows the Full QS layout.</string>
+    <string name="lunaris_qs_independent_landscape_layout_summary">Arrange landscape separately from portrait in every style, including Split Quick Settings, with its own spacing. When off, landscape follows the Full QS layout and portrait spacing.</string>
     <string name="lunaris_qs_shared_editor_hint">Arrange once for both views. The top %1$d rows stay visible when collapsed; tall widgets are kept whole.</string>
     <string name="ax_qs_settings_weather">Show weather</string>
     <string name="ax_qs_settings_weather_summary">Show your configured weather provider in the QS header</string>
@@ -55,6 +55,7 @@
     <string name="ax_qs_settings_auto_hide_tile_page_indicator">Auto hide tile page indicator</string>
     <string name="ax_qs_settings_auto_hide_tile_page_indicator_summary">Keep the page dots hidden until you swipe between tile pages. Hide them again after 3 seconds of inactivity.</string>
     <string name="ax_qs_settings_spacing">Spacing</string>
+    <string name="lunaris_qs_settings_spacing_portrait">Portrait</string>
     <string name="ax_qs_settings_tile_gap">Tile gap</string>
     <string name="ax_qs_settings_tile_gap_summary">Space between tiles and controls</string>
     <string name="ax_qs_settings_side_padding">Side padding</string>

@@ -169,6 +169,10 @@ fun LunariQsPanelSettings(
         }
     val title = stringResource(R.string.ax_qs_panel_settings)
     val defaults = remember { LunarisQsSpacing() }
+    var landscapeSpacingSelected by
+        rememberSaveable(viewModel.isLandscape) { mutableStateOf(viewModel.isLandscape) }
+    val editLandscapeSpacing = viewModel.independentLandscapeLayout && landscapeSpacingSelected
+    val spacing = viewModel.spacing(editLandscapeSpacing)
     val flashlightState by
         LocalLunarisFlashlightSliderViewModel.current.state.collectAsStateWithLifecycle()
     val gradientSettings = viewModel.gradientSettings
@@ -926,46 +930,74 @@ fun LunariQsPanelSettings(
                         position = SettingPosition.Last,
                     )
                 }
-                item("spacing") { SettingsHeading(stringResource(R.string.ax_qs_settings_spacing)) }
-                item("gap") {
+                item("spacing") {
+                    SettingsHeading(stringResource(R.string.ax_qs_settings_spacing))
+                    if (viewModel.independentLandscapeLayout) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(false, true).forEach { landscape ->
+                                val selected = editLandscapeSpacing == landscape
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { landscapeSpacingSelected = landscape },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                if (landscape) R.string.ax_qs_settings_layout_large
+                                                else R.string.lunaris_qs_settings_spacing_portrait
+                                            )
+                                        )
+                                    },
+                                    leadingIcon =
+                                        if (selected) {
+                                            { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }
+                                        } else null,
+                                )
+                            }
+                        }
+                    }
+                }
+                item("gap_$editLandscapeSpacing") {
                     SettingsSlider(
                         title = stringResource(R.string.ax_qs_settings_tile_gap),
                         summary = stringResource(R.string.ax_qs_settings_tile_gap_summary),
-                        value = viewModel.spacing.tileGap,
+                        value = spacing.tileGap,
                         defaultValue = defaults.tileGap,
                         range = LunarisQsSpacing.TILE_GAP_RANGE,
-                        onValueChange = viewModel::setTileGap,
+                        onValueChange = { viewModel.setTileGap(it, editLandscapeSpacing) },
                         position = SettingPosition.First,
                     )
                 }
-                item("side_padding") {
+                item("side_padding_$editLandscapeSpacing") {
                     SettingsSlider(
                         title = stringResource(R.string.ax_qs_settings_side_padding),
                         summary = stringResource(R.string.ax_qs_settings_side_padding_summary),
-                        value = viewModel.spacing.sidePadding,
+                        value = spacing.sidePadding,
                         defaultValue = defaults.sidePadding,
                         range = LunarisQsSpacing.SIDE_PADDING_RANGE,
-                        onValueChange = viewModel::setSidePadding,
+                        onValueChange = { viewModel.setSidePadding(it, editLandscapeSpacing) },
                     )
                 }
-                item("header_top_offset") {
+                item("header_top_offset_$editLandscapeSpacing") {
                     SettingsSlider(
                         title = stringResource(R.string.ax_qs_settings_header_top_padding),
                         summary = stringResource(R.string.ax_qs_settings_header_top_padding_summary),
-                        value = viewModel.spacing.headerTopOffset,
+                        value = spacing.headerTopOffset,
                         defaultValue = defaults.headerTopOffset,
                         range = LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE,
-                        onValueChange = viewModel::setHeaderTopOffset,
+                        onValueChange = { viewModel.setHeaderTopOffset(it, editLandscapeSpacing) },
                     )
                 }
-                item("top_padding") {
+                item("top_padding_$editLandscapeSpacing") {
                     SettingsSlider(
                         title = stringResource(R.string.ax_qs_settings_top_padding),
                         summary = stringResource(R.string.ax_qs_settings_top_padding_summary),
-                        value = viewModel.spacing.topPadding,
+                        value = spacing.topPadding,
                         defaultValue = defaults.topPadding,
                         range = LunarisQsSpacing.TOP_PADDING_RANGE,
-                        onValueChange = viewModel::setTopPadding,
+                        onValueChange = { viewModel.setTopPadding(it, editLandscapeSpacing) },
                         position = SettingPosition.Last,
                     )
                 }
