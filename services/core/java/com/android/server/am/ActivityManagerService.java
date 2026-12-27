@@ -412,6 +412,8 @@ import android.widget.Toast;
 import com.android.internal.annotations.CompositeRWLock;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.app.AppListRule;
+import com.android.internal.app.AppListTemplate;
 import com.android.internal.app.HiddenNotificationInfo;
 import com.android.internal.app.IAppLockStateListener;
 import com.android.internal.app.IAppSessionListener;
@@ -20355,6 +20357,48 @@ public class ActivityManagerService extends IActivityManager.Stub
     public String getSandboxSpoofedSetting(String callingPackage, String settingName, int userId) {
         enforceSandboxCallerOrSelf("getSandboxSpoofedSetting", callingPackage, userId);
         return AxSandboxService.getInstance().getSpoofedSetting(callingPackage, settingName, userId);
+    }
+
+    @Override
+    public AppListRule getSandboxAppListRule(String packageName, int userId) {
+        enforceSandboxCaller("getSandboxAppListRule");
+        return AxSandboxService.getInstance().getAppListRule(packageName, userId);
+    }
+
+    @Override
+    public List<AppListRule> getSandboxAppListRules() {
+        enforceSandboxCaller("getSandboxAppListRules");
+        return AxSandboxService.getInstance().getAppListRules();
+    }
+
+    @Override
+    public void setSandboxAppListRule(AppListRule rule) {
+        enforceSandboxCaller("setSandboxAppListRule");
+        AxSandboxService.getInstance().setAppListRule(rule);
+    }
+
+    @Override
+    public void removeSandboxAppListRule(String packageName, int userId) {
+        enforceSandboxCaller("removeSandboxAppListRule");
+        AxSandboxService.getInstance().removeAppListRule(packageName, userId);
+    }
+
+    @Override
+    public List<AppListTemplate> getSandboxAppListTemplates() {
+        enforceSandboxCaller("getSandboxAppListTemplates");
+        return AxSandboxService.getInstance().getAppListTemplates();
+    }
+
+    @Override
+    public void setSandboxAppListTemplate(AppListTemplate template) {
+        enforceSandboxCaller("setSandboxAppListTemplate");
+        AxSandboxService.getInstance().setAppListTemplate(template);
+    }
+
+    @Override
+    public void removeSandboxAppListTemplate(String name) {
+        enforceSandboxCaller("removeSandboxAppListTemplate");
+        AxSandboxService.getInstance().removeAppListTemplate(name);
     }
 
     @Override

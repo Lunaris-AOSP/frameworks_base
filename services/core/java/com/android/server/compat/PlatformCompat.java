@@ -185,7 +185,9 @@ public class PlatformCompat extends IPlatformCompat.Stub {
         CompatChange c = mCompatConfig.getCompatChange(changeId);
 
         if (changeId == 143937733L && appInfo != null) {
-            if (AxSandboxService.get().isPackageSandboxed(appInfo.packageName, UserHandle.getUserId(appInfo.uid))) {
+            final int userId = UserHandle.getUserId(appInfo.uid);
+            if (AxSandboxService.get().isPackageSandboxed(appInfo.packageName, userId)
+                    || AxSandboxService.get().hasAppListRule(appInfo.packageName, userId)) {
                 return true;
             }
         }
