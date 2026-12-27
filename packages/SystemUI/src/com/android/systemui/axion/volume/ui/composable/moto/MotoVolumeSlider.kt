@@ -56,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -218,7 +217,7 @@ private fun MotoVolumeSlider(
         VolumeHapticsConfigs(SliderHapticFeedbackConfig(), SeekableSliderTrackerConfig())
     }
     val activeColor = MaterialTheme.colorScheme.primary
-    val trackColor = Color.Black.copy(alpha = 0.8f)
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier.width(sliderWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
