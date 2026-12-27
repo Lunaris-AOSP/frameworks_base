@@ -124,6 +124,7 @@ internal fun CompactMediaActions(
                                 tint = foreground,
                                 background = if (primary) playPauseBackground else buttonBackground,
                                 interactive = interactive,
+                                pressWave = !primary,
                             )
                         }
                     }

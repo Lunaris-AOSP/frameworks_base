@@ -196,6 +196,7 @@ internal fun LunarisWideMediaPlayer(
                                                 minOf(if (index == 1) 32.dp else 24.dp, actionSize),
                                             tint = foreground,
                                             interactive = interactive,
+                                            pressWave = index != 1,
                                         )
                                     }
                                 }

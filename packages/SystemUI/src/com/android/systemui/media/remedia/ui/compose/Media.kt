@@ -1016,6 +1016,7 @@ private fun ContentScope.Navigation(
                 viewModel = left,
                 modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
                 element = Media.Elements.PrevButton,
+                pressWave = true,
             )
         }
         if (isSeekBarVisible) {
@@ -1058,6 +1059,7 @@ private fun ContentScope.Navigation(
                 viewModel = right,
                 modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
                 element = Media.Elements.NextButton,
+                pressWave = true,
             )
         }
     }
@@ -1535,7 +1537,6 @@ private fun ContentScope.PlayPauseAction(
     val scaleAnimatable = remember { Animatable(1.0f) }
     val scope = rememberCoroutineScope()
     val squish = LocalMediaButtonSquish.current
-    val pressWave = rememberMediaPressWaveTrigger()
     val interactionSource = remember { MutableInteractionSource() }
 
     // This element can be animated when switching between scenes inside a media card.
@@ -1543,7 +1544,6 @@ private fun ContentScope.PlayPauseAction(
         PlatformButton(
             onClick = {
                 viewModel.onClick?.let {
-                    pressWave()
                     it()
                     if (!squish && animationsEnabled) scope.launch {
                         scaleAnimatable.animateTo(
@@ -1561,7 +1561,7 @@ private fun ContentScope.PlayPauseAction(
             colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
             shape = RoundedCornerShape(cornerRadius),
             interactionSource = interactionSource,
-            modifier = Modifier.size(buttonSize).then(pressWave.modifier).then(
+            modifier = Modifier.size(buttonSize).then(
                 if (squish) Modifier.mediaActionPressFeedback(interactionSource, viewModel.onClick != null)
                 else Modifier.scale(scaleAnimatable.value)
             ),
@@ -1624,16 +1624,23 @@ private fun ContentScope.SecondaryAction(
     resId: String = MediaRes.EMPTY_STRING,
     element: ElementKey? = null,
     iconColor: Color = Color.White,
+    pressWave: Boolean = false,
 ) {
     if (viewModel !is MediaSecondaryActionViewModel.None && element != null) {
         Element(key = element, modifier = modifier) {
-            SecondaryActionContent(viewModel = viewModel, iconColor = iconColor, resId = resId)
+            SecondaryActionContent(
+                viewModel = viewModel,
+                iconColor = iconColor,
+                resId = resId,
+                pressWave = pressWave,
+            )
         }
     } else {
         SecondaryActionContent(
             viewModel = viewModel,
             iconColor = iconColor,
             resId = resId,
+            pressWave = pressWave,
             modifier = modifier,
         )
     }
@@ -1645,17 +1652,18 @@ private fun SecondaryActionContent(
     viewModel: MediaSecondaryActionViewModel,
     iconColor: Color,
     resId: String,
+    pressWave: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressWave = rememberMediaPressWaveTrigger()
+    val waveTrigger = rememberMediaPressWaveTrigger(pressWave)
     val onClick: () -> Unit = {
         (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick?.let {
-            pressWave()
+            waveTrigger()
             it()
         }
     }
-    val sharedModifier = modifier.size(48.dp).then(pressWave.modifier).padding(13.dp).then(
+    val sharedModifier = modifier.size(48.dp).then(waveTrigger.modifier).padding(13.dp).then(
         if (LocalMediaButtonSquish.current) Modifier.mediaActionPressFeedback(
             interactionSource,
             (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick != null,

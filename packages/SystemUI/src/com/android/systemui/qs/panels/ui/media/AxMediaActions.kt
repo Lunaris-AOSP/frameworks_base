@@ -250,6 +250,7 @@ internal fun CoreMediaAction(
     background: Color = Color.Transparent,
     shape: Shape = CircleShape,
     interactive: Boolean,
+    pressWave: Boolean = false,
 ) {
     when (action) {
         is MediaActionModel.Action ->
@@ -268,6 +269,7 @@ internal fun CoreMediaAction(
                 animatedIconAtEnd = animatedIconAtEnd,
                 buffering = buffering,
                 contentDescription = stringResource(descriptionRes),
+                pressWave = pressWave,
             )
         MediaActionModel.ReserveSpace -> Spacer(Modifier.size(width = width, height = height))
         MediaActionModel.None,
@@ -376,6 +378,7 @@ internal fun ExpandedNavigationAction(
         tint = colors.foreground,
         background = background,
         interactive = interactive,
+        pressWave = true,
     )
 }
 
@@ -395,6 +398,7 @@ internal fun MediaAction(
     animatedIconAtEnd: Boolean = false,
     contentDescription: String? = null,
     buffering: Boolean = false,
+    pressWave: Boolean = false,
 ) {
     val animationsEnabled = LocalMediaAnimationsEnabled.current
     val buttonWidth by
@@ -419,7 +423,7 @@ internal fun MediaAction(
         is MediaActionModel.Action -> {
             val interactionSource = remember { MutableInteractionSource() }
             val enabled = interactive && action.onClick != null
-            val pressWave = rememberMediaPressWaveTrigger()
+            val waveTrigger = rememberMediaPressWaveTrigger(pressWave)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =
@@ -430,9 +434,9 @@ internal fun MediaAction(
                             indication = ripple(bounded = true, radius = 24.dp),
                             enabled = enabled,
                         ) {
-                            viewModel.runAction(action, pressWave)
+                            viewModel.runAction(action, waveTrigger)
                         }
-                        .then(pressWave.modifier),
+                        .then(waveTrigger.modifier),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -520,8 +524,8 @@ internal class MediaPressWaveTrigger(private val state: MediaPressWaveState?) : 
 }
 
 @Composable
-internal fun rememberMediaPressWaveTrigger(): MediaPressWaveTrigger {
-    val state = LocalMediaPressWave.current
+internal fun rememberMediaPressWaveTrigger(enabled: Boolean): MediaPressWaveTrigger {
+    val state = if (enabled) LocalMediaPressWave.current else null
     return remember(state) { MediaPressWaveTrigger(state) }
 }
 
