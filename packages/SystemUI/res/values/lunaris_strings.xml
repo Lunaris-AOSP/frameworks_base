@@ -365,6 +365,9 @@
     <!-- Sleep Mode -->
     <string name="quick_settings_sleep_mode_label">Sleep Mode</string>
 
+    <!-- Motion cues QS tile -->
+    <string name="quick_settings_motion_cues_label">Motion cues</string>
+
     <!-- Blur QS tile -->
     <string name="quick_settings_blur_label">Blur</string>
     <string name="quick_settings_blur_strength_title">Blur strength</string>
