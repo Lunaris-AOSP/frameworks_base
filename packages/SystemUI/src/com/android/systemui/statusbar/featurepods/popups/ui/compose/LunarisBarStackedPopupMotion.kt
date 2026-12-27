@@ -6,8 +6,6 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,13 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -48,12 +50,113 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val STAGGER_MILLIS = 28
+private const val MAX_STAGGERED_CARDS = 5
+private const val SPRING_THRESHOLD = 0.0005f
+
+@Stable
+private class StackedCardMotion {
+    private val width = LunarisBarOriginalSpring(0f)
+    private val height = LunarisBarOriginalSpring(0f)
+    private val content = Animatable(0f)
+    val widthState = width.asState()
+    val heightState = height.asState()
+
+    var restPosition by mutableStateOf<Offset?>(null)
+    var restSize by mutableStateOf(IntSize.Zero)
+
+    val isResting: Boolean
+        get() = width.value == 1f && height.value == 1f
+
+    val contentAlpha: Float
+        get() =
+            content.value * ((minOf(width.value, height.value) - 0.48f) / 0.4f).coerceIn(0f, 1f)
+
+    fun widthFrom(origin: Rect): Float =
+        mix(origin.width, restSize.width.toFloat(), width.value).coerceAtLeast(1f)
+
+    fun heightFrom(origin: Rect): Float =
+        mix(origin.height, restSize.height.toFloat(), height.value).coerceAtLeast(1f)
+
+    inline fun frameFrom(originInColumn: () -> Rect): Rect {
+        val rest = restPosition ?: return Rect.Zero
+        if (isResting) {
+            return Rect(rest.x, rest.y, rest.x + restSize.width, rest.y + restSize.height)
+        }
+        val origin = originInColumn()
+        val w = widthFrom(origin)
+        val centerX =
+            mix(origin.center.x, rest.x + restSize.width / 2f, width.value.coerceIn(0f, 1f))
+        val top = mix(origin.top, rest.y, height.value.coerceIn(0f, 1f))
+        return Rect(centerX - w / 2f, top, centerX + w / 2f, top + heightFrom(origin))
+    }
+
+    fun surfaceAlpha(lead: Boolean, isVisible: Boolean, handoffFraction: Float): Float =
+        when {
+            !lead -> (maxOf(width.value, height.value) / 0.16f).coerceIn(0f, 1f)
+            isVisible -> 1f
+            else ->
+                1f - lunarisBarOriginalReturnFraction(width.value, height.value, handoffFraction)
+        }
+
+    suspend fun snapTo(target: Float) {
+        width.snapTo(target)
+        height.snapTo(target)
+        content.snapTo(target)
+    }
+
+    suspend fun animateTo(isVisible: Boolean, lead: Boolean, settings: LunarisBarSettings) {
+        val target = if (isVisible) 1f else 0f
+        val haste = if (isVisible || lead) 1f else 1.4f
+        coroutineScope {
+            launch {
+                width.animateTo(
+                    target,
+                    lunarisBarOriginalSpring(
+                        settings,
+                        (if (isVisible) 400f else 530f) * haste,
+                        if (isVisible) 0.78f else 0.86f,
+                        SPRING_THRESHOLD,
+                    ),
+                )
+            }
+            launch {
+                height.animateTo(
+                    target,
+                    lunarisBarOriginalSpring(
+                        settings,
+                        (if (isVisible) 340f else 480f) * haste,
+                        if (isVisible) 0.82f else 0.88f,
+                        SPRING_THRESHOLD,
+                    ),
+                )
+            }
+            launch {
+                content.animateTo(
+                    target,
+                    tween(
+                        ((if (isVisible) 170 else 100) / settings.animationSpeed).roundToInt(),
+                        delayMillis =
+                            if (isVisible) (70 / settings.animationSpeed).roundToInt() else 0,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun mix(start: Float, end: Float, fraction: Float): Float =
+        start + (end - start) * fraction
+}
 
 @Composable
 internal fun LunarisBarStackedPopupMotion(
@@ -77,14 +180,16 @@ internal fun LunarisBarStackedPopupMotion(
     val shadowPadDp = if (settings.isExpandedDepth) LunarisBarDepthExtent else 12.dp
     val shadowPadPx = with(density) { shadowPadDp.roundToPx() }
     val fallback = with(density) { 32.dp.toPx() }
-    val slideOffsetPx = with(density) { 26.dp.toPx() }
     val itemMaxHeight = LocalConfiguration.current.screenHeightDp.dp
     val screenLocation = remember(view) { IntArray(2) }
     var screenOffset by remember { mutableStateOf<Offset?>(null) }
     var stackHeightPx by remember { mutableIntStateOf(0) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
-    val progress = remember { Animatable(0f) }
-    val alpha = remember { Animatable(0f) }
+    var columnPosition by remember { mutableStateOf(Offset.Zero) }
+    var settled by remember { mutableStateOf(false) }
+    val motions = remember { HashMap<PopupChipId, StackedCardMotion>() }
+    val cards = chips.map { motions.getOrPut(it.chipId) { StackedCardMotion() } }
+    val lead = cards.first()
     val currentHidden by rememberUpdatedState(onHidden)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val currentVisible by rememberUpdatedState(isVisible)
@@ -115,11 +220,17 @@ internal fun LunarisBarStackedPopupMotion(
     val scrollState = rememberScrollState()
     val overflows = scrollState.maxValue in 1 until Int.MAX_VALUE
     val stackInsetPx = if (overflows) margin else shadowPadPx
-    val topPadPx = minOf(stackInsetPx, targetTop.roundToInt().coerceAtLeast(0))
-    val visibleStackHeightPx = (stackHeightPx - topPadPx - stackInsetPx).coerceAtLeast(0)
-    val ready = screenOffset != null && rootSize.width > 0 && visibleStackHeightPx > 0
+    val targetTopPx = targetTop.roundToInt()
+    val topPadPx = if (settled) minOf(stackInsetPx, targetTopPx) else targetTopPx
+    val ready = screenOffset != null && rootSize.width > 0 && stackHeightPx > 0
+    val handoffFraction =
+        (with(density) { 3.dp.toPx() } / abs(cardWidthPx - origin.width).coerceAtLeast(1f))
+            .coerceIn(0.005f, 0.12f)
+    val currentOrigin by rememberUpdatedState(origin)
+    val originInColumn = remember { { currentOrigin.translate(-columnPosition) } }
 
     LaunchedEffect(
+        lead,
         ready,
         isVisible,
         settings.isReducedMotion,
@@ -130,72 +241,31 @@ internal fun LunarisBarStackedPopupMotion(
             if (!isVisible) currentHidden()
             return@LaunchedEffect
         }
-        val target = if (isVisible) 1f else 0f
         if (settings.isReducedMotion) {
-            progress.snapTo(target)
-            alpha.snapTo(target)
+            lead.snapTo(if (isVisible) 1f else 0f)
         } else {
-            val speed = settings.animationSpeed.coerceAtLeast(0.1f)
-            val damping =
-                when {
-                    !isVisible || settings.bounce == 0 -> 1f
-                    settings.bounce == 2 -> 0.74f
-                    else -> 0.84f
-                }
-            val stiffness = (if (isVisible) 420f else 560f) * speed * speed
-            val fadeMillis = ((if (isVisible) 180 else 140) / speed).roundToInt().coerceAtLeast(1)
-            coroutineScope {
-                launch {
-                    progress.animateTo(
-                        target,
-                        spring(
-                            dampingRatio = damping,
-                            stiffness = stiffness,
-                            visibilityThreshold = 0.002f,
-                        ),
-                    )
-                }
-                launch {
-                    alpha.animateTo(
-                        target,
-                        tween(durationMillis = fadeMillis, easing = FastOutSlowInEasing),
-                    )
-                }
-            }
+            settled = false
+            lead.animateTo(isVisible, lead = true, settings)
         }
-        if (!currentVisible) currentHidden()
+        if (currentVisible) settled = true else currentHidden()
     }
 
-    val originalState = remember { derivedStateOf { progress.value.coerceIn(0f, 1f) } }
-    val semanticsVisible by remember { derivedStateOf { alpha.value >= 0.5f } }
+    val semanticsVisible by remember(lead) { derivedStateOf { lead.contentAlpha >= 0.5f } }
     SideEffect {
+        motions.keys.retainAll { id -> chips.any { it.chipId == id } }
         if (original) {
-            val previousReturn =
-                if (originalPopup.chipId == anchorChipId && !originalPopup.visible)
-                    originalPopup.returnProgress
-                else 0f
             originalPopup.chipId = anchorChipId
             originalPopup.stacked = true
             originalPopup.visible = isVisible
-            originalPopup.width = originalState
-            originalPopup.height = originalState
-            originalPopup.handoffFraction = 0.12f
-            originalPopup.returnProgress =
-                if (isVisible) 0f
-                else
-                    maxOf(
-                        previousReturn,
-                        lunarisBarOriginalReturnFraction(
-                            originalState.value,
-                            originalState.value,
-                            0.12f,
-                        ),
-                    )
+            originalPopup.width = lead.widthState
+            originalPopup.height = lead.heightState
+            originalPopup.handoffFraction = handoffFraction
+            originalPopup.returnProgress = 0f
         }
     }
-    DisposableEffect(originalPopup, originalState) {
+    DisposableEffect(originalPopup, lead) {
         onDispose {
-            if (originalPopup.width === originalState) {
+            if (originalPopup.width === lead.widthState) {
                 originalPopup.chipId = null
                 originalPopup.stacked = false
                 originalPopup.width = null
@@ -211,7 +281,7 @@ internal fun LunarisBarStackedPopupMotion(
             targetLeft,
             targetTop,
             targetLeft + cardWidthPx,
-            targetTop + visibleStackHeightPx,
+            targetTop + stackHeightPx,
         )
     val currentFrame by rememberUpdatedState(stackFrame)
     val leftPadDp = with(density) { targetLeft.coerceAtLeast(0f).toDp() }
@@ -220,6 +290,20 @@ internal fun LunarisBarStackedPopupMotion(
             (rootSize.width - targetLeft - cardWidthPx).coerceAtLeast(0f).toDp()
         }
     val topPadDp = with(density) { topPadPx.toDp() }
+    var depth: Modifier = Modifier
+    chips.forEachIndexed { index, chip ->
+        val card = cards[index]
+        depth =
+            depth.lunarisBarDepth(
+                radius = lunarisBarExpandedRadiusDp(settings, chip.popupContent, chip.chipId),
+                alpha = {
+                    card.surfaceAlpha(index == 0, isVisible, handoffFraction) *
+                        card.heightState.value
+                },
+            ) {
+                card.frameFrom(originInColumn)
+            }
+    }
 
     Layout(
         modifier =
@@ -257,6 +341,8 @@ internal fun LunarisBarStackedPopupMotion(
                             top = topPadDp,
                             bottom = shadowPadDp,
                         )
+                        .onGloballyPositioned { columnPosition = it.positionInRoot() }
+                        .then(depth)
                         .then(
                             if (!semanticsVisible) Modifier.clearAndSetSemantics {} else Modifier
                         ),
@@ -264,118 +350,59 @@ internal fun LunarisBarStackedPopupMotion(
             ) {
                 chips.forEachIndexed { index, chip ->
                     key(chip.chipId) {
-                        val itemProgress = remember {
-                            Animatable(if (settings.isReducedMotion) 1f else 0f)
-                        }
-                        LaunchedEffect(
-                            isVisible,
-                            settings.isReducedMotion,
-                            settings.animationSpeed,
-                            settings.bounce,
-                        ) {
-                            if (settings.isReducedMotion) {
-                                itemProgress.snapTo(if (isVisible) 1f else 0f)
-                                return@LaunchedEffect
-                            }
-                            val speed = settings.animationSpeed.coerceAtLeast(0.1f)
-                            if (isVisible) {
-                                val stagger = ((index.coerceAtMost(5) * 32) / speed).roundToInt()
-                                if (stagger > 0) delay(stagger.toLong())
-                                val damping =
-                                    when (settings.bounce) {
-                                        0 -> 1f
-                                        2 -> 0.72f
-                                        else -> 0.82f
-                                    }
-                                itemProgress.animateTo(
-                                    1f,
-                                    spring(
-                                        dampingRatio = damping,
-                                        stiffness = 440f * speed * speed,
-                                        visibilityThreshold = 0.002f,
-                                    ),
-                                )
-                            } else {
-                                itemProgress.animateTo(
-                                    0f,
-                                    tween(
-                                        durationMillis = (150 / speed).roundToInt().coerceAtLeast(1),
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                )
+                        val card = cards[index]
+                        if (index > 0) {
+                            LaunchedEffect(
+                                card,
+                                ready,
+                                isVisible,
+                                settings.isReducedMotion,
+                                settings.animationSpeed,
+                                settings.bounce,
+                            ) {
+                                if (!ready) return@LaunchedEffect
+                                if (settings.isReducedMotion) {
+                                    card.snapTo(if (isVisible) 1f else 0f)
+                                    return@LaunchedEffect
+                                }
+                                if (isVisible) {
+                                    val stagger =
+                                        index.coerceAtMost(MAX_STAGGERED_CARDS) * STAGGER_MILLIS
+                                    delay((stagger / settings.animationSpeed).toLong())
+                                }
+                                card.animateTo(isVisible, lead = false, settings)
                             }
                         }
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .heightIn(max = itemMaxHeight)
-                                    .lunarisBarDepth(
-                                        radius =
-                                            lunarisBarExpandedRadiusDp(
-                                                settings,
-                                                chip.popupContent,
-                                                chip.chipId,
-                                            ),
-                                        alpha = {
-                                            itemProgress.value * progress.value * alpha.value
-                                        },
-                                    ) {
-                                        val cardFraction =
-                                            (itemProgress.value * progress.value)
-                                                .coerceIn(0f, 1.15f)
-                                        val cardScale = 0.90f + 0.10f * cardFraction
-                                        Rect(
-                                            Offset(
-                                                size.width * (1f - cardScale) / 2f,
-                                                (1f - cardFraction.coerceAtMost(1f)) *
-                                                    -slideOffsetPx,
-                                            ),
-                                            size * cardScale,
-                                        )
-                                    }
-                                    .graphicsLayer {
-                                        val cardFraction =
-                                            (itemProgress.value * progress.value)
-                                                .coerceIn(0f, 1.15f)
-                                        val cardAlpha =
-                                            (itemProgress.value * alpha.value).coerceIn(0f, 1f)
-                                        val cardScale = 0.90f + 0.10f * cardFraction
-                                        this.alpha = cardAlpha
-                                        scaleX = cardScale
-                                        scaleY = cardScale
-                                        translationY =
-                                            (1f - cardFraction.coerceAtMost(1f)) * -slideOffsetPx
-                                        transformOrigin = TransformOrigin(0.5f, 0f)
-                                    }
-                        ) {
-                            val itemShape =
-                                remember(
-                                    settings.isCustomRadius,
-                                    settings.expandedShape,
-                                    settings.cornerRadius,
-                                    chip.popupContent,
-                                    chip.chipId,
-                                ) {
-                                    lunarisBarExpandedShape(settings, chip.popupContent, chip.chipId)
-                                }
-                            LunarisBarContentTheme(chip.popupContent, chip.chipId) {
-                                LunarisBarSurface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = itemShape,
-                                ) {
-                                    CompositionLocalProvider(
-                                        LocalIslandPopupContentOnly provides true,
-                                        LocalIslandPopupRevealMillis provides Float.POSITIVE_INFINITY,
-                                    ) {
-                                        LunarisBarCompactPopupContent(
-                                            viewModel = chip,
-                                            onDismiss = currentDismiss,
-                                            onReplyInputExpanded = { expanded ->
-                                                onReplyInputExpanded(chip.chipId, expanded)
-                                            },
-                                        )
-                                    }
-                                }
+                        val shape =
+                            remember(
+                                settings.isCustomRadius,
+                                settings.expandedShape,
+                                settings.cornerRadius,
+                                chip.popupContent,
+                                chip.chipId,
+                            ) {
+                                lunarisBarExpandedShape(settings, chip.popupContent, chip.chipId)
+                            }
+                        LunarisBarContentTheme(chip.popupContent, chip.chipId) {
+                            StackedCard(
+                                motion = card,
+                                originInColumn = originInColumn,
+                                surfaceAlpha = {
+                                    card.surfaceAlpha(index == 0, isVisible, handoffFraction)
+                                },
+                                shape = shape,
+                                modifier =
+                                    Modifier.zIndex(-index.toFloat())
+                                        .fillMaxWidth()
+                                        .heightIn(max = itemMaxHeight),
+                            ) {
+                                LunarisBarCompactPopupContent(
+                                    viewModel = chip,
+                                    onDismiss = currentDismiss,
+                                    onReplyInputExpanded = { expanded ->
+                                        onReplyInputExpanded(chip.chipId, expanded)
+                                    },
+                                )
                             }
                         }
                     }
@@ -383,7 +410,7 @@ internal fun LunarisBarStackedPopupMotion(
             }
         },
     ) { measurables, constraints ->
-        val placeTop = (targetTop.roundToInt() - topPadPx).coerceAtLeast(0)
+        val placeTop = targetTopPx - topPadPx
         val maxHeight = (constraints.maxHeight - placeTop).coerceAtLeast(1)
         val placeable =
             measurables[0].measure(
@@ -393,10 +420,84 @@ internal fun LunarisBarStackedPopupMotion(
                     maxHeight = maxHeight,
                 )
             )
-        stackHeightPx = placeable.height
+        stackHeightPx = (placeable.height - topPadPx - stackInsetPx).coerceAtLeast(0)
         layout(constraints.maxWidth, constraints.maxHeight) {
-            if (ready && alpha.value > 0f) {
+            if (ready && (!settings.isReducedMotion || lead.heightState.value > 0f)) {
                 placeable.place(0, placeTop)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StackedCard(
+    motion: StackedCardMotion,
+    originInColumn: () -> Rect,
+    surfaceAlpha: () -> Float,
+    shape: Shape,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val contentColor = LocalLunarisBarColors.current.content
+    Layout(
+        modifier = modifier.onGloballyPositioned { motion.restPosition = it.positionInParent() },
+        content = {
+            LunarisBarSurface(shape = shape) {}
+            Box(propagateMinConstraints = true) {
+                CompositionLocalProvider(
+                    LocalContentColor provides contentColor,
+                    LocalIslandPopupContentOnly provides true,
+                    LocalIslandPopupRevealMillis provides Float.POSITIVE_INFINITY,
+                    content = content,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val card = measurables[1].measure(constraints)
+        motion.restSize = IntSize(card.width, card.height)
+        val surface =
+            measurables[0].measure(
+                if (motion.isResting) Constraints.fixed(card.width, card.height)
+                else {
+                    val origin = originInColumn()
+                    Constraints.fixed(
+                        motion.widthFrom(origin).roundToInt().coerceAtLeast(1),
+                        motion.heightFrom(origin).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            )
+        layout(card.width, card.height) {
+            surface.placeWithLayer(0, 0) {
+                if (motion.isResting) {
+                    alpha = surfaceAlpha()
+                    return@placeWithLayer
+                }
+                val rest = motion.restPosition
+                val frame = motion.frameFrom(originInColumn)
+                alpha = if (rest == null) 0f else surfaceAlpha()
+                transformOrigin = TransformOrigin(0f, 0f)
+                translationX = frame.left - (rest?.x ?: 0f)
+                translationY = frame.top - (rest?.y ?: 0f)
+                scaleX = frame.width / surface.width.coerceAtLeast(1)
+                scaleY = frame.height / surface.height.coerceAtLeast(1)
+            }
+            card.placeWithLayer(0, 0) {
+                alpha = motion.contentAlpha
+                if (alpha == 0f) return@placeWithLayer
+                clip = true
+                if (motion.isResting) {
+                    this.shape = shape
+                    return@placeWithLayer
+                }
+                val rest = motion.restPosition
+                val frame = motion.frameFrom(originInColumn)
+                if (rest == null) alpha = 0f
+                transformOrigin = TransformOrigin(0f, 0f)
+                translationX = frame.left - (rest?.x ?: 0f)
+                translationY = frame.top - (rest?.y ?: 0f)
+                scaleX = frame.width / card.width.coerceAtLeast(1)
+                scaleY = frame.height / card.height.coerceAtLeast(1)
+                this.shape = lunarisBarScaledShape(shape, frame.width, frame.height)
             }
         }
     }
