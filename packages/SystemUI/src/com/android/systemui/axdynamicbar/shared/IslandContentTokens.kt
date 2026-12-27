@@ -25,6 +25,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.ColorUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -454,7 +455,9 @@ internal fun ActionChip(
         shape = ShapeChip,
         color = bg,
         contentColor = color,
-        modifier = modifier.border(1.2.dp, color.copy(alpha = 0.12f), ShapeChip),
+        // Not Modifier.border: that would trace the 48dp touch target around a compact chip.
+        border = BorderStroke(1.2.dp, color.copy(alpha = 0.12f)),
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier.height(height).padding(horizontal = horizontal),
