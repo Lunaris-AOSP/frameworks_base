@@ -252,8 +252,7 @@ open class ThemedBatteryDrawable(private val context: Context, frameColor: Int) 
             unifiedPath.op(levelPath, Path.Op.UNION)
         }
 
-        val wantsText = showPercent && batteryLevel < 100 &&
-                (!charging || percentWhileChargingAllowed)
+        val wantsText = showPercent && (!charging || percentWhileChargingAllowed)
         val isKnockoutText = textStyleMode == TEXT_STYLE_KNOCKOUT_CENTERED ||
                 textStyleMode == TEXT_STYLE_KNOCKOUT_OFFSET
 
