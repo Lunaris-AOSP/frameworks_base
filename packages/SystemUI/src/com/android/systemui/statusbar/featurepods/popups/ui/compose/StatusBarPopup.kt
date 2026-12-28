@@ -72,6 +72,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.canSwipeDismissExpanded
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlinx.coroutines.launch
@@ -245,6 +246,10 @@ private fun LunarisBarPopupWindow(
             return@LunarisBarPopupHost
         }
         val currentDismissNotification by rememberUpdatedState(viewModel.dismissNotification)
+        val currentDismissChip by rememberUpdatedState(viewModel.dismiss)
+        val swipeToDismiss = settings.isExpandedSwipeDismiss
+        val canSwipeDismiss = !notification && swipeToDismiss && viewModel.canSwipeDismissExpanded
+        val canSwipePage = !notification && !swipeToDismiss && canPage
         val dismissNotification: () -> Unit = {
             currentHidePopup()
             currentDismissNotification?.invoke()
@@ -257,10 +262,12 @@ private fun LunarisBarPopupWindow(
             onHidden = onHidden,
             allowOutsideInteraction = notification,
             notificationChipId = viewModel.chipId.takeIf { notification },
+            dismissibleChipId = viewModel.chipId.takeIf { canSwipeDismiss },
             chipId = viewModel.chipId,
             popupContent = viewModel.popupContent,
             compactOrigin = chipIsCompanion,
             onNotificationSwipeDismiss = dismissNotification,
+            onCardSwipeDismiss = { currentDismissChip() },
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
             fastEnter = unlock,
             useRedesignedMediaBackground =
@@ -296,7 +303,7 @@ private fun LunarisBarPopupWindow(
                 Box(
                     modifier =
                         Modifier.then(
-                                if (!notification && canPage) {
+                                if (canSwipePage) {
                                     Modifier.pointerInput(viewModel.chipId) {
                                         detectHorizontalDragGestures(
                                             onDragEnd = {
@@ -360,6 +367,14 @@ private fun LunarisBarPopupWindow(
                                         stateDescription = dismissLabel
                                         dismiss {
                                             dismissNotification()
+                                            true
+                                        }
+                                    }
+                                else if (canSwipeDismiss)
+                                    Modifier.semantics {
+                                        stateDescription = dismissLabel
+                                        dismiss {
+                                            currentDismissChip()
                                             true
                                         }
                                     }

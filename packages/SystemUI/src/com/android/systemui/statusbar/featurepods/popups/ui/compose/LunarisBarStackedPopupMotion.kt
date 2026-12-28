@@ -54,6 +54,8 @@ import androidx.compose.ui.zIndex
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+import com.android.systemui.statusbar.featurepods.popups.ui.model.canSwipeDismissExpanded
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -189,7 +191,27 @@ internal fun LunarisBarStackedPopupMotion(
     var settled by remember { mutableStateOf(false) }
     val motions = remember { HashMap<PopupChipId, StackedCardMotion>() }
     val cards = chips.map { motions.getOrPut(it.chipId) { StackedCardMotion() } }
+    val swipes =
+        chips.map { chip ->
+            val isNotification = chip.popupContent.isNotificationPopup
+            val canDismiss =
+                settings.isExpandedSwipeDismiss &&
+                    (chip.canSwipeDismissExpanded ||
+                        (isNotification && chip.dismissNotification != null))
+            key(chip.chipId) {
+                rememberExpandedCardSwipeDismiss(
+                    chipId = chip.chipId.takeIf { canDismiss },
+                    visible = isVisible,
+                    onDismiss = {
+                        if (isNotification) chip.dismissNotification?.invoke()
+                        else chip.dismiss()
+                    },
+                )
+            }
+        }
     val lead = cards.first()
+    val leadSwipe = swipes.firstOrNull()
+    val currentSwipes by rememberUpdatedState(swipes)
     val currentHidden by rememberUpdatedState(onHidden)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val currentVisible by rememberUpdatedState(isVisible)
@@ -236,7 +258,12 @@ internal fun LunarisBarStackedPopupMotion(
         settings.isReducedMotion,
         settings.animationSpeed,
         settings.bounce,
+        leadSwipe?.isDismissed,
     ) {
+        if (leadSwipe?.isActive == true) {
+            if (!isVisible && leadSwipe.isDismissed) currentHidden()
+            return@LaunchedEffect
+        }
         if (!ready) {
             if (!isVisible) currentHidden()
             return@LaunchedEffect
@@ -293,15 +320,17 @@ internal fun LunarisBarStackedPopupMotion(
     var depth: Modifier = Modifier
     chips.forEachIndexed { index, chip ->
         val card = cards[index]
+        val cardSwipe = swipes[index]
         depth =
             depth.lunarisBarDepth(
                 radius = lunarisBarExpandedRadiusDp(settings, chip.popupContent, chip.chipId),
                 alpha = {
                     card.surfaceAlpha(index == 0, isVisible, handoffFraction) *
-                        card.heightState.value
+                        card.heightState.value *
+                        (cardSwipe?.alpha ?: 1f)
                 },
             ) {
-                card.frameFrom(originInColumn)
+                card.frameFrom(originInColumn).applyCardSwipe(cardSwipe)
             }
     }
 
@@ -318,6 +347,10 @@ internal fun LunarisBarStackedPopupMotion(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             for (change in event.changes) {
+                                if (currentSwipes.any { it?.isActive == true }) {
+                                    change.consume()
+                                    continue
+                                }
                                 if (
                                     change.changedToDownIgnoreConsumed() &&
                                         !currentFrame.contains(change.position)
@@ -351,6 +384,7 @@ internal fun LunarisBarStackedPopupMotion(
                 chips.forEachIndexed { index, chip ->
                     key(chip.chipId) {
                         val card = cards[index]
+                        val cardSwipe = swipes[index]
                         if (index > 0) {
                             LaunchedEffect(
                                 card,
@@ -391,6 +425,9 @@ internal fun LunarisBarStackedPopupMotion(
                                     card.surfaceAlpha(index == 0, isVisible, handoffFraction)
                                 },
                                 shape = shape,
+                                cardSwipe = cardSwipe,
+                                isVisible = isVisible,
+                                exitWidth = rootSize.width.toFloat(),
                                 modifier =
                                     Modifier.zIndex(-index.toFloat())
                                         .fillMaxWidth()
@@ -435,14 +472,30 @@ private fun StackedCard(
     originInColumn: () -> Rect,
     surfaceAlpha: () -> Float,
     shape: Shape,
+    cardSwipe: ExpandedCardSwipeDismiss?,
+    isVisible: Boolean,
+    exitWidth: Float,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
     val contentColor = LocalLunarisBarColors.current.content
+    val settings = LocalLunarisBarState.current.settings
+    val localBounds = Rect(0f, 0f, motion.restSize.width.toFloat(), motion.restSize.height.toFloat())
     Layout(
-        modifier = modifier.onGloballyPositioned { motion.restPosition = it.positionInParent() },
+        modifier =
+            modifier
+                .onGloballyPositioned { motion.restPosition = it.positionInParent() }
+                .expandedCardSwipeDismiss(
+                    cardSwipe,
+                    isVisible && motion.isResting,
+                    localBounds,
+                    exitWidth,
+                ),
         content = {
-            LunarisBarSurface(shape = shape) {}
+            LunarisBarSurface(
+                shape = shape,
+                blurAlpha = if (settings.isCapsuleBlur) cardSwipe?.alpha ?: 1f else 1f,
+            ) {}
             Box(propagateMinConstraints = true) {
                 CompositionLocalProvider(
                     LocalContentColor provides contentColor,
@@ -468,13 +521,19 @@ private fun StackedCard(
             )
         layout(card.width, card.height) {
             surface.placeWithLayer(0, 0) {
+                val swipeAlpha = cardSwipe?.alpha ?: 1f
                 if (motion.isResting) {
-                    alpha = surfaceAlpha()
+                    val swipeScale = cardSwipe?.scale ?: 1f
+                    transformOrigin = TransformOrigin.Center
+                    translationX = cardSwipe?.translationX ?: 0f
+                    scaleX = swipeScale
+                    scaleY = swipeScale
+                    alpha = surfaceAlpha() * swipeAlpha
                     return@placeWithLayer
                 }
                 val rest = motion.restPosition
-                val frame = motion.frameFrom(originInColumn)
-                alpha = if (rest == null) 0f else surfaceAlpha()
+                val frame = motion.frameFrom(originInColumn).applyCardSwipe(cardSwipe)
+                alpha = if (rest == null) 0f else surfaceAlpha() * swipeAlpha
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = frame.left - (rest?.x ?: 0f)
                 translationY = frame.top - (rest?.y ?: 0f)
@@ -482,15 +541,21 @@ private fun StackedCard(
                 scaleY = frame.height / surface.height.coerceAtLeast(1)
             }
             card.placeWithLayer(0, 0) {
-                alpha = motion.contentAlpha
+                val swipeAlpha = cardSwipe?.alpha ?: 1f
+                alpha = motion.contentAlpha * swipeAlpha
                 if (alpha == 0f) return@placeWithLayer
                 clip = true
                 if (motion.isResting) {
+                    val swipeScale = cardSwipe?.scale ?: 1f
+                    transformOrigin = TransformOrigin.Center
+                    translationX = cardSwipe?.translationX ?: 0f
+                    scaleX = swipeScale
+                    scaleY = swipeScale
                     this.shape = shape
                     return@placeWithLayer
                 }
                 val rest = motion.restPosition
-                val frame = motion.frameFrom(originInColumn)
+                val frame = motion.frameFrom(originInColumn).applyCardSwipe(cardSwipe)
                 if (rest == null) alpha = 0f
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = frame.left - (rest?.x ?: 0f)

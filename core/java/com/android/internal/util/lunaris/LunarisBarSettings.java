@@ -245,6 +245,7 @@ public final class LunarisBarSettings {
     public boolean isStackedCompact() { return enabled("stacked_compact", false); }
     public boolean isCapsuleBlur() { return enabled("capsule_blur", false); }
     public boolean isExpandedDepth() { return enabled("expanded_depth", true); }
+    public boolean isExpandedSwipeDismiss() { return enabled("expanded_swipe_dismiss", false); }
     public boolean isCustomRadius() { return enabled("custom_radius", false); }
     public int getCornerRadius() { return isCustomRadius() ? integer("corner_radius", 42, 0, 64) : 42; }
     public int getExpandedShape() { return integer("expanded_shape", 1, 0, 2); }

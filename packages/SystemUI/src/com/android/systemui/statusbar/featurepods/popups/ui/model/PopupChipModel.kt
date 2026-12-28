@@ -231,6 +231,25 @@ internal val PopupChipModel.Shown.dismissalKey: Any?
 internal val PopupChipModel.Shown.isUrgent: Boolean
     get() = requiresFullIsland && !popupContent.isNotificationPopup
 
+internal val PopupChipModel.Shown.canSwipeDismissExpanded: Boolean
+    get() {
+        if (isUrgent || dismissalKey == null) return false
+        return when (val content = popupContent) {
+            is PopupContentModel.Flashlight,
+            is PopupContentModel.ScreenRecord,
+            PopupContentModel.None -> false
+            is PopupContentModel.SystemEvent ->
+                when (content.kind) {
+                    SystemEventKind.Recording,
+                    SystemEventKind.Call,
+                    SystemEventKind.Unlock,
+                    SystemEventKind.Notification -> false
+                    else -> true
+                }
+            else -> true
+        }
+    }
+
 internal const val LUNARIS_BAR_HOME_CARD_ID = "lunarisbar_home"
 
 internal fun PopupChipModel.Shown.withoutCalendarEntries(): PopupChipModel.Shown {

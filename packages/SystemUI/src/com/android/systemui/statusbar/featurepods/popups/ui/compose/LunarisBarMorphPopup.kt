@@ -86,6 +86,7 @@ internal fun LunarisBarMorphPopup(
     popupContent: PopupContentModel?,
     chipId: PopupChipId,
     compactOrigin: Boolean,
+    cardSwipe: ExpandedCardSwipeDismiss? = null,
     secondaryContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -167,7 +168,15 @@ internal fun LunarisBarMorphPopup(
         fastEnter,
         settings.animationSpeed,
         settings.bounce,
+        cardSwipe?.isDismissed,
     ) {
+        if (cardSwipe?.isActive == true) {
+            if (!isVisible && cardSwipe.isDismissed) {
+                morph.coveredChipId = null
+                currentHidden()
+            }
+            return@LaunchedEffect
+        }
         if (!ready) {
             if (!isVisible) currentHidden()
             return@LaunchedEffect
@@ -200,7 +209,8 @@ internal fun LunarisBarMorphPopup(
         }
     }
 
-    LaunchedEffect(ready, isVisible, fastEnter) {
+    LaunchedEffect(ready, isVisible, fastEnter, cardSwipe?.isDismissed) {
+        if (cardSwipe?.isActive == true) return@LaunchedEffect
         if (!ready) return@LaunchedEffect
         fun duration(value: Int) = (value / settings.animationSpeed).roundToInt()
         if (isVisible) {
@@ -271,9 +281,9 @@ internal fun LunarisBarMorphPopup(
             Modifier.fillMaxSize()
                 .lunarisBarDepth(
                     radius = targetRadiusDp,
-                    alpha = { surfaceAlpha() * scene.heightFraction },
+                    alpha = { surfaceAlpha() * scene.heightFraction * (cardSwipe?.alpha ?: 1f) },
                 ) {
-                    scene.frame
+                    scene.frame.applyCardSwipe(cardSwipe)
                 }
                 .onGloballyPositioned {
                     view.getLocationOnScreen(screenLocation)
@@ -281,11 +291,15 @@ internal fun LunarisBarMorphPopup(
                         Offset(screenLocation[0].toFloat(), screenLocation[1].toFloat())
                     scene.rootSize = it.size
                 }
-                .pointerInput(scene) {
+                .pointerInput(scene, cardSwipe) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             for (change in event.changes) {
+                                if (cardSwipe?.isActive == true) {
+                                    change.consume()
+                                    continue
+                                }
                                 if (
                                     change.changedToDownIgnoreConsumed() &&
                                         !scene.frame.contains(change.position) &&
@@ -298,9 +312,18 @@ internal fun LunarisBarMorphPopup(
                             }
                         }
                     }
-                },
+                }
+                .expandedCardSwipeDismiss(
+                    cardSwipe,
+                    isVisible && opened,
+                    scene.frame,
+                    scene.rootSize.width.toFloat(),
+                ),
         content = {
-            LunarisBarSurface(shape = shape) {
+            LunarisBarSurface(
+                shape = shape,
+                blurAlpha = if (settings.isCapsuleBlur) cardSwipe?.alpha ?: 1f else 1f,
+            ) {
                 Box(
                     Modifier.matchParentSize().drawBehind {
                         val pill = 1f - lunarisBarMorphEase(scene.widthFraction / 0.6f)
@@ -408,31 +431,37 @@ internal fun LunarisBarMorphPopup(
             }
         layout(constraints.maxWidth, constraints.maxHeight) {
             surface.placeWithLayer(0, 0) {
-                val current = scene.frame
+                val current = scene.frame.applyCardSwipe(cardSwipe)
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = current.left
                 translationY = current.top
                 scaleX = current.width / surface.width.coerceAtLeast(1)
                 scaleY = current.height / surface.height.coerceAtLeast(1)
-                alpha = surfaceAlpha()
+                alpha = surfaceAlpha() * (cardSwipe?.alpha ?: 1f)
             }
             card.placeWithLayer(0, 0) {
                 val current = scene.frame
+                val visual = current.applyCardSwipe(cardSwipe)
                 val scale = scene.contentScale.coerceAtLeast(0.01f)
+                val swipeScale = cardSwipe?.scale ?: 1f
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = current.left
-                translationY = current.top
-                scaleX = scale
-                scaleY = scale
-                alpha = surfaceAlpha().coerceAtLeast(0.001f)
+                translationX = visual.left
+                translationY = visual.top
+                scaleX = scale * swipeScale
+                scaleY = scale * swipeScale
+                alpha = surfaceAlpha().coerceAtLeast(0.001f) * (cardSwipe?.alpha ?: 1f)
                 this.shape = LunarisBarMorphClip(currentShape, current.size, scale)
                 clip = true
             }
             secondary.placeWithLayer(0, 0) {
                 val current = secondaryBounds()
-                translationX = current.left.roundToInt().toFloat()
+                val swipeScale = cardSwipe?.scale ?: 1f
+                transformOrigin = TransformOrigin.Center
+                translationX = current.left.roundToInt().toFloat() + (cardSwipe?.translationX ?: 0f)
                 translationY = current.top.roundToInt().toFloat()
-                alpha = if (scene.geometry == null) 0f else reveal.value
+                scaleX = swipeScale
+                scaleY = swipeScale
+                alpha = (if (scene.geometry == null) 0f else reveal.value) * (cardSwipe?.alpha ?: 1f)
             }
             for ((slot, item) in pillItems) {
                 item.placeWithLayer(0, 0) {

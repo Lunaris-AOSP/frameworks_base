@@ -347,8 +347,10 @@ constructor(
     private fun dismissChip(chip: PopupChipModel.Shown) {
         if (chip.isUrgent) return
         val key = chip.dismissalKey ?: return
-        if (currentShownPopupChipId == chip.chipId) showPopup(null)
         dismissedChips = dismissedChips + (chip.chipId to key)
+        if (currentShownPopupChipId == chip.chipId) {
+            showPopup(nextStackablePopupId(), isStacked = currentShownPopupIsStacked)
+        }
     }
 
     private fun activeDismissals(): Map<PopupChipId, Any> {

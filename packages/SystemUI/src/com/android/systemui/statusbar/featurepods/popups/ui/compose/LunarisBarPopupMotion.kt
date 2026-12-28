@@ -82,16 +82,24 @@ internal fun LunarisBarPopupMotion(
     useRedesignedMediaBackground: Boolean = false,
     allowOutsideInteraction: Boolean = false,
     notificationChipId: PopupChipId? = null,
+    dismissibleChipId: PopupChipId? = null,
     chipId: PopupChipId? = notificationChipId,
     popupContent: PopupContentModel? = null,
     compactOrigin: Boolean = false,
     onNotificationSwipeDismiss: () -> Unit = {},
+    onCardSwipeDismiss: () -> Unit = {},
     onNotificationTouchChanged: (Boolean) -> Unit = {},
     secondaryContent: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val state = LocalLunarisBarState.current
     val notification = notificationChipId != null
+    val cardSwipe =
+        rememberExpandedCardSwipeDismiss(
+            chipId = dismissibleChipId.takeIf { !notification },
+            visible = isVisible,
+            onDismiss = onCardSwipeDismiss,
+        )
     if (chipId != null && !notification && state.morphs(popupContent)) {
         LunarisBarMorphPopup(
             isVisible = isVisible,
@@ -103,6 +111,7 @@ internal fun LunarisBarPopupMotion(
             popupContent = popupContent,
             chipId = chipId,
             compactOrigin = compactOrigin,
+            cardSwipe = cardSwipe,
             secondaryContent = secondaryContent,
             content = content,
         )
@@ -129,6 +138,7 @@ internal fun LunarisBarPopupMotion(
             chipId = chipId,
             secondaryContent = secondaryContent,
             swipe = swipe,
+            cardSwipe = cardSwipe,
             content = content,
         )
         return
@@ -153,6 +163,7 @@ internal fun LunarisBarPopupMotion(
             chipId = chipId,
             secondaryContent = secondaryContent,
             swipe = swipe,
+            cardSwipe = cardSwipe,
             content = content,
         )
         return
@@ -225,7 +236,12 @@ internal fun LunarisBarPopupMotion(
         if (original) settings.cornerRadius else null,
         if (original) targetRadiusDp else null,
         if (original) compactOrigin else null,
+        cardSwipe?.isDismissed,
     ) {
+        if (cardSwipe?.isActive == true) {
+            if (!isVisible && cardSwipe.isDismissed) currentHidden()
+            return@LaunchedEffect
+        }
         if (!ready) {
             if (!isVisible) currentHidden()
             return@LaunchedEffect
@@ -544,18 +560,27 @@ internal fun LunarisBarPopupMotion(
     Layout(
         modifier =
             Modifier.fillMaxSize()
-                .lunarisBarDepth(radius, alpha = { surfaceAlpha * heightFraction }) { frame }
+                .lunarisBarDepth(
+                    radius,
+                    alpha = { surfaceAlpha * heightFraction * (cardSwipe?.alpha ?: 1f) },
+                ) {
+                    frame.applyCardSwipe(cardSwipe)
+                }
                 .onGloballyPositioned {
                     val location = IntArray(2)
                     view.getLocationOnScreen(location)
                     screenOffset = Offset(location[0].toFloat(), location[1].toFloat())
                     rootSize = it.size
                 }
-                .pointerInput(allowOutsideInteraction) {
+                .pointerInput(allowOutsideInteraction, cardSwipe) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             for (change in event.changes) {
+                                if (cardSwipe?.isActive == true) {
+                                    change.consume()
+                                    continue
+                                }
                                 if (
                                     !allowOutsideInteraction &&
                                         change.changedToDownIgnoreConsumed() &&
@@ -570,11 +595,17 @@ internal fun LunarisBarPopupMotion(
                         }
                     }
                 }
-                .notificationPopupSwipe(swipe, isVisible, frame),
+                .notificationPopupSwipe(swipe, isVisible, frame)
+                .expandedCardSwipeDismiss(cardSwipe, isVisible && ready, frame, rootSize.width.toFloat()),
         content = {
             LunarisBarSurface(
                 shape = shape,
-                blurAlpha = if (notification) surfaceAlpha else 1f,
+                blurAlpha =
+                    when {
+                        notification -> surfaceAlpha
+                        settings.isCapsuleBlur -> cardSwipe?.alpha ?: 1f
+                        else -> 1f
+                    },
                 background =
                     if (useRedesignedMediaBackground) {
                         { RedesignedMediaPopupBackground(shape) }
@@ -641,23 +672,25 @@ internal fun LunarisBarPopupMotion(
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (surfaceAlpha > 0f) {
                 background.placeWithLayer(x.roundToInt(), y.roundToInt()) {
-                    this.alpha = surfaceAlpha
-                    if (original) {
+                    val visual = frame.applyCardSwipe(cardSwipe)
+                    this.alpha = surfaceAlpha * (cardSwipe?.alpha ?: 1f)
+                    if (original || cardSwipe != null) {
                         transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = x - x.roundToInt()
-                        translationY = y - y.roundToInt()
-                        scaleX = w / background.width.coerceAtLeast(1)
-                        scaleY = h / background.height.coerceAtLeast(1)
+                        translationX = visual.left - x.roundToInt()
+                        translationY = visual.top - y.roundToInt()
+                        scaleX = visual.width / background.width.coerceAtLeast(1)
+                        scaleY = visual.height / background.height.coerceAtLeast(1)
                     }
                 }
             }
             card.placeWithLayer(x.roundToInt(), y.roundToInt()) {
+                val visual = frame.applyCardSwipe(cardSwipe)
                 transformOrigin = TransformOrigin(0f, 0f)
-                if (original) {
-                    translationX = x - x.roundToInt()
-                    translationY = y - y.roundToInt()
+                if (original || cardSwipe != null) {
+                    translationX = visual.left - x.roundToInt()
+                    translationY = visual.top - y.roundToInt()
                 }
-                this.alpha = contentAlpha
+                this.alpha = contentAlpha * (cardSwipe?.alpha ?: 1f)
                 if (notification && !original) {
                     this.shape =
                         object : Shape {
@@ -668,18 +701,24 @@ internal fun LunarisBarPopupMotion(
                             ): Outline = shape.createOutline(Size(w, h), layoutDirection, density)
                         }
                 } else {
-                    scaleX = w / card.width.coerceAtLeast(1)
-                    scaleY = h / card.height.coerceAtLeast(1)
+                    scaleX = visual.width / card.width.coerceAtLeast(1)
+                    scaleY = visual.height / card.height.coerceAtLeast(1)
                     this.shape = lunarisBarScaledShape(shape, w, h)
                 }
                 clip = true
             }
             secondary.placeWithLayer(secondaryLeft.roundToInt(), secondaryTop.roundToInt()) {
-                this.alpha = contentAlpha
+                val swipeScale = cardSwipe?.scale ?: 1f
+                transformOrigin = TransformOrigin.Center
+                this.alpha = contentAlpha * (cardSwipe?.alpha ?: 1f)
+                translationX =
+                    (if (original) secondaryLeft - secondaryLeft.roundToInt() else 0f) +
+                        (cardSwipe?.translationX ?: 0f)
                 if (original) {
-                    translationX = secondaryLeft - secondaryLeft.roundToInt()
                     translationY = secondaryTop - secondaryTop.roundToInt()
                 }
+                scaleX = swipeScale
+                scaleY = swipeScale
             }
         }
     }

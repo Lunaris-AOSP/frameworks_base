@@ -74,6 +74,7 @@ internal fun ColorOsPopupMotion(
     chipId: PopupChipId? = null,
     secondaryContent: @Composable () -> Unit,
     swipe: NotificationPopupSwipe? = null,
+    cardSwipe: ExpandedCardSwipeDismiss? = null,
     content: @Composable () -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -120,7 +121,18 @@ internal fun ColorOsPopupMotion(
         screenOffset != null && contentSize.width > 0 && contentSize.height > 0 &&
             (swipe == null || chipBoundsInScreen?.isEmpty == false)
 
-    LaunchedEffect(ready, isVisible, settings.animationSpeed, settings.bounce, fastEnter) {
+    LaunchedEffect(
+        ready,
+        isVisible,
+        settings.animationSpeed,
+        settings.bounce,
+        fastEnter,
+        cardSwipe?.isDismissed,
+    ) {
+        if (cardSwipe?.isActive == true) {
+            if (!isVisible && cardSwipe.isDismissed) currentHidden()
+            return@LaunchedEffect
+        }
         if (!ready) {
             if (!isVisible) currentHidden()
             return@LaunchedEffect
@@ -233,20 +245,24 @@ internal fun ColorOsPopupMotion(
             Modifier.fillMaxSize()
                 .lunarisBarDepth(
                     radius = lunarisBarExpandedRadiusDp(settings, popupContent, chipId) * cardScale,
-                    alpha = { surfaceAlpha * revealFraction },
+                    alpha = { surfaceAlpha * revealFraction * (cardSwipe?.alpha ?: 1f) },
                 ) {
-                    frame
+                    frame.applyCardSwipe(cardSwipe)
                 }
                 .onGloballyPositioned {
                     view.getLocationOnScreen(screenLocation)
                     screenOffset = Offset(screenLocation[0].toFloat(), screenLocation[1].toFloat())
                     rootSize = it.size
                 }
-                .pointerInput(allowOutsideInteraction) {
+                .pointerInput(allowOutsideInteraction, cardSwipe) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             for (change in event.changes) {
+                                if (cardSwipe?.isActive == true) {
+                                    change.consume()
+                                    continue
+                                }
                                 if (
                                     !allowOutsideInteraction &&
                                         change.changedToDownIgnoreConsumed() &&
@@ -261,7 +277,13 @@ internal fun ColorOsPopupMotion(
                         }
                     }
                 }
-                .notificationPopupSwipe(swipe, isVisible, frame),
+                .notificationPopupSwipe(swipe, isVisible, frame)
+                .expandedCardSwipeDismiss(
+                    cardSwipe,
+                    isVisible && ready,
+                    frame,
+                    rootSize.width.toFloat(),
+                ),
         content = {
             Box(
                 Modifier.drawWithContent {
@@ -279,7 +301,12 @@ internal fun ColorOsPopupMotion(
             ) {
                 LunarisBarSurface(
                     shape = popupShape,
-                    blurAlpha = if (swipe != null) surfaceAlpha else 1f,
+                    blurAlpha =
+                        when {
+                            swipe != null -> surfaceAlpha
+                            settings.isCapsuleBlur -> cardSwipe?.alpha ?: 1f
+                            else -> 1f
+                        },
                     background =
                         if (useRedesignedMediaBackground) {
                             {
@@ -350,12 +377,15 @@ internal fun ColorOsPopupMotion(
             )
         layout(constraints.maxWidth, constraints.maxHeight) {
             card.placeWithLayer(targetLeft.roundToInt(), targetTop.roundToInt()) {
+                val swipeAlpha = cardSwipe?.alpha ?: 1f
+                val swipeScale = cardSwipe?.scale ?: 1f
+                val swipeTx = cardSwipe?.translationX ?: 0f
                 transformOrigin = TransformOrigin.Center
-                scaleX = cardScale
-                scaleY = cardScale
-                translationX = frame.center.x - destination.center.x
+                scaleX = cardScale * swipeScale
+                scaleY = cardScale * swipeScale
+                translationX = frame.center.x - destination.center.x + swipeTx
                 translationY = frame.center.y - destination.center.y
-                this.alpha = surfaceAlpha
+                this.alpha = surfaceAlpha * swipeAlpha
                 shape = revealShape
                 clip = revealFraction < 1f
             }
@@ -363,7 +393,13 @@ internal fun ColorOsPopupMotion(
                 secondaryLeft.roundToInt(),
                 (targetTop + card.height + gap).roundToInt(),
             ) {
-                this.alpha = if (ready) bodyAlpha else 0f
+                val swipeAlpha = cardSwipe?.alpha ?: 1f
+                val swipeScale = cardSwipe?.scale ?: 1f
+                transformOrigin = TransformOrigin.Center
+                translationX = cardSwipe?.translationX ?: 0f
+                scaleX = swipeScale
+                scaleY = swipeScale
+                this.alpha = (if (ready) bodyAlpha else 0f) * swipeAlpha
             }
         }
     }
