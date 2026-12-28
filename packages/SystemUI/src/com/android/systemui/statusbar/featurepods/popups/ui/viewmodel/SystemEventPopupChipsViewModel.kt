@@ -291,6 +291,7 @@ constructor(
                                         },
                                         appTracking::switchToApp,
                                         appTracking::killApp,
+                                        stopTimer = notifications::stopTimer,
                                         notificationCount =
                                             if (event is IslandEvent.Notification) {
                                                 notificationCounts.getValue(

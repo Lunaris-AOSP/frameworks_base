@@ -179,6 +179,7 @@ constructor(
         turnOffDnd: () -> Unit,
         switchToApp: (Int) -> Unit,
         closeApp: (Int) -> Unit,
+        stopTimer: () -> Unit = {},
         notificationCount: Int = 1,
         chargingDetails: List<ChargingDetailModel> = emptyList(),
     ): PopupChipModel.Shown? {
@@ -244,11 +245,22 @@ constructor(
             items.forEach { item ->
                 send(item.action.actionIntent, item.action.isAuthenticationRequired)?.let {
                     val role =
-                        when (item.recordingControl) {
-                            IslandEvent.RecordingControl.PAUSE -> PopupActionRole.PauseRecording
-                            IslandEvent.RecordingControl.RESUME -> PopupActionRole.ResumeRecording
-                            IslandEvent.RecordingControl.STOP -> PopupActionRole.StopRecording
-                            null -> PopupActionRole.Default
+                        when {
+                            item.recordingControl == IslandEvent.RecordingControl.PAUSE ->
+                                PopupActionRole.PauseRecording
+                            item.recordingControl == IslandEvent.RecordingControl.RESUME ->
+                                PopupActionRole.ResumeRecording
+                            item.recordingControl == IslandEvent.RecordingControl.STOP ->
+                                PopupActionRole.StopRecording
+                            item.timerControl == IslandEvent.TimerControl.PAUSE ->
+                                PopupActionRole.PauseTimer
+                            item.timerControl == IslandEvent.TimerControl.RESUME ->
+                                PopupActionRole.ResumeTimer
+                            item.timerControl == IslandEvent.TimerControl.ADD_MINUTE ->
+                                PopupActionRole.AddMinuteTimer
+                            item.timerControl == IslandEvent.TimerControl.STOP ->
+                                PopupActionRole.StopTimer
+                            else -> PopupActionRole.Default
                         }
                     actions += PopupActionModel(item.label.toString(), it, role = role)
                 }
@@ -673,6 +685,17 @@ constructor(
                 is IslandEvent.Timer -> {
                     icon = event.appIcon
                     notificationActions(event.actions)
+                    if (
+                        actions.none { it.role == PopupActionRole.StopTimer } &&
+                            actions.any { it.role == PopupActionRole.PauseTimer }
+                    ) {
+                        actions +=
+                            PopupActionModel(
+                                context.getString(R.string.lunaris_bar_stop_timer),
+                                stopTimer,
+                                role = PopupActionRole.StopTimer,
+                            )
+                    }
                     timerEndTimeMs = event.endTimeMs.takeIf { it > 0L }
                     timerPaused = event.isPaused
                     context.getString(R.string.dynamic_island_event_timer) to event.label

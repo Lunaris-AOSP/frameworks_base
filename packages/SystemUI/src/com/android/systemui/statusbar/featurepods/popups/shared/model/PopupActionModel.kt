@@ -36,4 +36,8 @@ enum class PopupActionRole {
     PauseRecording,
     ResumeRecording,
     StopRecording,
+    PauseTimer,
+    ResumeTimer,
+    AddMinuteTimer,
+    StopTimer,
 }

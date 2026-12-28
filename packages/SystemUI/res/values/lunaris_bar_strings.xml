@@ -11,6 +11,7 @@
     <string name="lunaris_bar_on_battery">On battery</string>
     <string name="lunaris_bar_open">Open</string>
     <string name="lunaris_bar_start_timer">Start timer</string>
+    <string name="lunaris_bar_stop_timer">Stop timer</string>
     <string name="lunaris_bar_title">LunarisBar</string>
     <string name="lunaris_bar_widget_unavailable">This widget is unavailable. Add it again in LunarisBar settings.</string>
     <string name="lunaris_bar_screen_sharing">Screen sharing</string>

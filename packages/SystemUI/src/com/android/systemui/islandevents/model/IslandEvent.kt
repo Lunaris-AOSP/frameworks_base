@@ -318,10 +318,18 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         STOP,
     }
 
+    enum class TimerControl {
+        PAUSE,
+        RESUME,
+        ADD_MINUTE,
+        STOP,
+    }
+
     data class NotificationAction(
         val label: CharSequence,
         val action: FrameworkNotification.Action,
         val recordingControl: RecordingControl? = null,
+        val timerControl: TimerControl? = null,
     )
 
     data class ReplyAction(

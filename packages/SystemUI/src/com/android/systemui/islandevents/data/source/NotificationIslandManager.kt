@@ -1,5 +1,6 @@
 package com.android.systemui.islandevents.data.source
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
@@ -51,6 +52,7 @@ constructor(
 ) {
     companion object {
         private const val TAG = "NotificationIslandManager"
+        private const val PENDING_STOP_TIMER_TIMEOUT_MS = 2_000L
 
         private val CLOCK_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")
         private val ALARM_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")
@@ -202,6 +204,8 @@ constructor(
     @Volatile private var timerJob: Job? = null
 
     @Volatile private var timerNotificationKey: String? = null
+    @Volatile private var pendingStopTimerKey: String? = null
+    @Volatile private var pendingStopTimerUntilMs: Long = 0L
     private var timerOriginalDurationMs: Long = 0L
     @Volatile private var stopwatchNotificationKey: String? = null
     @Volatile private var alarmNotificationKey: String? = null
@@ -226,9 +230,12 @@ constructor(
 
                 if (sbn.key == timerNotificationKey) {
                     timerNotificationKey = null
+                    clearPendingTimerStop()
                     timerJob?.cancel()
                     timerJob = null
                     _timerEvent.value = null
+                } else if (sbn.key == pendingStopTimerKey) {
+                    clearPendingTimerStop()
                 }
                 if (sbn.key == stopwatchNotificationKey) {
                     stopwatchNotificationKey = null
@@ -303,6 +310,10 @@ constructor(
                         it == DeskClockActions.START_TIMER ||
                             it == DeskClockActions.PAUSE_TIMER ||
                             it == DeskClockActions.RESET_TIMER ||
+                            it == DeskClockActions.RESET_EXPIRED_TIMERS ||
+                            it == DeskClockActions.RESET_UNEXPIRED_TIMERS ||
+                            it == DeskClockActions.RESET_MISSED_TIMERS ||
+                            it == DeskClockActions.DELETE_TIMER ||
                             it == DeskClockActions.ADD_MINUTE_TIMER ||
                             it == DeskClockActions.SHOW_TIMER
                     }
@@ -812,6 +823,7 @@ constructor(
         _nowPlayingEvent.value = null
         _audioRecordingEvent.value = null
         timerNotificationKey = null
+        clearPendingTimerStop()
         timerOriginalDurationMs = 0L
         stopwatchNotificationKey = null
         alarmNotificationKey = null
@@ -856,8 +868,51 @@ constructor(
 
     fun clearTimer() {
         timerNotificationKey = null
+        clearPendingTimerStop()
         _timerEvent.value = null
         timerOriginalDurationMs = 0L
+    }
+
+    fun stopTimer() {
+        val event = _timerEvent.value ?: return
+        val stopAction =
+            event.actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.STOP }
+        if (stopAction != null) {
+            clearPendingTimerStop()
+            sendTimerAction(stopAction.action)
+            return
+        }
+        val pauseAction =
+            event.actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.PAUSE }
+        val key = timerNotificationKey
+        if (pauseAction != null && key != null) {
+            pendingStopTimerKey = key
+            pendingStopTimerUntilMs = SystemClock.elapsedRealtime() + PENDING_STOP_TIMER_TIMEOUT_MS
+            if (!sendTimerAction(pauseAction.action)) {
+                clearPendingTimerStop()
+            }
+        }
+    }
+
+    private fun clearPendingTimerStop() {
+        pendingStopTimerKey = null
+        pendingStopTimerUntilMs = 0L
+    }
+
+    private fun sendTimerAction(action: Notification.Action): Boolean {
+        val pi = action.actionIntent ?: return false
+        return try {
+            val options =
+                ActivityOptions.makeBasic().apply {
+                    pendingIntentBackgroundActivityStartMode =
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                }
+            pi.send(context, 0, null, null, null, null, options.toBundle())
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to send timer action", e)
+            false
+        }
     }
 
     fun clearStopwatch() {
@@ -880,6 +935,24 @@ constructor(
         actionLabels: List<String> = emptyList(),
         actionIntents: List<String> = emptyList(),
     ) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val actions = extractTimerActions(sbn)
+        val pendingKey = pendingStopTimerKey
+        if (pendingKey != null) {
+            if (nowElapsed > pendingStopTimerUntilMs || pendingKey != sbn.key) {
+                clearPendingTimerStop()
+            } else {
+                val stopAction =
+                    actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.STOP }
+                if (stopAction != null) {
+                    clearPendingTimerStop()
+                    if (sendTimerAction(stopAction.action)) return
+                } else if (actions.any { it.timerControl == IslandEvent.TimerControl.RESUME }) {
+                    clearPendingTimerStop()
+                }
+            }
+        }
+
         val label = extras.getString("android.title") ?: context.getString(R.string.ax_dynamic_bar_timer)
         val icon =
             try {
@@ -903,7 +976,6 @@ constructor(
             }
         }
 
-        val nowElapsed = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
         val chronoBase = extractChronometerBase(sbn)
         val previous = _timerEvent.value.takeIf { timerNotificationKey == sbn.key }
@@ -914,7 +986,6 @@ constructor(
             else endElapsed?.let { (it - nowElapsed).coerceAtLeast(0L) }
         val endTimeMs = endElapsed?.let { nowWall + it - nowElapsed } ?: 0L
 
-        val actions = extractNotificationActions(sbn)
         val isNewTimer = timerNotificationKey != sbn.key
         if (isNewTimer && endTimeMs > 0L) {
             timerOriginalDurationMs = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(1000L)
@@ -1076,6 +1147,87 @@ constructor(
     private fun String.isStopKeyword(): Boolean =
         contains("stop") || contains("save") || contains("finish") || contains("done")
 
+    private fun extractTimerActions(
+        sbn: StatusBarNotification
+    ): List<IslandEvent.NotificationAction> {
+        val pkg = sbn.packageName.orEmpty()
+        return sbn.notification
+            ?.actions
+            ?.filter { a -> a.remoteInputs.isNullOrEmpty() && a.actionIntent != null }
+            ?.take(3)
+            ?.mapNotNull { a ->
+                val title = a.title ?: return@mapNotNull null
+                val intent = actionIntentString(a).orEmpty()
+                val control =
+                    timerControlFromIntent(intent)
+                        ?: timerControlFromIcon(actionIconResName(a, pkg)?.lowercase().orEmpty())
+                        ?: timerControlFromLabel(title.toString().lowercase())
+                IslandEvent.NotificationAction(
+                    label = title,
+                    action = a,
+                    timerControl = control,
+                )
+            } ?: emptyList()
+    }
+
+    private fun timerControlFromIntent(intent: String): IslandEvent.TimerControl? =
+        when {
+            intent == DeskClockActions.PAUSE_TIMER -> IslandEvent.TimerControl.PAUSE
+            intent == DeskClockActions.START_TIMER -> IslandEvent.TimerControl.RESUME
+            intent == DeskClockActions.ADD_MINUTE_TIMER -> IslandEvent.TimerControl.ADD_MINUTE
+            intent == DeskClockActions.RESET_TIMER ||
+                intent == DeskClockActions.RESET_EXPIRED_TIMERS ||
+                intent == DeskClockActions.RESET_UNEXPIRED_TIMERS ||
+                intent == DeskClockActions.RESET_MISSED_TIMERS ||
+                intent == DeskClockActions.DELETE_TIMER -> IslandEvent.TimerControl.STOP
+            intent.contains("add_minute", ignoreCase = true) -> IslandEvent.TimerControl.ADD_MINUTE
+            intent.contains("reset", ignoreCase = true) ||
+                intent.contains("stop", ignoreCase = true) ||
+                intent.contains("delete", ignoreCase = true) ||
+                intent.contains("cancel", ignoreCase = true) ||
+                intent.contains("dismiss", ignoreCase = true) -> IslandEvent.TimerControl.STOP
+            intent.contains("pause", ignoreCase = true) -> IslandEvent.TimerControl.PAUSE
+            intent.contains("resume", ignoreCase = true) ||
+                (intent.contains("start", ignoreCase = true) &&
+                    !intent.contains("restart", ignoreCase = true)) -> IslandEvent.TimerControl.RESUME
+            else -> null
+        }
+
+    private fun timerControlFromIcon(icon: String): IslandEvent.TimerControl? =
+        when {
+            icon.isEmpty() -> null
+            icon.contains("more_time") ||
+                icon.contains("plus") ||
+                icon.contains("ic_add") ||
+                icon.contains("add_") -> IslandEvent.TimerControl.ADD_MINUTE
+            icon.matchesMaterial(MaterialIconSet.Pause) -> IslandEvent.TimerControl.PAUSE
+            icon.matchesMaterial(MaterialIconSet.Play) -> IslandEvent.TimerControl.RESUME
+            icon.matchesMaterial(MaterialIconSet.Stop) ||
+                icon.contains("reset") ||
+                icon.contains("delete") ||
+                icon.contains("close") -> IslandEvent.TimerControl.STOP
+            else -> null
+        }
+
+    private fun timerControlFromLabel(label: String): IslandEvent.TimerControl? =
+        when {
+            label.contains("+1") ||
+                label.contains("add 1") ||
+                label.contains("add min") ||
+                label.contains("1 min") -> IslandEvent.TimerControl.ADD_MINUTE
+            label.contains("pause") -> IslandEvent.TimerControl.PAUSE
+            label.contains("resume") ||
+                label.contains("play") ||
+                (label.contains("start") && !label.contains("restart")) ->
+                IslandEvent.TimerControl.RESUME
+            label.contains("stop") ||
+                label.contains("reset") ||
+                label.contains("delete") ||
+                label.contains("cancel") ||
+                label.contains("dismiss") -> IslandEvent.TimerControl.STOP
+            else -> null
+        }
+
     private fun extractNotificationActions(
         sbn: StatusBarNotification
     ): List<IslandEvent.NotificationAction> {
@@ -1226,6 +1378,10 @@ constructor(
         const val START_TIMER = PREFIX + "START_TIMER"
         const val PAUSE_TIMER = PREFIX + "PAUSE_TIMER"
         const val RESET_TIMER = PREFIX + "RESET_TIMER"
+        const val RESET_EXPIRED_TIMERS = PREFIX + "RESET_EXPIRED_TIMERS"
+        const val RESET_UNEXPIRED_TIMERS = PREFIX + "RESET_UNEXPIRED_TIMERS"
+        const val RESET_MISSED_TIMERS = PREFIX + "RESET_MISSED_TIMERS"
+        const val DELETE_TIMER = PREFIX + "DELETE_TIMER"
         const val ADD_MINUTE_TIMER = PREFIX + "ADD_MINUTE_TIMER"
         const val SHOW_TIMER = PREFIX + "SHOW_TIMER"
         const val START_STOPWATCH = PREFIX + "START_STOPWATCH"
