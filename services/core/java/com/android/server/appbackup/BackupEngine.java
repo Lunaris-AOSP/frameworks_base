@@ -73,7 +73,6 @@ public class BackupEngine {
             int userId,
             @Nullable char[] passphrase) throws IOException {
 
-        mCancelled = false;
         final String packageName = packageInfo.packageName;
         final long timestampMs = System.currentTimeMillis();
         final String backupId = packageName + "_" + timestampMs;
@@ -100,6 +99,7 @@ public class BackupEngine {
         final boolean doExt = (components & AppDataBackupRestoreManager.COMPONENT_EXTERNAL) != 0;
 
         try {
+            checkCancelled();
             stopPackage(packageName);
 
             if (doApk) {
@@ -201,8 +201,10 @@ public class BackupEngine {
                 }
             }
 
-            BackupArchive.write(stagedVbak, manifest.toJson(), entryFiles, passphrase);
+            BackupArchive.write(stagedVbak, manifest.toJson(), entryFiles, passphrase,
+                    this::checkCancelled);
             deleteRecursive(tmpDir);
+            checkCancelled();
 
             try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(
                     stagedVbak, ParcelFileDescriptor.MODE_READ_ONLY)) {

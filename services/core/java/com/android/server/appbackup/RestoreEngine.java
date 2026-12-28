@@ -172,6 +172,16 @@ public class RestoreEngine {
     private BackupResult doRestore(@NonNull BackupRecord record, int userId,
             @NonNull File archiveDir, boolean trustedBackup) {
         final String packageName = record.getPackageName();
+        final File ceArchive = new File(archiveDir, "data_ce.tar");
+        final File deArchive = new File(archiveDir, "data_de.tar");
+        final File extArchive = new File(archiveDir, "data_ext.tar");
+        try {
+            if (ceArchive.exists()) assertTarEntriesSafe(ceArchive, "CE", packageName);
+            if (deArchive.exists()) assertTarEntriesSafe(deArchive, "DE", packageName);
+            if (extArchive.exists()) assertTarEntriesSafe(extArchive, "external", packageName);
+        } catch (IOException e) {
+            return BackupResult.failure(BackupResult.ERROR_IO, e.getMessage());
+        }
 
         try { checkCancelled(); } catch (CancelledException e) {
             return BackupResult.cancelled();
@@ -208,11 +218,9 @@ public class RestoreEngine {
                     "Installed package missing after APK restore: " + packageName);
         }
 
-        final File ceArchive = new File(archiveDir, "data_ce.tar");
         if (ceArchive.exists()) {
             try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(ceArchive,
                     ParcelFileDescriptor.MODE_READ_ONLY)) {
-                assertTarEntriesSafe(ceArchive, "CE", packageName);
                 mInstaller.untarAppData(packageName, userId, Installer.FLAG_STORAGE_CE,
                         appId, seInfo, pfd);
             } catch (IOException | InstallerException e) {
@@ -221,15 +229,9 @@ public class RestoreEngine {
             }
         }
 
-        try { checkCancelled(); } catch (CancelledException e) {
-            return BackupResult.cancelled();
-        }
-
-        final File deArchive = new File(archiveDir, "data_de.tar");
         if (deArchive.exists()) {
             try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(deArchive,
                     ParcelFileDescriptor.MODE_READ_ONLY)) {
-                assertTarEntriesSafe(deArchive, "DE", packageName);
                 mInstaller.untarAppData(packageName, userId, Installer.FLAG_STORAGE_DE,
                         appId, seInfo, pfd);
             } catch (IOException | InstallerException e) {
@@ -238,11 +240,9 @@ public class RestoreEngine {
             }
         }
 
-        final File extArchive = new File(archiveDir, "data_ext.tar");
         if (extArchive.exists()) {
             try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(extArchive,
                     ParcelFileDescriptor.MODE_READ_ONLY)) {
-                assertTarEntriesSafe(extArchive, "external", packageName);
                 mInstaller.untarAppDataExternal(packageName, userId, pfd);
             } catch (IOException | InstallerException e) {
                 Slog.w(TAG, "External data restore failed for " + packageName + ": " + e);

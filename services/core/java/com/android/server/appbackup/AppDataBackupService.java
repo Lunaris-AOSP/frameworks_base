@@ -560,7 +560,7 @@ public class AppDataBackupService extends SystemService {
                         canonicalBackupDir(userId));
                 SwiftBackupArchive.require(record.getId().equals(backupId) && record.getUserId() == userId,
                         "Backup identity mismatch");
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 final BackupResult r = BackupResult.failure(BackupResult.ERROR_IO,
                         "Cannot read manifest for " + backupId + ": " + e);
                 lastResult = r;
@@ -571,7 +571,13 @@ public class AppDataBackupService extends SystemService {
             notifyPackageRestoreStarted(callback, token, record.getPackageName(), i + 1, total);
             notifyPackageDataRestoring(callback, token, record.getPackageName());
 
-            final BackupResult result = engine.restorePackage(record, userId, passphrase);
+            BackupResult result;
+            try {
+                result = engine.restorePackage(record, userId, passphrase);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Restore failed for " + record.getPackageName(), e);
+                result = BackupResult.failure(BackupResult.ERROR_IO, e.getMessage());
+            }
             lastResult = result;
             notifyPackageRestoreFinished(callback, token, record.getPackageName(), result);
 

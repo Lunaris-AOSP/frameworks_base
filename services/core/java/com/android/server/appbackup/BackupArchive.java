@@ -91,6 +91,12 @@ final class BackupArchive {
 
     static void write(@NonNull File outFile, @NonNull JSONObject manifestJson,
             @NonNull List<File> entries, @Nullable char[] passphrase) throws IOException {
+        write(outFile, manifestJson, entries, passphrase, () -> {});
+    }
+
+    static void write(@NonNull File outFile, @NonNull JSONObject manifestJson,
+            @NonNull List<File> entries, @Nullable char[] passphrase,
+            @NonNull SystemDataArchive.Check check) throws IOException {
         final boolean encrypt = passphrase != null && passphrase.length > 0;
         final SecureRandom rng = new SecureRandom();
 
@@ -128,7 +134,7 @@ final class BackupArchive {
                 final JSONObject e = new JSONObject();
                 e.put("name", f.getName());
                 e.put("size", f.length());
-                e.put("sha256", sha256OfFile(f));
+                e.put("sha256", sha256OfFile(f, check));
                 arr.put(e);
             }
             header.put("entries", arr);
@@ -150,15 +156,15 @@ final class BackupArchive {
             final InputStream transport = new DeflaterInputStream(logical, deflater, BUFFER);
             try {
                 if (!encrypt) {
-                    pipe(transport, raw);
+                    pipe(transport, raw, check);
                 } else {
-                    writeEncrypted(raw, transport, key, rng);
+                    writeEncrypted(raw, transport, key, rng, check);
                 }
             } finally {
                 transport.close();
                 deflater.end();
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             tmp.delete();
             throw e;
         }
@@ -167,7 +173,7 @@ final class BackupArchive {
             try (InputStream in = new FileInputStream(tmp);
                  OutputStream out = new BufferedOutputStream(
                          new FileOutputStream(outFile), BUFFER)) {
-                pipe(in, out);
+                pipe(in, out, check);
             }
             tmp.delete();
             if (!outFile.exists()) {
@@ -177,11 +183,13 @@ final class BackupArchive {
     }
 
     private static void writeEncrypted(@NonNull OutputStream raw, @NonNull InputStream src,
-            @NonNull SecretKey key, @NonNull SecureRandom rng) throws IOException {
+            @NonNull SecretKey key, @NonNull SecureRandom rng,
+            @NonNull SystemDataArchive.Check check) throws IOException {
         final byte[] buf = new byte[CHUNK];
         int filled = 0;
         int n;
         while ((n = src.read(buf, filled, buf.length - filled)) != -1) {
+            check.run();
             filled += n;
             if (filled == buf.length) {
                 writeFrame(raw, key, rng, buf, filled);
@@ -445,13 +453,17 @@ final class BackupArchive {
         });
     }
 
-    private static String sha256OfFile(@NonNull File f) throws IOException {
+    private static String sha256OfFile(@NonNull File f, @NonNull SystemDataArchive.Check check)
+            throws IOException {
         try {
             final MessageDigest md = MessageDigest.getInstance("SHA-256");
             final byte[] buf = new byte[BUFFER];
             try (InputStream in = new BufferedInputStream(new FileInputStream(f))) {
                 int n;
-                while ((n = in.read(buf)) != -1) md.update(buf, 0, n);
+                while ((n = in.read(buf)) != -1) {
+                    check.run();
+                    md.update(buf, 0, n);
+                }
             }
             return toHex(md.digest());
         } catch (GeneralSecurityException e) {
@@ -468,11 +480,14 @@ final class BackupArchive {
         return sb.toString();
     }
 
-    private static void pipe(@NonNull InputStream in, @NonNull OutputStream out)
-            throws IOException {
+    private static void pipe(@NonNull InputStream in, @NonNull OutputStream out,
+            @NonNull SystemDataArchive.Check check) throws IOException {
         final byte[] buf = new byte[BUFFER];
         int n;
-        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        while ((n = in.read(buf)) != -1) {
+            check.run();
+            out.write(buf, 0, n);
+        }
     }
 
     private static void writeInt(@NonNull OutputStream out, int v) throws IOException {
