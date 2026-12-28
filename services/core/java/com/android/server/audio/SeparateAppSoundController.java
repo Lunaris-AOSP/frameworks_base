@@ -158,7 +158,7 @@ class SeparateAppSoundController {
         }
         final String packages = Settings.Secure.getStringForUser(resolver,
                 Settings.Secure.SEPARATE_APP_SOUND_APPS, userId);
-        if (TextUtils.isEmpty(packages) || !isBluetoothMediaConnected()) {
+        if (TextUtils.isEmpty(packages) || !isExternalMediaOutputConnected()) {
             return NO_UIDS;
         }
         final PackageManager pm = mContext.getPackageManager();
@@ -177,13 +177,18 @@ class SeparateAppSoundController {
                 .toArray();
     }
 
-    private boolean isBluetoothMediaConnected() {
+    private boolean isExternalMediaOutputConnected() {
         for (AudioDeviceInfo device :
                 AudioManager.getDevicesStatic(AudioManager.GET_DEVICES_OUTPUTS)) {
             switch (device.getType()) {
                 case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
                 case AudioDeviceInfo.TYPE_BLE_HEADSET:
                 case AudioDeviceInfo.TYPE_BLE_SPEAKER:
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                case AudioDeviceInfo.TYPE_LINE_ANALOG:
+                case AudioDeviceInfo.TYPE_USB_HEADSET:
+                case AudioDeviceInfo.TYPE_USB_DEVICE:
                     return true;
                 default:
                     break;
