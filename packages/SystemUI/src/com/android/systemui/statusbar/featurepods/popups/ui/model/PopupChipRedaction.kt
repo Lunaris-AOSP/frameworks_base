@@ -70,6 +70,7 @@ private fun PopupChipModel.Shown.redactedEvent(
                         text = hiddenText,
                         actions = content.actions.filter { it.role == PopupActionRole.OpenApp },
                         icon = icons.firstOrNull()?.icon,
+                        hasTransferIcon = false,
                         prominentText = null,
                         image = null,
                         reply = null,

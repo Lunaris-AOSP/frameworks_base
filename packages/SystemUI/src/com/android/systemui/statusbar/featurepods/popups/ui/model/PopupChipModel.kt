@@ -122,6 +122,8 @@ sealed interface PopupContentModel {
         val timerOriginalDurationMs: Long? = null,
         val timerPaused: Boolean = false,
         val indeterminate: Boolean = false,
+        val isUpload: Boolean = false,
+        val hasTransferIcon: Boolean = false,
         val icon: Icon? = null,
         val appName: String? = null,
         val prominentText: String? = null,

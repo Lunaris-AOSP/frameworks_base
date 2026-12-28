@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import android.media.AudioManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1155,13 +1156,38 @@ private fun IosOngoingPopup(
                         tint = if (model.icon is IconModel.Loaded) Color.Unspecified else IosColors.Blue,
                         modifier = Modifier.size(34.dp).clip(CircleShape),
                     )
+                    if (model.isUpload && !model.hasTransferIcon) {
+                        Box(
+                            modifier =
+                                Modifier.align(Alignment.BottomEnd)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(IosColors.Blue)
+                                    .border(
+                                        1.5.dp,
+                                        LocalLunarisBarColors.current.surface,
+                                        CircleShape,
+                                    ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IosTransferArrowGlyph(
+                                isUpload = true,
+                                color = Color.White,
+                                size = 9.dp,
+                            )
+                        }
+                    }
                 } else {
                     Box(
                         modifier =
                             Modifier.size(34.dp).clip(CircleShape).background(IosColors.BlueSoftBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        IosDownloadArrowGlyph(color = IosColors.Blue, size = 17.dp)
+                        IosTransferArrowGlyph(
+                            isUpload = model.isUpload,
+                            color = IosColors.Blue,
+                            size = 17.dp,
+                        )
                     }
                 }
             }
@@ -1206,13 +1232,19 @@ private fun IosOngoingPopup(
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(IosColors.Blue)
                     )
-                } else if (model.progress != null) {
+                } else if (!model.indeterminate && model.progress != null) {
                     Text(
                         text = "${(model.progress * 100f).roundToInt()}%",
                         style =
                             MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = IosColors.Blue,
+                    )
+                } else {
+                    IosTransferArrowGlyph(
+                        isUpload = model.isUpload,
+                        color = IosColors.Blue,
+                        size = 17.dp,
                     )
                 }
             }

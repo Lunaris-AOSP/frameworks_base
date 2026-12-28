@@ -17,6 +17,7 @@ import android.os.UserHandle
 import android.provider.ContactsContract
 import android.provider.Telephony
 import android.service.notification.StatusBarNotification
+import android.util.LruCache
 import com.android.settingslib.fuelgauge.BatteryStatus
 import com.android.systemui.ActivityIntentHelper
 import com.android.systemui.common.shared.model.ContentDescription
@@ -58,6 +59,8 @@ constructor(
     private val lockscreenUserManager: NotificationLockscreenUserManager,
     private val keyguardStateController: KeyguardStateController,
 ) {
+    private val iconEntryNameCache = LruCache<Triple<String, Int, Int>, String>(32)
+
     private fun loadAppIcon(sbn: StatusBarNotification): Icon.Loaded? =
         try {
             val appContext =
@@ -222,6 +225,7 @@ constructor(
         var timerEndTimeMs: Long? = null
         var timerPaused = false
         var indeterminate = false
+        var transferInfo: OngoingTransferInfo? = null
         var callPhoneNumber: String? = null
         var callContactUri: String? = null
         var callHasRealPhoto = false
@@ -659,6 +663,9 @@ constructor(
                     notificationActions(event.actions)
                     open(event.sbn.notification.contentIntent)
                     progress = event.progress.takeIf { !navigation && it >= 0f }
+                    if (live == null && (progress != null || indeterminate)) {
+                        transferInfo = ongoingTransfer(event)
+                    }
                     prominentText = live?.content?.let { it.distance ?: it.eta }
                     if (live != null) live.content.headline to live.content.detail
                     else checkNotNull(ongoing).title to ongoing.text
@@ -805,6 +812,8 @@ constructor(
                     timerOriginalDurationMs = (event as? IslandEvent.Timer)?.originalDurationMs,
                     timerPaused = timerPaused,
                     indeterminate = indeterminate,
+                    isUpload = transferInfo?.isUpload == true,
+                    hasTransferIcon = transferInfo?.hasTransferIcon == true,
                     icon =
                         if (event is IslandEvent.RingerMode) Icon.Resource(iconRes, null)
                         else icon?.let { Icon.Loaded(it, null) },
@@ -845,6 +854,60 @@ constructor(
                             }
                             .orEmpty(),
                 ),
+        )
+    }
+
+    private fun ongoingTransfer(event: IslandEvent.PromotedOngoing): OngoingTransferInfo {
+        val notification = event.sbn.notification
+        val smallIcon = notification?.smallIcon
+        var iconResId = 0
+        var iconEntryName: String? = null
+        if (smallIcon != null && smallIcon.type == android.graphics.drawable.Icon.TYPE_RESOURCE) {
+            iconResId = smallIcon.resId
+            val isSystemTransferIcon =
+                iconResId == android.R.drawable.stat_sys_upload ||
+                    iconResId == android.R.drawable.stat_sys_upload_done ||
+                    iconResId == android.R.drawable.stat_sys_download ||
+                    iconResId == android.R.drawable.stat_sys_download_done
+            if (iconResId != 0 && !isSystemTransferIcon) {
+                val resPkg = smallIcon.resPackage.orEmpty().ifEmpty { "android" }
+                val isFramework = (iconResId ushr 24) == 0x01 || resPkg == "android"
+                val cacheKey =
+                    Triple(
+                        if (isFramework) "android" else resPkg,
+                        if (isFramework) 0 else event.sbn.userId,
+                        iconResId,
+                    )
+                iconEntryName =
+                    iconEntryNameCache.get(cacheKey)
+                        ?: runCatching {
+                                if (isFramework) {
+                                    context.resources.getResourceEntryName(iconResId)
+                                } else {
+                                    val appContext =
+                                        if (event.sbn.user == UserHandle.ALL) context
+                                        else context.createContextAsUser(event.sbn.user, 0)
+                                    appContext.packageManager
+                                        .getResourcesForApplication(resPkg)
+                                        .getResourceEntryName(iconResId)
+                                }
+                            }
+                            .getOrDefault("")
+                            .also { iconEntryNameCache.put(cacheKey, it) }
+            }
+        }
+        val extras = notification?.extras
+        return ongoingTransferInfo(
+            iconResId = iconResId,
+            iconEntryName = iconEntryName,
+            shortText = event.shortText,
+            title = event.title,
+            text = event.text,
+            subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            tickerText = notification?.tickerText?.toString(),
+            channelId = notification?.channelId,
+            tag = event.sbn.tag,
         )
     }
 

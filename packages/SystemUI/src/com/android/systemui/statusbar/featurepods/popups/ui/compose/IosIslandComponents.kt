@@ -761,7 +761,8 @@ internal fun IosTimerRingGlyph(
 }
 
 @Composable
-internal fun IosDownloadArrowGlyph(
+internal fun IosTransferArrowGlyph(
+    isUpload: Boolean,
     color: Color = IosColors.Blue,
     size: Dp,
     modifier: Modifier = Modifier,
@@ -772,13 +773,14 @@ internal fun IosDownloadArrowGlyph(
         val h = this.size.height
         val sw = (w * 0.16f).coerceAtLeast(1.5.dp.toPx())
         val cx = w / 2f
-        val tip = h * 0.88f
-        drawLine(color, Offset(cx, h * 0.12f), Offset(cx, tip), sw, StrokeCap.Round)
+        val tip = if (isUpload) h * 0.12f else h * 0.88f
+        val headBaseY = if (isUpload) h * 0.44f else h * 0.56f
+        drawLine(color, Offset(cx, h * 0.12f), Offset(cx, h * 0.88f), sw, StrokeCap.Round)
         head.apply {
             rewind()
-            moveTo(w * 0.18f, h * 0.56f)
+            moveTo(w * 0.18f, headBaseY)
             lineTo(cx, tip)
-            lineTo(w * 0.82f, h * 0.56f)
+            lineTo(w * 0.82f, headBaseY)
         }
         drawPath(
             head,
@@ -1043,7 +1045,11 @@ internal fun IosMinimalChipGlyph(
                             indeterminate = spinning,
                             modifier = modifier,
                         ) {
-                            IosDownloadArrowGlyph(color = IosColors.Blue, size = size * 0.5f)
+                            IosTransferArrowGlyph(
+                                isUpload = content.isUpload,
+                                color = IosColors.Blue,
+                                size = size * 0.5f,
+                            )
                         }
                         return true
                     }
