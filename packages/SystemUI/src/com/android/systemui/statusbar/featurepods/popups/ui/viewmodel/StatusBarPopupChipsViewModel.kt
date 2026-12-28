@@ -71,6 +71,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isRecentAppsPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isUrgent
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isWeatherAlertPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.redacted
 import com.android.systemui.statusbar.featurepods.popups.ui.model.sourceAppName
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutCalendarEntries
@@ -172,13 +173,14 @@ constructor(
                         (isLocked && !isLockscreenEnabled) ||
                         currentShownPopupChipId?.let(::isContentHidden) == true
                 ) {
-                    showPopup(null)
+                    hidePopupForSystem()
                 }
             }
         }
     private val userChangedCallback =
         object : UserTracker.Callback {
             override fun onUserChanged(newUser: Int, userContext: Context) {
+                suspendedWeatherAlertId = null
                 showPopup(null)
                 foregroundApp = null
                 previousForegroundApp = null
@@ -273,18 +275,35 @@ constructor(
         }
         val isStandalone =
             id != null &&
-                systemEventChips.chips.any {
+                (systemEventChips.chips.any {
                     it.chipId == id &&
                         (isConnectAnimation ||
                             it.popupContent.isNotificationPopup ||
                             (it.popupContent as? PopupContentModel.SystemEvent)?.kind ==
                                 SystemEventKind.Unlock)
-                }
+                } ||
+                    infoChips.chips.any {
+                        it.chipId == id && it.popupContent.isWeatherAlertPopup
+                    })
+        if (id != null && suspendedWeatherAlertId == id) {
+            suspendedWeatherAlertId = null
+        }
         currentShownPopupChipId = id
         currentShownPopupIsStandalone = isStandalone
         currentShownPopupIsStacked = isStacked && id != null && !isStandalone
         currentShownPopupIsConnectAnimation = isConnectAnimation
         systemEventChips.chips.firstOrNull { it.chipId == id }?.onPopupShown?.invoke()
+    }
+
+    private fun isWeatherAlertChip(id: PopupChipId?): Boolean =
+        id != null &&
+            infoChips.chips.any { it.chipId == id && it.popupContent.isWeatherAlertPopup }
+
+    private fun hidePopupForSystem() {
+        if (isWeatherAlertChip(currentShownPopupChipId)) {
+            suspendedWeatherAlertId = currentShownPopupChipId
+        }
+        showPopup(null)
     }
 
     private val resolvedSettings: LunarisBarSettings by derivedStateOf {
@@ -310,6 +329,7 @@ constructor(
     }
 
     private var currentShownPopupChipId by mutableStateOf<PopupChipId?>(null)
+    private var suspendedWeatherAlertId by mutableStateOf<PopupChipId?>(null)
     private var currentShownPopupIsStandalone by mutableStateOf(false)
     private var currentShownPopupIsStacked by mutableStateOf(false)
     private var currentShownPopupIsConnectAnimation by mutableStateOf(false)
@@ -348,6 +368,10 @@ constructor(
         if (chip.isUrgent) return
         val key = chip.dismissalKey ?: return
         dismissedChips = dismissedChips + (chip.chipId to key)
+        if (suspendedWeatherAlertId == chip.chipId) {
+            suspendedWeatherAlertId = null
+        }
+        (chip.popupContent as? PopupContentModel.Info)?.onDismissAlert?.invoke()
         if (currentShownPopupChipId == chip.chipId) {
             showPopup(nextStackablePopupId(), isStacked = currentShownPopupIsStacked)
         }
@@ -453,6 +477,11 @@ constructor(
     private val visiblePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (isShadeVisible) emptyList() else availablePopupChips
     }
+
+    private val visiblePopupChipIds: Set<PopupChipId> by
+        derivedStateOf(structuralEqualityPolicy()) {
+            visiblePopupChips.mapTo(HashSet(visiblePopupChips.size)) { it.chipId }
+        }
 
     private val candidateEventChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (!isDynamicIslandEnabled || (isLocked && !isLockscreenEnabled)) {
@@ -575,7 +604,12 @@ constructor(
                     chip.chipId == currentShownPopupChipId && currentShownPopupIsStacked,
                 showPopup = { showPopup(chip.chipId) },
                 showStackedPopup = { showPopup(chip.chipId, isStacked = true) },
-                hidePopup = { if (currentShownPopupChipId == chip.chipId) showPopup(null) },
+                hidePopup = {
+                    if (suspendedWeatherAlertId == chip.chipId) {
+                        suspendedWeatherAlertId = null
+                    }
+                    if (currentShownPopupChipId == chip.chipId) showPopup(null)
+                },
                 dismiss = { dismissChip(chip) },
                 onNotificationPopupReplyChanged = { replying ->
                     if (replying && currentShownPopupChipId == chip.chipId) {
@@ -615,7 +649,7 @@ constructor(
             }
             launch { snapshotFlow { activeDismissals() }.collect { dismissedChips = it } }
             launch {
-                snapshotFlow { visiblePopupChips.map { it.chipId } }
+                snapshotFlow { visiblePopupChipIds }
                     .collect { ids ->
                         if (currentShownPopupChipId != null && currentShownPopupChipId !in ids)
                             showPopup(
@@ -687,7 +721,7 @@ constructor(
             launch {
                 observeDynamicIslandEnabled(context).collect { enabled ->
                     isDynamicIslandEnabled = enabled
-                    if (!enabled) showPopup(null)
+                    if (!enabled) hidePopupForSystem()
                 }
             }
             launch {
@@ -702,12 +736,12 @@ constructor(
                     .distinctUntilChanged()
                     .collect { visible ->
                         isShadeVisible = visible
-                        if (visible) showPopup(null)
+                        if (visible) hidePopupForSystem()
                     }
             }
             launch {
                 keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN).collectLatest {
-                    if (isOnLockscreen != it) showPopup(null)
+                    if (isOnLockscreen != it) hidePopupForSystem()
                     isOnLockscreen = it
                 }
             }
@@ -719,7 +753,7 @@ constructor(
             launch {
                 privacyInteractor.changes.collect {
                     val showing = privacyInteractor.isKeyguardShowing
-                    if (showing && !isKeyguardShowing) showPopup(null)
+                    if (showing && !isKeyguardShowing) hidePopupForSystem()
                     isKeyguardShowing = showing
                     privacyRevision++
                 }
@@ -727,27 +761,35 @@ constructor(
             launch {
                 val consumedRequests = mutableMapOf<PopupChipId, Long>()
                 snapshotFlow {
-                        Triple(
-                            (systemEventChips.chips + infoChips.chips).map { chip ->
-                                Triple(
-                                    chip,
-                                    hiddenByForeground(chip),
-                                    replyingNotificationPopupId == null ||
-                                        chip.chipId == replyingNotificationPopupId ||
-                                        !chip.popupContent.isNotificationPopup,
-                                )
-                            },
-                            isDynamicIslandEnabled,
-                            (isReadyForAutoPopup || (isOnLockscreen && isLockscreenEnabled)) &&
-                                !isShadeVisible,
+                        AutoPopupSnapshot(
+                            candidates =
+                                (systemEventChips.chips + infoChips.chips).map { chip ->
+                                    Triple(
+                                        chip,
+                                        hiddenByForeground(chip),
+                                        replyingNotificationPopupId == null ||
+                                            chip.chipId == replyingNotificationPopupId ||
+                                            !chip.popupContent.isNotificationPopup,
+                                    )
+                                },
+                            visibleIds = visiblePopupChipIds,
+                            shownPopupId = currentShownPopupChipId,
+                            suspendedAlertId = suspendedWeatherAlertId,
+                            enabled = isDynamicIslandEnabled,
+                            canAutoPopup =
+                                (isReadyForAutoPopup || (isOnLockscreen && isLockscreenEnabled)) &&
+                                    !isShadeVisible,
                         )
                     }
-                    .collect { (candidates, enabled, canAutoPopup) ->
+                    .collect { (candidates, visibleIds, shownPopupId, suspendedAlertId, enabled, canAutoPopup) ->
                         val chips = candidates.map { it.first }
-                        val ids = chips.map { it.chipId }.toSet()
+                        val ids = chips.mapTo(HashSet(chips.size)) { it.chipId }
                         consumedRequests.keys.retainAll(ids)
+                        if (suspendedAlertId != null && suspendedAlertId !in ids) {
+                            suspendedWeatherAlertId = null
+                        }
                         if (!enabled || !canAutoPopup) {
-                            showPopup(null)
+                            hidePopupForSystem()
                             return@collect
                         }
                         if (
@@ -759,36 +801,66 @@ constructor(
                                 isStacked = currentShownPopupIsStacked,
                             )
                         }
+                        val shownIsWeatherAlert =
+                            shownPopupId != null &&
+                                chips.any {
+                                    it.chipId == shownPopupId && it.popupContent.isWeatherAlertPopup
+                                }
                         val requests =
-                            candidates.filter { it.third }.map { it.first }
+                            candidates
+                                .filter { it.third }
+                                .map { it.first }
                                 .filter { chip ->
                                     chip.autoPopupRequest != null &&
                                         consumedRequests[chip.chipId] != chip.autoPopupRequest
                                 }
-                        requests.forEach { consumedRequests[it.chipId] = it.autoPopupRequest!! }
+                        val pendingAlert =
+                            suspendedWeatherAlertId?.let { pendingId ->
+                                chips.firstOrNull {
+                                    it.chipId == pendingId &&
+                                        it.popupContent.isWeatherAlertPopup &&
+                                        it.chipId in visibleIds
+                                }
+                            }
+                        val nextChip =
+                            requests.firstOrNull { request ->
+                                request.chipId in visibleIds &&
+                                    (!request.isBluetooth || canPlayConnectAnimation(request)) &&
+                                    (!request.popupContent.isWeatherAlertPopup ||
+                                        !shownIsWeatherAlert)
+                            }
+                                ?: pendingAlert?.takeIf { shownPopupId == null }
                         requests
-                            .firstOrNull { request ->
-                                visiblePopupChips.any { it.chipId == request.chipId } &&
-                                    (!request.isBluetooth || canPlayConnectAnimation(request))
+                            .filter {
+                                it.chipId != nextChip?.chipId &&
+                                    !it.popupContent.isWeatherAlertPopup
                             }
-                            ?.let { chip ->
-                                showPopup(
-                                    chip.chipId,
-                                    isConnectAnimation = chip.isBluetooth,
-                                    isStacked = currentShownPopupIsStacked,
-                                )
-                                chip.onAutoPopupShown()
-                                if (
-                                    chip.autoPopupDurationMs > 0L &&
-                                        !chip.popupContent.isNotificationPopup
-                                )
-                                    autoPopupJob = launch {
-                                        delay(chip.autoPopupDurationMs)
-                                        if (currentShownPopupChipId == chip.chipId) {
-                                            showPopup(null)
-                                        }
+                            .forEach { consumedRequests[it.chipId] = it.autoPopupRequest!! }
+                        nextChip?.let { chip ->
+                            chip.autoPopupRequest?.let { consumedRequests[chip.chipId] = it }
+                            if (
+                                chip.chipId != currentShownPopupChipId &&
+                                    isWeatherAlertChip(currentShownPopupChipId)
+                            ) {
+                                suspendedWeatherAlertId = currentShownPopupChipId
+                            }
+                            showPopup(
+                                chip.chipId,
+                                isConnectAnimation = chip.isBluetooth,
+                                isStacked = currentShownPopupIsStacked,
+                            )
+                            chip.onAutoPopupShown()
+                            if (
+                                chip.autoPopupDurationMs > 0L &&
+                                    !chip.popupContent.isNotificationPopup
+                            )
+                                autoPopupJob = launch {
+                                    delay(chip.autoPopupDurationMs)
+                                    if (currentShownPopupChipId == chip.chipId) {
+                                        showPopup(null)
                                     }
-                            }
+                                }
+                        }
                     }
             }
             launch {
@@ -862,6 +934,15 @@ constructor(
     private companion object {
         const val CONNECT_ANIMATION_MAX_AGE_MS = 8_000L
     }
+
+    private data class AutoPopupSnapshot(
+        val candidates: List<Triple<PopupChipModel.Shown, Boolean, Boolean>>,
+        val visibleIds: Set<PopupChipId>,
+        val shownPopupId: PopupChipId?,
+        val suspendedAlertId: PopupChipId?,
+        val enabled: Boolean,
+        val canAutoPopup: Boolean,
+    )
 
     private data class PopupChipBundle(
         val media: PopupChipModel = PopupChipModel.Hidden(chipId = PopupChipId.MediaControl),

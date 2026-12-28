@@ -97,6 +97,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKin
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isWeatherAlertPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -449,6 +450,7 @@ private fun LunarisBarContainer(
             !connectPopupActive &&
             !isPopupAnchorRedacted &&
             !activePopupChip.popupContent.isNotificationPopup &&
+            !activePopupChip.popupContent.isWeatherAlertPopup &&
             (activePopupChip.popupContent as? PopupContentModel.SystemEvent)?.kind !=
                 SystemEventKind.Unlock
 
@@ -465,9 +467,12 @@ private fun LunarisBarContainer(
             } else {
                 stackAnchorId = null
             }
+            val bannerPopup =
+                shownChip.popupContent.isNotificationPopup ||
+                    shownChip.popupContent.isWeatherAlertPopup
             if (
                 popupAnchorChip == null ||
-                    (shownChip.popupContent.isNotificationPopup && popupOriginBounds == null)
+                    (bannerPopup && popupOriginBounds == null)
             ) {
                 popupOriginBounds =
                     if (
@@ -476,7 +481,7 @@ private fun LunarisBarContainer(
                             companionChipBounds?.isEmpty == false
                     ) {
                         companionChipBounds
-                    } else if (shownChip.popupContent.isNotificationPopup) {
+                    } else if (bannerPopup) {
                         visiblePillBounds
                     } else {
                         mainChipBounds

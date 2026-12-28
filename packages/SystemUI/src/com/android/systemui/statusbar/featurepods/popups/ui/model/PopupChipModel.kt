@@ -175,6 +175,9 @@ sealed interface PopupContentModel {
 internal val PopupContentModel.isNotificationPopup: Boolean
     get() = this is PopupContentModel.SystemEvent && kind == SystemEventKind.Notification
 
+internal val PopupContentModel.isWeatherAlertPopup: Boolean
+    get() = this is PopupContentModel.Info && model is InfoModel.WeatherAlert
+
 internal val PopupContentModel.isConnectPopup: Boolean
     get() = this is PopupContentModel.SystemEvent && isConnectAnimation
 

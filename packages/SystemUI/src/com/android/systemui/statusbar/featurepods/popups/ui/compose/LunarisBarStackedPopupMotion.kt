@@ -56,6 +56,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.canSwipeDismissExpanded
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isWeatherAlertPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -195,7 +196,7 @@ internal fun LunarisBarStackedPopupMotion(
         chips.map { chip ->
             val isNotification = chip.popupContent.isNotificationPopup
             val canDismiss =
-                settings.isExpandedSwipeDismiss &&
+                (settings.isExpandedSwipeDismiss || chip.popupContent.isWeatherAlertPopup) &&
                     (chip.canSwipeDismissExpanded ||
                         (isNotification && chip.dismissNotification != null))
             key(chip.chipId) {

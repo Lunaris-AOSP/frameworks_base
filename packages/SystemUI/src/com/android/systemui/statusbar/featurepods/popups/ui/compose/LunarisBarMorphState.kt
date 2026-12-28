@@ -48,6 +48,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isWeatherAlertPopup
 import kotlin.math.abs
 
 internal val LunarisBarState.useMorphMotion: Boolean
@@ -61,6 +62,7 @@ internal fun LunarisBarState.morphs(content: PopupContentModel?): Boolean =
     useMorphMotion &&
         !isLunarisBarStacked &&
         content?.isNotificationPopup != true &&
+        content?.isWeatherAlertPopup != true &&
         content?.isConnectPopup != true
 
 internal enum class LunarisBarMorphSlot {

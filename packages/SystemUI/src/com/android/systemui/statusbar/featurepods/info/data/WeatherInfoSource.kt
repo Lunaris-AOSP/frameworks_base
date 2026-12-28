@@ -6,6 +6,8 @@
 package com.android.systemui.statusbar.featurepods.info.data
 
 import android.content.Context
+import android.content.IntentFilter
+import android.os.UserHandle
 import com.android.internal.util.lunaris.OmniJawsClient
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.qualifiers.Application
@@ -19,6 +21,7 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -48,15 +51,25 @@ constructor(
         flow {
                 val client = OmniJawsClient()
                 var snapshot: Snapshot? = null
-                merge(
-                        userContentChanges(
+                val updates =
+                    merge(
+                            userContentChanges(
                                 context,
                                 broadcastDispatcher,
                                 userTracker,
                                 OmniJawsClient.WEATHER_URI,
+                                OmniJawsClient.ALERTS_URI,
                                 OmniJawsClient.SETTINGS_URI,
-                            )
-                            .map { true },
+                            ),
+                            broadcastDispatcher.broadcastFlow(
+                                IntentFilter(OmniJawsClient.WEATHER_UPDATE),
+                                user = UserHandle.ALL,
+                            ),
+                        )
+                        .conflate()
+                        .map { true }
+                merge(
+                        updates,
                         minuteTicks(broadcastDispatcher).map { false },
                     )
                     .collect { changed ->
@@ -83,7 +96,7 @@ constructor(
                     title = it.title,
                     description = it.description.orEmpty(),
                     isSevere = it.severity >= SEVERITY_SEVERE,
-                    source = it.source.orEmpty().takeIf { _ -> it.official },
+                    source = it.source?.takeIf { source -> it.official && source.isNotBlank() },
                 )
             }
     }

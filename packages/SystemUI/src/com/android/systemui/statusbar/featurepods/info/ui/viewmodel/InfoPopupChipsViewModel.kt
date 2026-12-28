@@ -61,6 +61,7 @@ constructor(
         val callback =
             object : UserTracker.Callback {
                 override fun onUserChanged(newUser: Int, userContext: Context) {
+                    dismissedAlerts.value = emptySet()
                     trySend(newUser)
                 }
             }
@@ -146,15 +147,15 @@ constructor(
                     )
                 else -> text
             }
-        val severeAlert = info is InfoModel.WeatherAlert && info.isSevere
+        val isAlert = info is InfoModel.WeatherAlert
         return PopupChipModel.Shown(
             chipId = PopupChipId.Info(info.id),
             icons = emptyList(),
             chipText = text,
             colors = ColorsModel.DynamicIsland,
             contentDescription = description,
-            autoPopupRequest = 1L.takeIf { severeAlert },
-            autoPopupDurationMs = if (severeAlert) SEVERE_ALERT_POPUP_MS else 0L,
+            autoPopupRequest = 1L.takeIf { isAlert },
+            autoPopupDurationMs = 0L,
             popupContent =
                 PopupContentModel.Info(
                     model = info,
@@ -204,9 +205,5 @@ constructor(
     @AssistedFactory
     interface Factory {
         fun create(): InfoPopupChipsViewModel
-    }
-
-    private companion object {
-        const val SEVERE_ALERT_POPUP_MS = 4_500L
     }
 }
