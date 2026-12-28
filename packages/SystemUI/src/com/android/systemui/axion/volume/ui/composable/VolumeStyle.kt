@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.android.systemui.axion.volume.ui.composable.lunaris.LunarisVolumeDialogContent
 import com.android.systemui.axion.volume.ui.composable.moto.MotoVolumeDialogContent
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
+import com.android.systemui.volume.LocalVolumeBlurEnabled
+import com.android.systemui.volume.rememberVolumeBlurEnabled
 
 enum class VolumeStyle(val value: Int) {
     AXION(0),
@@ -85,7 +87,10 @@ fun VolumeStyleDispatcher(
 ) {
     when (style) {
         VolumeStyle.AXION  -> AxionVolumeDialogContent(viewModel)
-        VolumeStyle.LUNARIS -> LunarisVolumeDialogContent(viewModel)
+        VolumeStyle.LUNARIS ->
+            CompositionLocalProvider(LocalVolumeBlurEnabled provides rememberVolumeBlurEnabled()) {
+                LunarisVolumeDialogContent(viewModel)
+            }
         VolumeStyle.MOTO -> MotoVolumeDialogContent(viewModel, onMotoExpandedLayoutChanged)
     }
 }

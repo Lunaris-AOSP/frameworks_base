@@ -306,17 +306,24 @@ constructor(
                 }
                 launchTraced("VDRVB#bindButtons") {
                     delay(CLOSE_DRAWER_DELAY)
-                    bindButtons(viewModel, uiModel, onAnimationEnd, isAnimated = true)
+                    bindButtons(
+                        viewModel,
+                        uiModel,
+                        unselectedButtonUiModel,
+                        onAnimationEnd,
+                        isAnimated = true,
+                    )
                 }
             }
         } else {
-            bindButtons(viewModel, uiModel, onAnimationEnd)
+            bindButtons(viewModel, uiModel, unselectedButtonUiModel, onAnimationEnd)
         }
     }
 
     private fun MotionLayout.bindButtons(
         viewModel: VolumeDialogRingerDrawerViewModel,
         uiModel: RingerViewModel,
+        unselectedButtonUiModel: RingerButtonUiModel,
         onAnimationEnd: Runnable? = null,
         isAnimated: Boolean = false,
     ) {
@@ -328,12 +335,19 @@ constructor(
                 view.bindDrawerButton(
                     if (isOpen) ringerButton else uiModel.selectedButton,
                     viewModel,
+                    unselectedButtonUiModel,
                     isOpen,
                     isSelected = true,
                     isAnimated = isAnimated,
                 )
             } else {
-                view.bindDrawerButton(ringerButton, viewModel, isOpen, isAnimated = isAnimated)
+                view.bindDrawerButton(
+                    ringerButton,
+                    viewModel,
+                    unselectedButtonUiModel,
+                    isOpen,
+                    isAnimated = isAnimated,
+                )
             }
         }
         onAnimationEnd?.run()
@@ -342,6 +356,7 @@ constructor(
     private fun ImageButton.bindDrawerButton(
         buttonViewModel: RingerButtonViewModel,
         viewModel: VolumeDialogRingerDrawerViewModel,
+        unselectedButtonUiModel: RingerButtonUiModel,
         isOpen: Boolean,
         isSelected: Boolean = false,
         isAnimated: Boolean = false,
@@ -365,8 +380,9 @@ constructor(
             background = background.mutate()
         } else if (!isAnimated) {
             setBackgroundResource(R.drawable.volume_ringer_item_bg)
-            setColorFilter(context.getColor(internalR.color.materialColorOnSurface))
+            setColorFilter(unselectedButtonUiModel.tintColor)
             background = background.mutate()
+            backgroundShape().setColor(unselectedButtonUiModel.backgroundColor)
         }
         setOnClickListener {
             viewModel.onRingerButtonClicked(buttonViewModel.ringerMode, isSelected)

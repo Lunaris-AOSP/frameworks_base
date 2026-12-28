@@ -14,6 +14,7 @@ import com.android.systemui.volume.dialog.appvolume.ui.viewmodel.VolumeDialogApp
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
+import com.android.systemui.volume.updateVolumeButtonBackgroundForBlur
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.onEach
@@ -28,6 +29,7 @@ constructor(
 ) : ViewBinder {
     override fun CoroutineScope.bind(view: View) {
         val appVolumeButton = view.requireViewById<android.widget.ImageButton>(R.id.app_volume_icon)
+        appVolumeButton.updateVolumeButtonBackgroundForBlur()
 
         launchTraced("VDAVBVB#addTouchableBounds") {
             dialogViewModel.addTouchableBounds(appVolumeButton)

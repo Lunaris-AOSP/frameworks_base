@@ -52,6 +52,8 @@ import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
 import com.android.systemui.haptics.slider.SeekableSliderTrackerConfig
 import com.android.systemui.haptics.slider.SliderHapticFeedbackConfig
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.volume.LocalVolumeBlurEnabled
+import com.android.systemui.volume.forVolumeBlur
 
 @Composable
 fun LunarisVolumeSlider(
@@ -99,7 +101,8 @@ fun LunarisVolumeSlider(
     )
 
     val primary = MaterialTheme.colorScheme.primary
-    val surfaceVariant = lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.2f)
+    val trackColor = lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.2f)
+        .forVolumeBlur(LocalVolumeBlurEnabled.current)
 
     Column(
         modifier = modifier.width(sliderWidth),
@@ -185,7 +188,7 @@ fun LunarisVolumeSlider(
                         val h = size.height
                         val w = size.width
                         val r = w / 2f
-                        drawRoundRect(color = surfaceVariant, size = Size(w, h), cornerRadius = CornerRadius(r))
+                        drawRoundRect(color = trackColor, size = Size(w, h), cornerRadius = CornerRadius(r))
                         val minFill = r * 2f
                         val fillH = minFill + (h - minFill) * animatedValue
                         drawRoundRect(color = primary, topLeft = Offset(0f, h - fillH), size = Size(w, fillH), cornerRadius = CornerRadius(r))

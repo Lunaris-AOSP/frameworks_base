@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.axion.volume.domain.model.AxionRingerMode
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
+import com.android.systemui.volume.LocalVolumeBlurEnabled
+import com.android.systemui.volume.forVolumeBlur
 
 @Composable
 fun LunarisRingerControl(
@@ -95,7 +97,8 @@ private fun LunarisRingerModeButton(
         label = "ringer_btn_scale"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.surfaceContainerHigh.forVolumeBlur(LocalVolumeBlurEnabled.current),
         animationSpec = tween(LunarisAnimDuration),
         label = "ringer_btn_bg"
     )

@@ -52,7 +52,9 @@ import com.android.systemui.volume.dialog.sliders.ui.compose.rememberGradientCus
 import com.android.systemui.volume.dialog.sliders.ui.compose.rememberVolumeGradientEnabled
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
+import com.android.systemui.volume.forVolumeBlur
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
+import com.android.systemui.volume.rememberVolumeBlurEnabled
 import com.android.systemui.volume.ui.compose.slider.AccessibilityParams
 import com.android.systemui.volume.ui.compose.slider.Haptics
 import com.android.systemui.volume.ui.compose.slider.Slider
@@ -74,6 +76,7 @@ constructor(
     fun bind(view: View) {
         // Use horizontal volume dialog if the audio tile details view is enabled
         val isVolumeDialogVertical = !desktopAudioTileDetailsFeatureInteractor.isEnabled()
+        val isOnBlurredPanel = view.id == R.id.volume_dialog_main_slider_container
         val sliderComposeView: ComposeView = view.requireViewById(R.id.volume_dialog_slider)
         sliderComposeView.setContent {
             PlatformTheme {
@@ -82,6 +85,7 @@ constructor(
                     overscrollViewModel = overscrollViewModel,
                     hapticsViewModelFactory = hapticsViewModelFactory,
                     isVolumeDialogVertical = isVolumeDialogVertical,
+                    isOnBlurredPanel = isOnBlurredPanel,
                 )
             }
         }
@@ -108,14 +112,19 @@ private fun VolumeDialogSlider(
     overscrollViewModel: VolumeDialogOverscrollViewModel,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     isVolumeDialogVertical: Boolean,
+    isOnBlurredPanel: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val inactiveTrackColor =
+        MaterialTheme.colorScheme.surfaceContainerHighest.forVolumeBlur(
+            isOnBlurredPanel && rememberVolumeBlurEnabled()
+        )
     val colors =
         SliderDefaults.colors(
             activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            inactiveTrackColor = inactiveTrackColor,
             disabledActiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            disabledInactiveTrackColor = inactiveTrackColor,
         )
     val collectedSliderStateModel by viewModel.state.collectAsStateWithLifecycle(null)
     val sliderStateModel = collectedSliderStateModel ?: return

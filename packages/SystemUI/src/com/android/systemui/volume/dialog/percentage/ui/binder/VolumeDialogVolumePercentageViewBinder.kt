@@ -16,6 +16,7 @@ import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
 import com.android.systemui.volume.dialog.percentage.ui.viewmodel.VolumeDialogVolumePercentageViewModel
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
+import com.android.systemui.volume.updateVolumeButtonBackgroundForBlur
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.onEach
@@ -29,6 +30,7 @@ constructor(
 ) : ViewBinder {
     override fun CoroutineScope.bind(view: View) {
         val percentageText = view.requireViewById<TextView>(R.id.volume_percentage_text)
+        percentageText.updateVolumeButtonBackgroundForBlur()
 
         viewModel.isVisible
             .onEach { isVisible ->

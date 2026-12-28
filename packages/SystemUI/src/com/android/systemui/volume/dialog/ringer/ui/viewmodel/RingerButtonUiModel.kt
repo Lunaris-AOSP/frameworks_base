@@ -20,6 +20,7 @@ import android.content.Context
 import com.android.internal.R as internalR
 import com.android.settingslib.Utils
 import com.android.systemui.res.R
+import com.android.systemui.volume.volumeUnselectedButtonColor
 
 /** Models the UI state of ringer button */
 data class RingerButtonUiModel(
@@ -32,8 +33,7 @@ data class RingerButtonUiModel(
         fun getUnselectedButton(context: Context): RingerButtonUiModel {
             return RingerButtonUiModel(
                 tintColor = context.getColor(internalR.color.materialColorOnSurface),
-                backgroundColor = context.getColor(
-                    internalR.color.materialColorSurfaceContainerHighest),
+                backgroundColor = context.volumeUnselectedButtonColor(),
                 cornerRadius = context.resources.getDimensionPixelSize(
                     R.dimen.volume_dialog_background_square_corner_radius),
             )
