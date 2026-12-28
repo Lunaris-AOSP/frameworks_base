@@ -53,6 +53,7 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
     var swiftType by rememberSaveable { mutableIntStateOf(0) }
     var action by rememberSaveable { mutableStateOf<BackupAction?>(null) }
     var record by rememberSaveable { mutableStateOf<BackupRecord?>(null) }
+    var showRestoreSelected by rememberSaveable { mutableStateOf(false) }
     var showSwiftImport by rememberSaveable { mutableStateOf(false) }
     var exportRecord by rememberSaveable { mutableStateOf<BackupRecord?>(null) }
     var showSwiftExport by rememberSaveable { mutableStateOf(false) }
@@ -83,6 +84,13 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
     }
     val selectedBytes = remember(state.apps, state.selected) { state.selectedBytes }
     val archivedBytes = remember(state.backups) { state.backups.sumOf { it.totalSize.coerceAtLeast(0) } }
+    val selectedRecords = remember(state.backups, state.selectedBackups) {
+        state.backups.filter { it.id in state.selectedBackups }
+    }
+    val canSelectLatest = remember(backups, selectedRecords) {
+        val chosen = selectedRecords.map { it.packageName }.toSet()
+        backups.any { it.packageName !in chosen }
+    }
     val showTitle by remember {
         derivedStateOf { (if (tab == 0) appList else backupList).firstVisibleItemIndex > 0 }
     }
@@ -142,6 +150,21 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                             Icon(Icons.Rounded.Backup, null)
                             Spacer(Modifier.width(12.dp))
                             Text(pluralStringResource(R.plurals.backup_action_count, state.selected.size, state.selected.size),
+                                style = MaterialTheme.typography.titleMediumEmphasized)
+                        }
+                    }
+                    AnimatedVisibility(tab == 1 && state.selectedBackups.isNotEmpty() && !state.busy,
+                        enter = fadeIn(motion.fastEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec())) {
+                        Button(onClick = { showRestoreSelected = true },
+                            enabled = !state.loadingBackups && !state.backupsError,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) {
+                            Icon(Icons.Rounded.Restore, null)
+                            Spacer(Modifier.width(12.dp))
+                            val count = state.selectedBackups.size.coerceAtLeast(1)
+                            Text(pluralStringResource(R.plurals.restore_action_count, count, count),
                                 style = MaterialTheme.typography.titleMediumEmphasized)
                         }
                     }
@@ -229,7 +252,15 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                                         if (library) backups.size else apps.size, if (library) backups.size else apps.size),
                                         Modifier.align(Alignment.CenterVertically).weight(1f).semantics { heading() },
                                         style = MaterialTheme.typography.titleMediumEmphasized)
-                                    if (!library) {
+                                    if (library) {
+                                        if (state.selectedBackups.isNotEmpty()) TextButton(
+                                            onClick = viewModel::clearBackupSelection,
+                                            enabled = !state.busy) { Text(stringResource(R.string.action_clear)) }
+                                        TextButton(onClick = { viewModel.selectLatestBackups(backups) },
+                                            enabled = !state.busy && canSelectLatest) {
+                                            Text(stringResource(R.string.action_select_latest))
+                                        }
+                                    } else {
                                         if (state.selected.isNotEmpty()) TextButton(onClick = viewModel::clearSelection,
                                             enabled = !state.busy) { Text(stringResource(R.string.action_clear)) }
                                         TextButton(onClick = { viewModel.selectPackages(apps.map { it.packageName }) },
@@ -268,7 +299,8 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                                 }
                             }
                             library -> itemsIndexed(backups, key = { _, entry -> entry.id }) { _, entry ->
-                                SavedBackupCard(entry, !state.busy,
+                                SavedBackupCard(entry, entry.id in state.selectedBackups, !state.busy,
+                                    onToggle = { viewModel.toggleBackup(entry) },
                                     onRestore = { chooseAction(entry, BackupAction.Restore) },
                                     onVerify = { chooseAction(entry, BackupAction.Verify) },
                                     onDelete = { chooseAction(entry, BackupAction.Delete) },
@@ -339,11 +371,17 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
             systemType = 0
         })
     }
+    if (showRestoreSelected && selectedRecords.isNotEmpty() && !state.busy) {
+        RestoreSelectedDialog(selectedRecords, onDismiss = { showRestoreSelected = false }, onConfirm = {
+            showRestoreSelected = false
+            viewModel.restore(selectedRecords, it)
+        })
+    }
     if (currentRecord != null && action != null && !state.busy) {
         BackupActionDialog(currentRecord, action!!, onDismiss = { action = null; record = null },
             onConfirm = { passphrase ->
                 when (action) {
-                    BackupAction.Restore -> viewModel.restore(currentRecord, passphrase)
+                    BackupAction.Restore -> viewModel.restore(listOf(currentRecord), passphrase)
                     BackupAction.Verify -> viewModel.verify(currentRecord, passphrase)
                     BackupAction.Delete -> viewModel.delete(currentRecord)
                     null -> Unit

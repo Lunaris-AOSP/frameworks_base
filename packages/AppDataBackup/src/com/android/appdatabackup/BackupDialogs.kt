@@ -164,6 +164,35 @@ private fun PassphraseField(value: String, onValueChange: (String) -> Unit, opti
 }
 
 @Composable
+fun RestoreSelectedDialog(records: List<BackupRecord>, onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit) {
+    var passphrase by remember { mutableStateOf("") }
+    val encrypted = records.count { it.isEncrypted }
+    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(32.dp),
+        icon = { BackupEmblem(Icons.Rounded.Restore, Modifier.size(64.dp)) },
+        title = { Text(pluralStringResource(R.plurals.confirm_restore_many_title, records.size, records.size),
+            style = MaterialTheme.typography.headlineSmallEmphasized) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (encrypted > 0) {
+                    Text(pluralStringResource(R.plurals.encrypted_selection_message, encrypted, encrypted))
+                    PassphraseField(passphrase, onValueChange = { passphrase = it })
+                }
+                if (records.any { !it.isSystemData }) Text(stringResource(R.string.confirm_restore_many_apps))
+                if (records.any { it.isSystemData }) Text(stringResource(R.string.confirm_restore_many_system))
+                Text(records.joinToString { it.label }, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(passphrase.ifEmpty { null }) },
+                enabled = encrypted == 0 || passphrase.isNotEmpty(),
+                shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.restore)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+@Composable
 fun BackupActionDialog(record: BackupRecord, action: BackupAction, onDismiss: () -> Unit,
     onConfirm: (String?) -> Unit) {
     var passphrase by remember(record.id, action) { mutableStateOf("") }

@@ -29,6 +29,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -241,7 +242,8 @@ fun AppBackupRow(app: AppBackupInfo, selected: Boolean, index: Int, count: Int,
 }
 
 @Composable
-fun SavedBackupCard(record: BackupRecord, enabled: Boolean, onRestore: () -> Unit,
+fun SavedBackupCard(record: BackupRecord, selected: Boolean, enabled: Boolean,
+    onToggle: () -> Unit, onRestore: () -> Unit,
     onVerify: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit,
     modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -250,8 +252,13 @@ fun SavedBackupCard(record: BackupRecord, enabled: Boolean, onRestore: () -> Uni
         "${DateFormat.getMediumDateFormat(context).format(value)} · ${DateFormat.getTimeFormat(context).format(value)}"
     }
     var expanded by remember(record.id) { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val selectLabel = stringResource(R.string.select_named_backup, record.label, date)
+    val outline by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+        MaterialTheme.motionScheme.fastEffectsSpec(), label = "backup selection outline")
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer) {
+        color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(2.dp, outline)) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(20.dp),
             Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -268,8 +275,16 @@ fun SavedBackupCard(record: BackupRecord, enabled: Boolean, onRestore: () -> Uni
                     Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete_named_backup, record.label))
                 }
             }
-            Text(date, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onToggle()
+                }).semantics { contentDescription = selectLabel }.padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(date, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MetadataPill(backupSize(record.totalSize))
                 if (!record.isSystemData) MetadataPill(stringResource(R.string.backup_version, record.versionName ?: ""))

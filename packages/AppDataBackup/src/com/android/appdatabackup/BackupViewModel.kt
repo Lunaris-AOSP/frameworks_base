@@ -33,6 +33,7 @@ data class BackupUiState(
     val apps: List<AppBackupInfo> = emptyList(),
     val backups: List<BackupRecord> = emptyList(),
     val selected: Set<String> = emptySet(),
+    val selectedBackups: Set<String> = emptySet(),
     val loadingApps: Boolean = true,
     val loadingBackups: Boolean = true,
     val appsError: Boolean = false,
@@ -112,7 +113,11 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                     manager.getAvailableBackups(backupDir.absolutePath)
                         .sortedByDescending { it.timestampMs }
                 }
-                mutableState.update { it.copy(backups = backups, loadingBackups = false) }
+                val ids = backups.map { it.id }.toSet()
+                mutableState.update {
+                    it.copy(backups = backups, loadingBackups = false,
+                        selectedBackups = it.selectedBackups intersect ids)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Unable to load backups", e)
@@ -135,6 +140,33 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearSelection() {
         if (!state.value.busy) mutableState.update { it.copy(selected = emptySet()) }
+    }
+
+    fun toggleBackup(record: BackupRecord) {
+        if (state.value.busy) return
+        mutableState.update {
+            it.copy(selectedBackups = if (record.id in it.selectedBackups) it.selectedBackups - record.id
+                else it.selectedBackups - it.backups.filter { other -> other.packageName == record.packageName }
+                    .map { other -> other.id }.toSet() + record.id)
+        }
+    }
+
+    fun selectLatestBackups(records: List<BackupRecord>) {
+        if (state.value.busy) return
+        mutableState.update {
+            val chosen = it.backups.filter { record -> record.id in it.selectedBackups }
+                .map { record -> record.packageName }.toSet()
+            val latest = records.filter { record -> record.packageName !in chosen }
+                .groupBy { record -> record.packageName }.values.map { versions ->
+                    (versions.filter { record -> record.state == BackupRecord.STATE_OK }.ifEmpty { versions })
+                        .maxBy { record -> record.timestampMs }.id
+                }
+            it.copy(selectedBackups = it.selectedBackups + latest)
+        }
+    }
+
+    fun clearBackupSelection() {
+        if (!state.value.busy) mutableState.update { it.copy(selectedBackups = emptySet()) }
     }
 
     fun consumeMessage(message: String) {
@@ -185,36 +217,74 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun restore(record: BackupRecord, passphrase: String?) {
-        if (state.value.busy) return
-        val id = begin(if (record.isSystemData) R.string.system_restore_title else R.string.progress_restore_title,
-            R.string.progress_preparing, cancellable = true)
+    fun restore(records: List<BackupRecord>, passphrase: String?) {
+        if (state.value.busy || records.isEmpty()) return
+        val batch = records.size > 1
+        val systemOnly = records.all { it.isSystemData }
+        val id = begin(when {
+            systemOnly -> R.string.system_restore_title
+            batch -> R.string.progress_restore_many_title
+            else -> R.string.progress_restore_title
+        }, R.string.progress_preparing, cancellable = true)
         val callback = object : IRestoreProgressCallback.Stub() {
-            private var packageResult: BackupResult? = null
+            private val failed = mutableListOf<String>()
+            private var firstError: String? = null
+            private var note: String? = null
+
+            private fun find(pkg: String) = records.find { it.packageName == pkg || it.id == pkg }
 
             override fun onRestoreStarted(token: String, total: Int) = operationStarted(id, token) {
-                it.copy(total = total)
+                it.copy(total = total, progress = if (batch) 0f else null)
             }
 
             override fun onPackageRestoreStarted(token: String, pkg: String, idx: Int, total: Int) =
                 updateOperation(id) {
-                    it.copy(detail = text(if (record.isSystemData) R.string.progress_restoring_data
-                        else R.string.progress_installing, record.label))
+                    val record = find(pkg)
+                    it.copy(detail = text(if (record?.isSystemData == true) R.string.progress_restoring_data
+                        else R.string.progress_installing, record?.label ?: pkg))
                 }
 
             override fun onPackageDataRestoring(token: String, pkg: String) = updateOperation(id) {
-                it.copy(detail = text(R.string.progress_restoring_data, record.label))
+                it.copy(detail = text(R.string.progress_restoring_data, find(pkg)?.label ?: pkg))
             }
 
             override fun onPackageRestoreFinished(token: String, pkg: String, result: BackupResult) {
-                packageResult = result
-                updateOperation(id) { it.copy(completed = it.completed + 1) }
+                val record = find(pkg)
+                if (result.isSuccess) {
+                    if (result.message != "OK") note = result.message
+                } else {
+                    failed += record?.label ?: pkg
+                    if (firstError == null) firstError = result.message
+                }
+                updateOperation(id) {
+                    val done = it.completed + 1
+                    it.copy(completed = done,
+                        progress = if (batch) done.toFloat() / it.total.coerceAtLeast(1) else null)
+                }
+                if (result.isSuccess && record != null) deselectBackup(id, record.id)
             }
 
             override fun onRestoreFinished(token: String, result: BackupResult) {
-                complete(id, packageResult ?: result,
-                    if (record.isSystemData) R.string.system_restore_complete else R.string.restore_complete,
-                    reloadApps = !record.isSystemData)
+                val success = when {
+                    systemOnly -> R.string.system_restore_complete
+                    batch -> R.string.restore_many_complete
+                    else -> R.string.restore_complete
+                }
+                complete(id, if (batch) describeBatch(result, success) else result, success,
+                    reloadApps = !systemOnly)
+            }
+
+            private fun describeBatch(result: BackupResult, success: Int): BackupResult {
+                if (result.errorCode == BackupResult.ERROR_CANCELLED) return result
+                if (result.isSuccess) {
+                    return note?.let { BackupResult.ok(text(success) + " " + it) } ?: result
+                }
+                val shown = failed.take(MAX_FAILED_NAMES).joinToString()
+                val names = if (failed.size > MAX_FAILED_NAMES)
+                    text(R.string.restore_failed_more, shown, failed.size - MAX_FAILED_NAMES) else shown
+                val message = text(R.string.restore_failed_items, names, firstError.orEmpty()).trim()
+                return if (result.status == BackupResult.STATUS_PARTIAL) BackupResult.partial(message)
+                    else BackupResult.failure(result.errorCode, message)
             }
 
             override fun onRestoreCancelled(token: String) {
@@ -224,7 +294,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             try {
                 val token = withContext(Dispatchers.IO) {
-                    manager.restorePackages(listOf(record.id), record.backupDir, callback, passphrase)
+                    manager.restorePackages(records.map { it.id }, backupDir.absolutePath, callback, passphrase)
                 }
                 acceptToken(id, token)
             } catch (e: Exception) {
@@ -401,6 +471,12 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun deselectBackup(id: Int, backupId: String) {
+        viewModelScope.launch {
+            if (id == generation) mutableState.update { it.copy(selectedBackups = it.selectedBackups - backupId) }
+        }
+    }
+
     private fun operationStarted(id: Int, token: String, update: (BackupOperation) -> BackupOperation) {
         viewModelScope.launch {
             if (id != generation || !state.value.busy) return@launch
@@ -418,10 +494,10 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             val message = when {
                 result == null -> text(success)
                 result.isSuccess -> result.message?.takeIf { it != "OK" && it.isNotBlank() } ?: text(success)
-                state.value.operation?.cancelling == true || result.errorCode == BackupResult.ERROR_CANCELLED ->
-                    text(R.string.operation_cancelled)
                 result.status == BackupResult.STATUS_PARTIAL ->
                     text(R.string.operation_partial, result.message ?: text(R.string.operation_failed))
+                state.value.operation?.cancelling == true || result.errorCode == BackupResult.ERROR_CANCELLED ->
+                    text(R.string.operation_cancelled)
                 else -> text(R.string.operation_error, result.message ?: text(R.string.operation_failed))
             }
             finish(id, message)
@@ -448,5 +524,6 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val TAG = "AppDataBackupUI"
+        private const val MAX_FAILED_NAMES = 3
     }
 }
