@@ -43,6 +43,7 @@ fun SystemStatusIconsLegacy(
     isMicCameraIndicationEnabled: Boolean,
     isPrivacyChipEnabled: Boolean,
     isLocationIndicationEnabled: Boolean,
+    replacedSlots: Set<String>,
     modifier: Modifier = Modifier,
     showMobileIcons: Boolean = isSingleCarrier || !useExpandedFormat,
     /**
@@ -73,6 +74,7 @@ fun SystemStatusIconsLegacy(
     val isMicCameraIndicationEnabled by rememberUpdatedState(isMicCameraIndicationEnabled)
     val isPrivacyChipEnabled by rememberUpdatedState(isPrivacyChipEnabled)
     val isLocationIndicationEnabled by rememberUpdatedState(isLocationIndicationEnabled)
+    val replacedSlots by rememberUpdatedState(replacedSlots)
 
     val update =
         remember(
@@ -85,6 +87,7 @@ fun SystemStatusIconsLegacy(
         ) {
             { container: StatusIconContainer ->
                 container.setQsExpansionTransitioning(isTransitioning)
+                container.setReplacedSlots(replacedSlots)
 
                 if (showMobileIcons) {
                     container.removeIgnoredSlots(carrierIconSlots)

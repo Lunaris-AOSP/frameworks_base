@@ -587,7 +587,7 @@ private fun BatteryInfo(
     isHighlighted: Boolean = false,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    if (NewStatusBarIcons.isEnabled) {
+    if (NewStatusBarIcons.isEnabled || viewModel.isDuoEnabled) {
         BatteryWithEstimate(
             viewModelFactory = viewModel.batteryViewModelFactory,
             isDarkProvider = { viewModel.isShadeAreaDark },
@@ -769,6 +769,7 @@ private fun ContentScope.StatusIcons(
             isMicCameraIndicationEnabled = viewModel.isMicCameraIndicationEnabled,
             isPrivacyChipEnabled = viewModel.isPrivacyChipVisible,
             isLocationIndicationEnabled = viewModel.isLocationIndicationEnabled,
+            replacedSlots = viewModel.duoReplacedSlots,
             modifier = modifier,
             content = movableContent,
         )

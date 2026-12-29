@@ -113,6 +113,8 @@ import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWith
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithPercent
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.ShowPercentMode
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.ui.binder.DuoStatusIconBinder
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarIconBlockListBinder
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarTouchExclusionRegionBinder
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinder
@@ -129,8 +131,8 @@ import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collect
 
 /** Factory to simplify the dependency management for [StatusBarRoot] */
@@ -154,6 +156,7 @@ constructor(
     @DisplayAware private val homeStatusBarViewModelFactory: HomeStatusBarViewModelFactory,
     private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     private val axDynamicBarChipViewModel: AxDynamicBarChipViewModel,
+    private val duoStatusViewModel: DuoStatusViewModel,
 ) {
     fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
         val composeView = ComposeView(root.context)
@@ -179,6 +182,7 @@ constructor(
                         statusBarRegionSamplingViewModelFactory =
                             statusBarRegionSamplingViewModelFactory,
                         axDynamicBarChipViewModel = axDynamicBarChipViewModel,
+                        duoStatusViewModel = duoStatusViewModel,
                         onViewCreated = andThen,
                         modifier = Modifier.sysUiResTagContainer(),
                     )
@@ -219,6 +223,7 @@ fun StatusBarRoot(
     mediaViewModelFactory: MediaViewModel.Factory,
     statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     axDynamicBarChipViewModel: AxDynamicBarChipViewModel,
+    duoStatusViewModel: DuoStatusViewModel,
     onViewCreated: (ViewGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -259,6 +264,7 @@ fun StatusBarRoot(
             mediaViewModelFactory = mediaViewModelFactory,
             mediaHost = mediaHost,
             iconViewStore = iconViewStore,
+            duoStatusViewModel = duoStatusViewModel,
         )
         return
     }
@@ -399,13 +405,26 @@ fun StatusBarRoot(
                         statusBarViewModel.iconBlockList,
                         iconController,
                     )
+                    DuoStatusIconBinder.bindIconContainer(statusIconContainer, duoStatusViewModel)
 
                     if (NewStatusBarIcons.isEnabled) {
-                        addBatteryComposable(phoneStatusBarView, statusBarViewModel)
+                        addBatteryComposable(
+                            phoneStatusBarView,
+                            statusBarViewModel,
+                            duoStatusViewModel,
+                        )
                         // Also adjust the paddings :)
                         SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
                             phoneStatusBarView.requireViewById(R.id.statusIcons)
                         )
+                    } else {
+                        DuoStatusIconBinder.bindClassicBattery(
+                            phoneStatusBarView.requireViewById(R.id.battery),
+                            duoStatusViewModel,
+                            statusBarViewModel.unifiedBatteryViewModel,
+                        ) {
+                            statusBarViewModel.areaDark
+                        }
                     }
                 }
 
@@ -609,6 +628,7 @@ private const val SLOT_BATTERY = "battery"
 private fun addBatteryComposable(
     phoneStatusBarView: PhoneStatusBarView,
     statusBarViewModel: HomeStatusBarViewModel,
+    duoStatusViewModel: DuoStatusViewModel,
 ) {
     val batteryComposeView =
         ComposeView(phoneStatusBarView.context).apply {
@@ -644,8 +664,9 @@ private fun addBatteryComposable(
     }
 
     batteryComposeView.repeatWhenAttached {
-        statusBarViewModel.iconBlockList
-            .map { blocked -> blocked.contains(SLOT_BATTERY) }
+        combine(statusBarViewModel.iconBlockList, duoStatusViewModel.isEnabled) { blocked, isDuo ->
+                blocked.contains(SLOT_BATTERY) && !isDuo
+            }
             .distinctUntilChanged()
             .collect { isBlocked ->
                 batteryComposeView.visibility = if (isBlocked) View.GONE else View.VISIBLE

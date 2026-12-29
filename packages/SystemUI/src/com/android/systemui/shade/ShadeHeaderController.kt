@@ -88,6 +88,8 @@ import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWith
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.ShowPercentMode
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryNextToPercentViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.ui.binder.DuoStatusIconBinder
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper
 import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.policy.ConfigurationController
@@ -137,6 +139,7 @@ constructor(
     private val activityStarter: ActivityStarter,
     private val statusOverlayHoverListenerFactory: StatusOverlayHoverListenerFactory,
     private val tunerService: TunerService,
+    private val duoStatusViewModel: DuoStatusViewModel,
 ) : ViewController<View>(header), Dumpable, Tunable {
 
     private val statusBarContentInsetsProvider
@@ -403,6 +406,7 @@ constructor(
 
         iconManager = tintedIconManagerFactory.create(iconContainer, StatusBarLocation.QS)
         iconManager.setTint(fgColor, bgColor)
+        DuoStatusIconBinder.bindIconContainer(iconContainer, duoStatusViewModel)
 
         if (!NewStatusBarIcons.isEnabled) {
             batteryMeterViewController.init()
@@ -416,6 +420,16 @@ constructor(
                 bgColor, /* background */
                 fgColor, /* single tone (current default) */
             )
+
+            DuoStatusIconBinder.bindClassicBattery(
+                    batteryIcon,
+                    duoStatusViewModel,
+                    unifiedBatteryViewModelFactory,
+                ) {
+                    val dark = isSystemInDarkTheme()
+                    IsAreaDark { dark }
+                }
+                .setOnClickListener { launchBatteryActivity() }
         } else {
             // Configure the correct margins for the system icon container
             val statusIcons = mView.requireViewById<AlphaOptimizedLinearLayout>(R.id.statusIcons)

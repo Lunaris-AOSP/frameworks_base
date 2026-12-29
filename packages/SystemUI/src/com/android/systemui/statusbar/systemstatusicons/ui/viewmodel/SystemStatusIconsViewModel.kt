@@ -20,6 +20,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.NextAlarmIconViewModel
@@ -41,7 +42,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -55,6 +56,7 @@ class SystemStatusIconsViewModel
 constructor(
     @Assisted context: Context,
     orderedIconSlotNamesInteractor: OrderedIconSlotNamesInteractor,
+    duoStatusViewModel: DuoStatusViewModel,
     airplaneModeIconViewModelFactory: AirplaneModeIconViewModel.Factory,
     bluetoothIconViewModelFactory: BluetoothIconViewModel.Factory,
     connectedDisplayIconViewModelFactory: ConnectedDisplayIconViewModel.Factory,
@@ -122,8 +124,13 @@ constructor(
             traceName = "iconViewModels",
             initialValue = emptyList(),
             source =
-                orderedIconSlotNamesInteractor.orderedIconSlotNames.map { slotNames ->
-                    sortViewModelsBySlotNames(slotNames.toSet())
+                combine(
+                    orderedIconSlotNamesInteractor.orderedIconSlotNames,
+                    duoStatusViewModel.replacedSlots,
+                ) { slotNames, replacedSlots ->
+                    sortViewModelsBySlotNames(slotNames.toSet()).filter {
+                        it.slotName !in replacedSlots
+                    }
                 },
         )
 

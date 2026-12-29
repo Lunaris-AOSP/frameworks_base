@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
 
 @Composable
 fun BatteryWithEstimate(
@@ -55,11 +56,16 @@ fun BatteryWithEstimate(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showIcon) {
-            UnifiedBattery(
-                viewModel = viewModel,
-                isDarkProvider = isDarkProvider,
-                modifier = Modifier.height(batteryHeight).align(Alignment.CenterVertically),
-            )
+            val duo = viewModel.duoStatus
+            if (duo != null) {
+                DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
+            } else {
+                UnifiedBattery(
+                    viewModel = viewModel,
+                    isDarkProvider = isDarkProvider,
+                    modifier = Modifier.height(batteryHeight).align(Alignment.CenterVertically),
+                )
+            }
         }
         if (showEstimate) {
             viewModel.batteryTimeRemainingEstimate?.let {

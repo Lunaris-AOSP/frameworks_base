@@ -41,6 +41,8 @@ import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryNextToPercentViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStyle
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
 
 enum class ShowPercentMode {
     Always,
@@ -99,19 +101,26 @@ fun BatteryWithChargeStatus(
             }
         }
 
-        BatteryCanvas(
-            path = path,
-            innerWidth = viewModel.innerWidth,
-            innerHeight = viewModel.innerHeight,
-            glyphs = viewModel.glyphList,
-            level = viewModel.level,
-            isFull = viewModel.isFull,
-            colorsProvider = colorProvider,
-            modifier =
-                Modifier.height(batteryHeight).align(Alignment.CenterVertically).wrapContentWidth(),
-            contentDescription = viewModel.contentDescription.load() ?: "",
-        )
-        if (shouldShowPercent(showPercentMode, viewModel)) {
+        val duo = viewModel.duoStatus
+        if (duo != null) {
+            DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
+        } else {
+            BatteryCanvas(
+                path = path,
+                innerWidth = viewModel.innerWidth,
+                innerHeight = viewModel.innerHeight,
+                glyphs = viewModel.glyphList,
+                level = viewModel.level,
+                isFull = viewModel.isFull,
+                colorsProvider = colorProvider,
+                modifier =
+                    Modifier.height(batteryHeight)
+                        .align(Alignment.CenterVertically)
+                        .wrapContentWidth(),
+                contentDescription = viewModel.contentDescription.load() ?: "",
+            )
+        }
+        if (duo?.style != DuoStyle.Pill && shouldShowPercent(showPercentMode, viewModel)) {
             // The text can just use the Default.fill color, since we don't want to colorize it
             val colorProducer = {
                 if (isDarkProvider().isDarkTheme(bounds)) {

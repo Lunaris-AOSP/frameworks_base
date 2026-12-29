@@ -729,6 +729,7 @@ private fun AxStatusIcons(
             isMicCameraIndicationEnabled = viewModel.isMicCameraIndicationEnabled,
             isPrivacyChipEnabled = viewModel.isPrivacyChipVisible,
             isLocationIndicationEnabled = viewModel.isLocationIndicationEnabled,
+            replacedSlots = viewModel.duoReplacedSlots,
             showMobileIcons = showMobileIcons,
             modifier = iconModifier,
             content = movableContent,
@@ -1217,7 +1218,7 @@ private fun AxBatteryInfo(
             modifier.miuiQsHeaderMotion()
         }
 
-    if (NewStatusBarIcons.isEnabled) {
+    if (NewStatusBarIcons.isEnabled || viewModel.isDuoEnabled) {
         val useDarkTheme = iconTint?.let { it.luminance() > 0.5f }
         val staticAreaDark =
             remember(useDarkTheme) {
