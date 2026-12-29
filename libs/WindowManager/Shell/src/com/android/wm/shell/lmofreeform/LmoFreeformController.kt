@@ -38,6 +38,8 @@ import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayImeController
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.common.TaskStackListenerCallback
+import com.android.wm.shell.common.TaskStackListenerImpl
 import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.sysui.ConfigurationChangeListener
 import com.android.wm.shell.sysui.ShellController
@@ -56,12 +58,13 @@ class LmoFreeformController(
     private val transitions: Transitions,
     val displayController: DisplayController,
     private val displayImeController: DisplayImeController,
+    private val taskStackListener: TaskStackListenerImpl,
     val mainExecutor: ShellExecutor,
     private val bgExecutor: ShellExecutor,
     private val splitScreenController: Lazy<Optional<SplitScreenController>>,
 ) : Transitions.TransitionHandler, Transitions.TransitionObserver,
     DisplayChangeController.OnDisplayChangingListener, ConfigurationChangeListener,
-    DisplayImeController.ImePositionProcessor {
+    DisplayImeController.ImePositionProcessor, TaskStackListenerCallback {
 
     enum class Action { OPEN, BOUNDS, CLOSE, MINIMIZE, TO_RECENTS, RESTORE, FULLSCREEN, TASK_GONE }
 
@@ -119,6 +122,7 @@ class LmoFreeformController(
         transitions.registerObserver(this)
         displayController.addDisplayChangingController(this)
         displayImeController.addPositionProcessor(this)
+        taskStackListener.addListener(this)
         shellController.addConfigurationChangeListener(this)
         placements.preload()
         registerWithSystem()
@@ -157,6 +161,15 @@ class LmoFreeformController(
         val window = LmoFreeformWindow(this, request)
         windows.add(window)
         window.create()
+    }
+
+    override fun onActivityRestartAttempt(
+        task: RunningTaskInfo,
+        homeTaskVisible: Boolean,
+        clearedTask: Boolean,
+        wasVisible: Boolean,
+    ) {
+        windows.firstOrNull { it.hasTask(task.taskId) }?.restore()
     }
 
     fun onWindowReleased(window: LmoFreeformWindow) {

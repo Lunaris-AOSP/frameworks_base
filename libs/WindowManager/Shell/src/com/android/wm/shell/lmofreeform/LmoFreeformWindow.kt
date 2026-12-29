@@ -130,11 +130,13 @@ class LmoFreeformWindow(
         if (state == State.CLOSING || state == State.RELEASED || state == State.FULLSCREEN) {
             return false
         }
-        if (other.taskId != INVALID_TASK_ID && leaves.any { it.taskId == other.taskId }) {
+        if (other.taskId != INVALID_TASK_ID && hasTask(other.taskId)) {
             return true
         }
         return other.freeformId == request.freeformId
     }
+
+    fun hasTask(taskId: Int): Boolean = leaves.any { it.taskId == taskId }
 
     fun create() {
         val layout = controller.displayLayout()

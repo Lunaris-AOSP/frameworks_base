@@ -2092,12 +2092,13 @@ public abstract class WMShellModule {
             Transitions transitions,
             DisplayController displayController,
             DisplayImeController displayImeController,
+            TaskStackListenerImpl taskStackListener,
             @ShellMainThread ShellExecutor mainExecutor,
             @ShellBackgroundThread ShellExecutor bgExecutor,
             Lazy<Optional<SplitScreenController>> splitScreenController) {
         return new LmoFreeformController(context, shellInit, shellController, shellTaskOrganizer,
-                transitions, displayController, displayImeController, mainExecutor, bgExecutor,
-                splitScreenController);
+                transitions, displayController, displayImeController, taskStackListener,
+                mainExecutor, bgExecutor, splitScreenController);
     }
 
     //

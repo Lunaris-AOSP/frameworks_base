@@ -31,6 +31,7 @@ import static android.app.ActivityManager.isStartResultSuccessful;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.PendingIntent.FLAG_CANCEL_CURRENT;
 import static android.app.PendingIntent.FLAG_ONE_SHOT;
+import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK;
@@ -1726,7 +1727,15 @@ class ActivityStarter {
             return;
         }
 
-        if (result == START_TASK_TO_FRONT || result == START_DELIVERED_TO_TOP) {
+        boolean notifyRestartAttempt =
+                result == START_TASK_TO_FRONT || result == START_DELIVERED_TO_TOP;
+        final Task rootTask = targetTask.getRootTask();
+        if (rootTask != targetTask && rootTask.mCreatedByOrganizer && rootTask.isForceHidden()
+                && rootTask.getWindowingMode() == WINDOWING_MODE_MULTI_WINDOW) {
+            notifyRestartAttempt = (notifyRestartAttempt || result == START_SUCCESS)
+                    && !avoidMoveToFront();
+        }
+        if (notifyRestartAttempt) {
             // The activity was already running so it wasn't started, but either brought to the
             // front or the new intent was delivered to it since it was already in front. Notify
             // anyone interested in this piece of information.
