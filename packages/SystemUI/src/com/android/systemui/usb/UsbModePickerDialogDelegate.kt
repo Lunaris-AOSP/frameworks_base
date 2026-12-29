@@ -28,6 +28,7 @@ import android.os.Handler
 import android.os.HandlerExecutor
 import android.os.UserHandle
 import android.os.UserManager
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
@@ -126,7 +127,17 @@ class UsbModePickerDialogDelegate @Inject constructor(
         showDialog(usbManager.currentFunctions)
     }
 
+    private fun isPickerDisabled(): Boolean =
+        Settings.System.getIntForUser(
+            context.contentResolver,
+            KEY_DISABLE_USB_MODE_PICKER,
+            0,
+            UserHandle.USER_CURRENT,
+        ) != 0
+
     private fun showDialog(functions: Long) {
+        if (isPickerDisabled()) return
+
         currentDialog?.dismiss()
 
         val modes = buildModeList(functions)
@@ -297,6 +308,7 @@ class UsbModePickerDialogDelegate @Inject constructor(
 
     companion object {
         private const val UNLOCK_SHOW_DELAY_MS = 500L
+        private const val KEY_DISABLE_USB_MODE_PICKER = "disable_usb_mode_picker"
 
         private val USB_MODES = listOf(
             UsbModeItem(UsbManager.FUNCTION_MTP, R.string.usb_mode_file_transfer, Icons.Outlined.SwapVert, false),
