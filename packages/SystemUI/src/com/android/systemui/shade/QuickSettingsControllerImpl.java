@@ -1398,8 +1398,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void updateNotificationStackVisibility() {
         if (isMistQsEnabled()) {
-            boolean qsPanelOpen = mBarState == StatusBarState.SHADE
-                    && (getFullyExpanded() || (isMistSeparateShade() && getExpanded()));
+            boolean qsPanelOpen = (mBarState == StatusBarState.SHADE && getFullyExpanded())
+                    || (getExpanded() && isMistSeparateShade());
             mNotificationStackScrollLayoutController.setQuickQsHidden(
                     !mSplitShadeEnabled && (isExpandImmediate() || qsPanelOpen));
         }
