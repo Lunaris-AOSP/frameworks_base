@@ -100,6 +100,9 @@ public class BatteryMeterView extends LinearLayout implements DarkReceiver {
 
     private BatteryEstimateFetcher mBatteryEstimateFetcher;
 
+    private boolean mIsReplaced;
+    private int mRequestedVisibility;
+
     // for NewStatusBarIcons. The unified battery icon can show percent inside
     @Nullable private BatteryLayersDrawable mUnifiedBattery;
     private BatteryColors mUnifiedBatteryColors = BatteryColors.LIGHT_THEME_COLORS;
@@ -188,6 +191,24 @@ public class BatteryMeterView extends LinearLayout implements DarkReceiver {
         transition.setAnimator(LayoutTransition.CHANGING, null);
 
         setLayoutTransition(transition);
+    }
+
+    public void setReplaced(boolean isReplaced) {
+        if (mIsReplaced == isReplaced) return;
+        if (isReplaced) {
+            mRequestedVisibility = getVisibility();
+        }
+        mIsReplaced = isReplaced;
+        super.setVisibility(isReplaced ? GONE : mRequestedVisibility);
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        if (mIsReplaced) {
+            mRequestedVisibility = visibility;
+        } else {
+            super.setVisibility(visibility);
+        }
     }
 
     public void setForceShowPercent(boolean show) {

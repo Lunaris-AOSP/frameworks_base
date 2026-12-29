@@ -41,7 +41,9 @@ import com.android.systemui.statusbar.notification.stack.ViewState;
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A container for Status bar system icons. Limits the number of system icons and handles overflow
@@ -75,6 +77,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     private ArrayList<View> mMeasureViews = new ArrayList<>();
     // Any ignored icon will never be added as a child
     private ArrayList<String> mIgnoredSlots = new ArrayList<>();
+    private Set<String> mReplacedSlots = Collections.emptySet();
 
     private Configuration mConfiguration;
 
@@ -162,8 +165,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         // Collect all of the views which want to be laid out
         for (int i = 0; i < count; i++) {
             StatusIconDisplayable icon = (StatusIconDisplayable) getChildAt(i);
-            if (icon.isIconVisible() && !icon.isIconBlocked()
-                    && !mIgnoredSlots.contains(icon.getSlot())) {
+            if (icon.isIconVisible() && !icon.isIconBlocked() && !isSlotHidden(icon.getSlot())) {
                 mMeasureViews.add((View) icon);
             }
         }
@@ -317,6 +319,17 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         }
     }
 
+    public void setReplacedSlots(Set<String> slots) {
+        if (!mReplacedSlots.equals(slots)) {
+            mReplacedSlots = slots;
+            requestLayout();
+        }
+    }
+
+    private boolean isSlotHidden(String slot) {
+        return mIgnoredSlots.contains(slot) || mReplacedSlots.contains(slot);
+    }
+
     /**
      * Layout is happening from end -> start
      */
@@ -337,7 +350,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             StatusIconState childState = getViewStateFromChild(child);
 
             if (!iconView.isIconVisible() || iconView.isIconBlocked()
-                    || mIgnoredSlots.contains(iconView.getSlot())) {
+                    || isSlotHidden(iconView.getSlot())) {
                 childState.visibleState = STATE_HIDDEN;
                 if (DEBUG) Log.d(TAG, "skipping child (" + iconView.getSlot() + ") not visible");
                 continue;

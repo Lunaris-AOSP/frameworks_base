@@ -41,6 +41,8 @@ import com.android.systemui.statusbar.pipeline.battery.domain.interactor.Battery
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryFrame
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryGlyph
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.text.NumberFormat
@@ -57,8 +59,12 @@ sealed class BatteryViewModel(
     val interactor: BatteryInteractor,
     shouldShowPercent: Flow<Boolean>,
     @Application private val context: Context,
+    duoStatusViewModel: DuoStatusViewModel,
 ) : ExclusiveActivatable() {
     protected val hydrator: Hydrator = Hydrator("BatteryViewModel.hydrator")
+
+    val duoStatus: DuoStatusModel? by
+        hydrator.hydratedStateOf(traceName = "duoStatus", source = duoStatusViewModel.status)
 
     val batteryFrame = BatteryFrame.pathSpec
     val innerWidth = BatteryFrame.innerWidth
@@ -323,11 +329,16 @@ sealed class BatteryViewModel(
     /** View model that shows the percentage based on the percent setting */
     class BasedOnUserSetting
     @AssistedInject
-    constructor(interactor: BatteryInteractor, @Application context: Context) :
+    constructor(
+        interactor: BatteryInteractor,
+        @Application context: Context,
+        duoStatusViewModel: DuoStatusViewModel,
+    ) :
         BatteryViewModel(
             interactor = interactor,
             shouldShowPercent = interactor.showPercentInsideIcon,
             context = context,
+            duoStatusViewModel = duoStatusViewModel,
         ) {
 
         @AssistedFactory
@@ -342,7 +353,11 @@ sealed class BatteryViewModel(
      */
     class ShowPercentWhenChargingOrSetting
     @AssistedInject
-    constructor(interactor: BatteryInteractor, @Application context: Context) :
+    constructor(
+        interactor: BatteryInteractor,
+        @Application context: Context,
+        duoStatusViewModel: DuoStatusViewModel,
+    ) :
         BatteryViewModel(
             interactor = interactor,
             shouldShowPercent =
@@ -352,6 +367,7 @@ sealed class BatteryViewModel(
                     charging || settingEnabled
                 },
             context = context,
+            duoStatusViewModel = duoStatusViewModel,
         ) {
 
         @AssistedFactory
@@ -363,11 +379,16 @@ sealed class BatteryViewModel(
     /** BatteryViewModel that always shows the percentage */
     class AlwaysShowPercent
     @AssistedInject
-    constructor(interactor: BatteryInteractor, @Application context: Context) :
+    constructor(
+        interactor: BatteryInteractor,
+        @Application context: Context,
+        duoStatusViewModel: DuoStatusViewModel,
+    ) :
         BatteryViewModel(
             interactor = interactor,
             shouldShowPercent = flowOf(true),
             context = context,
+            duoStatusViewModel = duoStatusViewModel,
         ) {
 
         @AssistedFactory
@@ -386,6 +407,14 @@ sealed class BatteryViewModel(
                 (13 * getScaleFactor(context)).sp
             } else {
                 13.sp
+            }
+        }
+
+        fun getDuoStatusHeight(context: Context): TextUnit {
+            return if (StatusBarConnectedDisplays.isEnabled) {
+                (20 * getScaleFactor(context)).sp
+            } else {
+                20.sp
             }
         }
 
@@ -438,8 +467,17 @@ sealed class BatteryViewModel(
  */
 class BatteryNextToPercentViewModel
 @AssistedInject
-constructor(interactor: BatteryInteractor, @Application context: Context) :
-    BatteryViewModel(interactor = interactor, shouldShowPercent = flowOf(true), context = context) {
+constructor(
+    interactor: BatteryInteractor,
+    @Application context: Context,
+    duoStatusViewModel: DuoStatusViewModel,
+) :
+    BatteryViewModel(
+        interactor = interactor,
+        shouldShowPercent = flowOf(true),
+        context = context,
+        duoStatusViewModel = duoStatusViewModel,
+    ) {
 
     private val _attributionAsList: Flow<List<BatteryGlyph>> =
         attributionGlyph.map { it?.let { listOf(it) } ?: emptyList() }

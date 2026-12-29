@@ -39,6 +39,8 @@ import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRe
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.ColorProfile
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStyle
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
 
 @Composable
 fun BatteryWithPercent(
@@ -60,6 +62,7 @@ fun BatteryWithPercent(
 
     var bounds by remember { mutableStateOf(Rect()) }
 
+    val duo = viewModel.duoStatus
     val colorProfile = viewModel.colorProfile
     val colorProducer = {
         if (isDarkProvider().isDarkTheme(bounds)) colorProfile.dark.fill
@@ -75,7 +78,9 @@ fun BatteryWithPercent(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (viewModel.batteryIconStyle != BatteryRepository.ICON_STYLE_TEXT) {
+        if (duo != null) {
+            DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
+        } else if (viewModel.batteryIconStyle != BatteryRepository.ICON_STYLE_TEXT) {
             UnifiedBattery(
                 viewModel = viewModel,
                 isDarkProvider = isDarkProvider,
@@ -83,7 +88,7 @@ fun BatteryWithPercent(
             )
         }
 
-        if (showPercent) {
+        if (showPercent && duo?.style != DuoStyle.Pill) {
             viewModel.batteryPercent?.let {
                 BasicText(
                     text = it,
@@ -94,7 +99,7 @@ fun BatteryWithPercent(
             }
         }
 
-        if (viewModel.shouldShowBoltInTextMode) {
+        if (duo == null && viewModel.shouldShowBoltInTextMode) {
             BasicText(
                 text = "\u26A1",
                 color = colorProducer,

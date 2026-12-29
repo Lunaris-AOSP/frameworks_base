@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.clock.ui.composable.ClockLegacy
 import com.android.systemui.clock.ui.viewmodel.AmPmStyle
 import com.android.systemui.clock.ui.viewmodel.ClockViewModel
@@ -62,6 +63,8 @@ import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBattery
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
@@ -87,6 +90,7 @@ fun DesktopStatusBar(
     mediaViewModelFactory: MediaViewModel.Factory,
     mediaHost: MediaHost,
     iconViewStore: NotificationIconContainerViewBinder.IconViewStore?,
+    duoStatusViewModel: DuoStatusViewModel,
     modifier: Modifier = Modifier,
 ) {
     // TODO(433589833): Update padding values to match UX specs.
@@ -146,6 +150,7 @@ fun DesktopStatusBar(
                 viewModel = viewModel,
                 statusBarIconController = statusBarIconController,
                 iconManagerFactory = iconManagerFactory,
+                duoStatusViewModel = duoStatusViewModel,
             )
         }
     }
@@ -190,6 +195,7 @@ private fun QuickSettingsChip(
     viewModel: HomeStatusBarViewModel,
     statusBarIconController: StatusBarIconController,
     iconManagerFactory: TintedIconManager.Factory,
+    duoStatusViewModel: DuoStatusViewModel,
     modifier: Modifier = Modifier,
 ) {
     val chipHighlightModel =
@@ -233,6 +239,7 @@ private fun QuickSettingsChip(
 
             val movableContent =
                 remember(iconManager) { movableSystemStatusIconsLegacyAndroidView(iconManager) }
+            val replacedSlots by duoStatusViewModel.replacedSlots.collectAsStateWithLifecycle()
 
             WithAdaptiveTint(
                 isHighlighted = viewModel.isQuickSettingsChipHighlighted,
@@ -250,6 +257,7 @@ private fun QuickSettingsChip(
                     isPrivacyChipEnabled = true,
                     isTransitioning = false,
                     isLocationIndicationEnabled = true,
+                    replacedSlots = replacedSlots,
                     content = movableContent,
                 )
             }
@@ -259,14 +267,24 @@ private fun QuickSettingsChip(
             with(LocalDensity.current) {
                 BatteryViewModel.getStatusBarBatteryHeight(LocalContext.current).toDp()
             }
-        UnifiedBattery(
-            viewModel =
-                rememberViewModel("DesktopStatusBar.BatteryViewModel") {
-                    viewModel.unifiedBatteryViewModel.create()
-                },
-            isDarkProvider = { viewModel.areaDark },
-            modifier = Modifier.height(batteryHeight),
-        )
+        val batteryViewModel =
+            rememberViewModel("DesktopStatusBar.BatteryViewModel") {
+                viewModel.unifiedBatteryViewModel.create()
+            }
+        val duo = batteryViewModel.duoStatus
+        if (duo != null) {
+            DuoStatusIcon(
+                viewModel = batteryViewModel,
+                duo = duo,
+                isDarkProvider = { viewModel.areaDark },
+            )
+        } else {
+            UnifiedBattery(
+                viewModel = batteryViewModel,
+                isDarkProvider = { viewModel.areaDark },
+                modifier = Modifier.height(batteryHeight),
+            )
+        }
     }
 }
 

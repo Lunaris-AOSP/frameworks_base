@@ -92,6 +92,8 @@ import com.android.systemui.statusbar.pipeline.battery.ui.binder.UnifiedBatteryV
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.ShowPercentMode;
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryNextToPercentViewModel;
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel;
+import com.android.systemui.statusbar.pipeline.duo.ui.binder.DuoStatusIconBinder;
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel;
 import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper;
 import com.android.systemui.statusbar.policy.BatteryController;
 import com.android.systemui.statusbar.policy.ConfigurationController;
@@ -185,6 +187,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private final TunerService mTunerService;
     private final AxDynamicBarChipViewModel mAxDynamicBarChipViewModel;
     private final KeyguardDynamicIslandViewBinder mDynamicIslandViewBinder;
+    private final DuoStatusViewModel mDuoStatusViewModel;
 
     @Nullable private ComposeView mBatteryComposeView;
     private ViewGroup mSystemIconsContainer;
@@ -412,7 +415,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             KeyguardInteractor keyguardInteractor,
             TunerService tunerService,
             AxDynamicBarChipViewModel axDynamicBarChipViewModel,
-            KeyguardDynamicIslandViewBinder dynamicIslandViewBinder
+            KeyguardDynamicIslandViewBinder dynamicIslandViewBinder,
+            DuoStatusViewModel duoStatusViewModel
     ) {
         super(view);
         mCoroutineDispatcher = dispatcher;
@@ -452,6 +456,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mTunerService = tunerService;
         mAxDynamicBarChipViewModel = axDynamicBarChipViewModel;
         mDynamicIslandViewBinder = dynamicIslandViewBinder;
+        mDuoStatusViewModel = duoStatusViewModel;
 
         mFirstBypassAttempt = mKeyguardBypassController.getBypassEnabled();
         if (!SceneContainerFlag.isEnabled()) {
@@ -487,8 +492,15 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         super.onInit();
         mCarrierTextController.init();
         mDynamicIslandViewBinder.bind(mView);
+        DuoStatusIconBinder.bindIconContainer(
+                mView.findViewById(R.id.statusIcons), mDuoStatusViewModel);
         if (!NewStatusBarIcons.isEnabled()) {
             mBatteryMeterViewController.init();
+            DuoStatusIconBinder.bindClassicBattery(
+                    mView.findViewById(R.id.battery),
+                    mDuoStatusViewModel,
+                    mBatteryViewModel,
+                    DarkIconInteractor.toIsAreaDark(mView.darkChangeFlow()));
         }
         if (isMigrationEnabled()) {
             KeyguardStatusBarViewBinder.bind(mView, mKeyguardStatusBarViewModel);
