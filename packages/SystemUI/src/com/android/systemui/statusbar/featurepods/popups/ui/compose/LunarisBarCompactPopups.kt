@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
@@ -126,6 +128,8 @@ internal fun LunarisBarCompactMediaPopup(
     val playPauseAction = model.transportActions?.playOrPause ?: model.playOrPause
     val nextAction = model.transportActions?.nextOrCustom ?: model.nextAction
     val showSlider = settings.isSliderVisible && model.durationMs > 0L
+    val morphGlow =
+        morph && settings.morphMediaStyle == LunarisBarSettings.MORPH_MEDIA_STYLE_GLOW
     val styled = !morph && !state.alternativeMedia
     val artShape =
         if (styled) lunarisBarIconShape(settings.artworkShape)
@@ -136,7 +140,18 @@ internal fun LunarisBarCompactMediaPopup(
     }
 
     Box(Modifier.fillMaxWidth()) {
-        if (styled && artwork != null && settings.mediaBackground in 1..2) {
+        if (morphGlow) {
+            val darkSurface = colors.surface.luminance() <= 0.5f
+            LunarisBarMorphMediaGlow(
+                artwork = artwork ?: (model.appIcon as? IconModel.Loaded)?.drawable,
+                trackKey = "${model.packageName}\u0000${model.songName}\u0000${model.artistName}",
+                isPlaying = model.isPlaying,
+                reducedMotion = settings.isReducedMotion,
+                darkSurface = darkSurface,
+                fallbackColor = if (darkSurface) Color.White else colors.accent,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else if (styled && artwork != null && settings.mediaBackground in 1..2) {
             AndroidView(
                 factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
                 update = { it.setImageDrawable(artwork) },

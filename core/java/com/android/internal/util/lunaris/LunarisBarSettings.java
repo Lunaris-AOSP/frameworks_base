@@ -45,6 +45,8 @@ public final class LunarisBarSettings {
             "status_bar_dynamic_island_alternative_flashlight";
     public static final int ANIMATION_STYLE_COLOR_OS = 2;
     public static final int ANIMATION_STYLE_MORPH = 3;
+    public static final int MORPH_MEDIA_STYLE_STANDARD = 0;
+    public static final int MORPH_MEDIA_STYLE_GLOW = 1;
     public static final int MAX_CARDS = 24;
     public static final int WIDGET_HOST_ID = 0x4c424152;
     public static final String WIDGET_PICKER_ACTION =
@@ -257,6 +259,9 @@ public final class LunarisBarSettings {
     public boolean isCompanionEnabled() { return enabled("companion", true); }
     public boolean isAlwaysVisible() { return enabled("always_visible", false); }
     public int getMediaBackground() { return integer("media_background", 2, 0, 4); }
+    public int getMorphMediaStyle() {
+        return integer("morph_media_style", MORPH_MEDIA_STYLE_STANDARD, 0, MORPH_MEDIA_STYLE_GLOW);
+    }
     public int getArtworkShape() { return integer("artwork_shape", 4, 0, 31); }
     public int getPlayerIcon() { return integer("player_icon", 0, 0, 2); }
     public boolean isArtworkRotating() { return enabled("rotate_artwork", true); }
