@@ -31,6 +31,7 @@ import com.android.keyguard.CarrierTextManager
 import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
+import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.classifier.domain.interactor.runIfNotFalseTap
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
@@ -137,6 +138,10 @@ constructor(
 
     fun onModeLongClick(mode: ModeTileViewModel) {
         falsingInteractor.runIfNotFalseTap { mode.onLongClick() }
+    }
+
+    fun registerTileSideSwipe() {
+        falsingInteractor.isFalseTouch(Classifier.QS_SWIPE_SIDE)
     }
 
     private val hydrator = Hydrator("AxQsViewModel")

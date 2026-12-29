@@ -22,10 +22,17 @@ internal class QsTilePanelSwipeGesture(private val touchSlop: Float) {
     private var downX = 0f
     private var downY = 0f
     private var startedOnTilePager = false
+    private var hasTilePages = false
     private var canSwipeFromTiles = false
     private var directionResolved = false
 
     var disallowParentIntercept: Boolean? = null
+        private set
+
+    var isHorizontal: Boolean = false
+        private set
+
+    var disallowedOnDown: Boolean = false
         private set
 
     fun onDown(x: Float, y: Float) {
@@ -34,27 +41,45 @@ internal class QsTilePanelSwipeGesture(private val touchSlop: Float) {
         downY = y
     }
 
-    fun onTilePagerDown(canSwipeToNotifications: Boolean) {
+    fun onTilePagerDown(canSwipeToNotifications: Boolean, hasMultiplePages: Boolean) {
         startedOnTilePager = true
         canSwipeFromTiles = canSwipeToNotifications
+        hasTilePages = hasMultiplePages
     }
 
-    fun onMove(x: Float, y: Float) {
+    fun shouldDisallowInterceptOnDown(allowPanelSwipe: Boolean): Boolean {
+        val disallow =
+            startedOnTilePager && hasTilePages && (!allowPanelSwipe || !canSwipeFromTiles)
+        disallowedOnDown = disallow
+        return disallow
+    }
+
+    fun onMove(x: Float, y: Float, allowPanelSwipe: Boolean) {
         if (!startedOnTilePager || directionResolved) return
         val dx = x - downX
         val dy = y - downY
+        val horizontalRatio = if (allowPanelSwipe) 1.5f else 1f
         if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
             directionResolved = true
-        } else if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
+        } else if (abs(dx) > touchSlop && abs(dx) > abs(dy) * horizontalRatio) {
             directionResolved = true
-            disallowParentIntercept = !(canSwipeFromTiles && dx > 0f)
+            isHorizontal = true
+            disallowParentIntercept =
+                if (allowPanelSwipe) {
+                    !(canSwipeFromTiles && dx > 0f)
+                } else {
+                    hasTilePages
+                }
         }
     }
 
     fun reset() {
         startedOnTilePager = false
+        hasTilePages = false
         canSwipeFromTiles = false
         directionResolved = false
         disallowParentIntercept = null
+        isHorizontal = false
+        disallowedOnDown = false
     }
 }
