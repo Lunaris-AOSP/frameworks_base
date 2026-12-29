@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel
 import android.app.ActivityManager
 import android.content.Context
 import android.text.format.DateUtils
+import android.view.View
 import androidx.annotation.DrawableRes
 import com.android.internal.jank.Cuj
 import com.android.systemui.animation.DialogCuj
@@ -30,6 +31,8 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.res.R
+import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
+import com.android.systemui.screenrecord.ScreenRecordToolbarController
 import com.android.systemui.screenrecord.data.model.ScreenRecordModel.Starting.Companion.toCountdownSeconds
 import com.android.systemui.statusbar.chips.StatusBarChipLogTags.pad
 import com.android.systemui.statusbar.chips.StatusBarChipsLog
@@ -47,6 +50,7 @@ import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipView
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipViewModel.Companion.createDialogLaunchOnClickListener
 import com.android.systemui.statusbar.chips.uievents.StatusBarChipsUiEventLogger
 import com.android.systemui.util.time.SystemClock
+import dagger.Lazy
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,10 +70,14 @@ constructor(
     private val systemClock: SystemClock,
     private val endMediaProjectionDialogHelper: EndMediaProjectionDialogHelper,
     private val dialogTransitionAnimator: DialogTransitionAnimator,
+    private val screenRecordToolbarController: Lazy<ScreenRecordToolbarController>,
     @StatusBarChipsLog private val logger: LogBuffer,
     private val uiEventLogger: StatusBarChipsUiEventLogger,
 ) : OngoingActivityChipViewModel {
     private val instanceId = uiEventLogger.createNewInstanceId()
+    private val toolbarOnClickListener = View.OnClickListener { openToolbarFromChip() }
+    private val toolbarOnClickBehavior =
+        OngoingActivityChipModel.ClickBehavior.ExpandAction { _ -> openToolbarFromChip() }
 
     /** A direct mapping from [ScreenRecordChipModel] to [OngoingActivityChipModel]. */
     private fun createChip(
@@ -96,6 +104,7 @@ constructor(
             }
             is ScreenRecordChipModel.Recording -> {
                 val pauseState = state.pauseState
+                val useToolbar = ScreenCaptureRecordFeaturesInteractor.shouldShowNewToolbar
                 OngoingActivityChipModel.Active(
                     key = KEY,
                     isImportantForPrivacy = true,
@@ -132,23 +141,12 @@ constructor(
                         },
                     colors = ColorsModel.Red,
                     onClickListenerLegacy =
-                        createDialogLaunchOnClickListener(
-                            { context -> createDelegate(context, state.recordedTask) },
-                            dialogTransitionAnimator,
-                            DIALOG_CUJ,
-                            key = KEY,
-                            instanceId = instanceId,
-                            uiEventLogger = uiEventLogger,
-                            logger = logger,
-                            tag = TAG,
-                        ),
-                    clickBehavior =
-                        OngoingActivityChipModel.ClickBehavior.ExpandAction(
-                            createDialogLaunchOnClickCallback(
-                                dialogDelegateCreator = { context ->
-                                    createDelegate(context, state.recordedTask)
-                                },
-                                dialogTransitionAnimator = dialogTransitionAnimator,
+                        if (useToolbar) {
+                            toolbarOnClickListener
+                        } else {
+                            createDialogLaunchOnClickListener(
+                                { context -> createDelegate(context, state.recordedTask) },
+                                dialogTransitionAnimator,
                                 DIALOG_CUJ,
                                 key = KEY,
                                 instanceId = instanceId,
@@ -156,7 +154,26 @@ constructor(
                                 logger = logger,
                                 tag = TAG,
                             )
-                        ),
+                        },
+                    clickBehavior =
+                        if (useToolbar) {
+                            toolbarOnClickBehavior
+                        } else {
+                            OngoingActivityChipModel.ClickBehavior.ExpandAction(
+                                createDialogLaunchOnClickCallback(
+                                    dialogDelegateCreator = { context ->
+                                        createDelegate(context, state.recordedTask)
+                                    },
+                                    dialogTransitionAnimator = dialogTransitionAnimator,
+                                    DIALOG_CUJ,
+                                    key = KEY,
+                                    instanceId = instanceId,
+                                    uiEventLogger = uiEventLogger,
+                                    logger = logger,
+                                    tag = TAG,
+                                )
+                            )
+                        },
                     instanceId = instanceId,
                 )
             }
@@ -194,6 +211,12 @@ constructor(
             stopAction = this::stopRecordingFromDialog,
             recordedTask,
         )
+    }
+
+    private fun openToolbarFromChip() {
+        logger.log(TAG, LogLevel.INFO, {}, { "Chip clicked" })
+        uiEventLogger.logChipTapToShow(KEY, instanceId)
+        screenRecordToolbarController.get().show()
     }
 
     private fun stopRecordingFromDialog() {

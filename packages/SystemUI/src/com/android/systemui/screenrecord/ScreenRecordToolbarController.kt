@@ -52,10 +52,12 @@ constructor(
                     recordingController.isScreenCaptureDisabled ->
                         disabledDialog.createSysUIDialog().show()
                     else -> {
-                        metricsLogger.notifyProjectionInitiated(
-                            Process.myUid(),
-                            SessionCreationSource.SYSTEM_UI_SCREEN_RECORDER,
-                        )
+                        if (!recordingController.isRecording) {
+                            metricsLogger.notifyProjectionInitiated(
+                                Process.myUid(),
+                                SessionCreationSource.SYSTEM_UI_SCREEN_RECORDER,
+                            )
+                        }
                         interactor.show(
                             ScreenCaptureUiParameters(
                                 screenCaptureType = ScreenCaptureType.RECORD,
