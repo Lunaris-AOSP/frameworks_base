@@ -38,6 +38,7 @@ fun LockscreenMedia(
     lockscreenViewModel: AxMediaViewModel,
     behavior: MediaUiBehavior,
     onDismissed: () -> Unit,
+    onExpand: () -> Boolean = { false },
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     onVisibilityChanged: (Boolean) -> Unit = {},
@@ -67,6 +68,7 @@ fun LockscreenMedia(
     ) {
         CompositionLocalProvider(
             LocalMediaButtonSquish provides true,
+            LocalMediaCardExpand provides onExpand,
             LocalMediaAnimationsEnabled provides (visible && allowed && active),
         ) {
             Media(

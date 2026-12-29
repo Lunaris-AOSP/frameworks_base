@@ -7750,6 +7750,10 @@ public final class Settings {
         public static final String LS_MEDIA_ART_FILTER = "ls_media_art_filter";
 
         /** @hide */
+        public static final String LS_MEDIA_ART_FULLSCREEN_PLAYER =
+                "ls_media_art_fullscreen_player";
+
+        /** @hide */
         public static final String LS_MEDIA_ART_MUSIC_CLOCK = "ls_media_art_music_clock";
 
         /** @hide */

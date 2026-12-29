@@ -60,6 +60,7 @@ import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.compose.LocalMediaAnimationsEnabled
+import com.android.systemui.media.remedia.ui.compose.LocalMediaCardExpand
 import com.android.systemui.qs.composefragment.cosMediaRipple
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.ui.compose.AxNotificationMediaCornerRadius
@@ -207,7 +208,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
 }
 
 @Composable
-private fun LockscreenMediaBlurBackground(
+internal fun LockscreenMediaBlurBackground(
     cornerRadius: Dp,
     overlayColor: Int,
     fallbackColor: Int,
@@ -245,6 +246,7 @@ internal fun LockscreenMediaCard(
     modifier: Modifier,
 ) {
     val animationsEnabled = LocalMediaAnimationsEnabled.current
+    val expandCard = LocalMediaCardExpand.current
     val interactive = isCurrentCard && animationsEnabled
     val blurVisible = isCurrentCard || isVisibleCard
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
@@ -368,7 +370,7 @@ internal fun LockscreenMediaCard(
                             .then(if (glass) waveModifier else Modifier)
                             .padding(bottom = pagerPadding)
                             .clickable(enabled = interactive, role = Role.Button) {
-                                viewModel.openSession(session, expandable)
+                                if (!expandCard()) viewModel.openSession(session, expandable)
                             }
                     ) {
                         AnimatedContent(
@@ -429,8 +431,12 @@ internal fun LockscreenMediaCard(
                                             else contentColor.copy(alpha = 0.55f),
                                         interactive = interactive,
                                         onOpenApp =
-                                            remember(viewModel, session, expandable) {
-                                                { viewModel.openSession(session, expandable) }
+                                            remember(viewModel, session, expandable, expandCard) {
+                                                {
+                                                    if (!expandCard()) {
+                                                        viewModel.openSession(session, expandable)
+                                                    }
+                                                }
                                             },
                                         seekBarStyle = seekBarStyle,
                                     )

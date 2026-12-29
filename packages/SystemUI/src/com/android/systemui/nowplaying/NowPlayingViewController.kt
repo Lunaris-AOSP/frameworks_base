@@ -30,6 +30,7 @@ import com.android.settingslib.Utils
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarKeyguardExpansion
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.media.MediaSessionManager as SystemUIMediaSessionManager
+import com.android.systemui.media.MediaViewController
 import com.android.systemui.res.R
 import com.android.systemui.util.ScrimUtils
 import com.android.systemui.statusbar.phone.LyricsFetcher
@@ -43,6 +44,7 @@ class NowPlayingViewController
 constructor(
     private val context: Context,
     private val keyguardExpansion: AxDynamicBarKeyguardExpansion,
+    private val mediaViewController: MediaViewController,
 ) : ScrimUtils.ScrimEventListener {
 
     private val nowPlayingView = NowPlayingView(context)
@@ -191,6 +193,17 @@ constructor(
         scope.launch {
             keyguardExpansion.collapseSettled.collect {
                 if (!keyguardExpansion.isExpanded.value) {
+                    nowPlayingView.suppressed = false
+                    updateState()
+                }
+            }
+        }
+        scope.launch {
+            mediaViewController.fullscreenPlayer.drop(1).collect { open ->
+                if (open) {
+                    nowPlayingView.suppressed = true
+                    forceHide()
+                } else if (!keyguardExpansion.isExpanded.value) {
                     nowPlayingView.suppressed = false
                     updateState()
                 }

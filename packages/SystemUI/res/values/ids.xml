@@ -342,4 +342,6 @@
     <item type="id" name="keyguard_depth_wallpaper_layer" />
     <item type="id" name="music_clock" />
     <item type="id" name="music_clock_notification_barrier" />
+    <item type="id" name="lockscreen_media_player" />
+    <item type="id" name="lockscreen_media_player_bottom" />
 </resources>

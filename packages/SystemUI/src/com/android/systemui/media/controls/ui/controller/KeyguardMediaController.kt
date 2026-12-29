@@ -18,6 +18,7 @@ package com.android.systemui.media.controls.ui.controller
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.VisibleForTesting
@@ -35,6 +36,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.media.MediaViewController
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
 import com.android.systemui.media.remedia.ui.compose.LockscreenMedia
@@ -172,6 +174,9 @@ constructor(
                         },
                     ),
                 onDismissed = { mediaDataManager.onSwipeToDismiss() },
+                onExpand = {
+                    MediaViewController.getOrNull()?.expandFullscreenPlayer() == true
+                },
                 visible = visible,
                 onVisibilityChanged = { isVisible ->
                     isComposeMediaVisible = isVisible
@@ -279,6 +284,13 @@ constructor(
             }
         }
     }
+
+    fun mediaBounds(): Rect? =
+        if (visible && composeView.isAttachedToWindow && composeView.height > 0) {
+            composeView.boundsOnScreen
+        } else {
+            null
+        }
 
     fun isWithinMediaViewBounds(x: Int, y: Int): Boolean {
         if (!visible) return false

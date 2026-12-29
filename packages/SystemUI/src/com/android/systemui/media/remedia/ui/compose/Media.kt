@@ -660,11 +660,12 @@ private fun ContentScope.CardForegroundContent(
     compactSpacing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val expandCard = LocalMediaCardExpand.current
 
     Column(
         modifier =
             modifier.combinedClickable(
-                onClick = { viewModel.onClick(expandable) },
+                onClick = { if (!expandCard()) viewModel.onClick(expandable) },
                 onLongClick = viewModel.onLongClick,
                 onClickLabel = viewModel.onClickLabel,
             )
@@ -882,13 +883,14 @@ private fun ContentScope.CompactCardForeground(
     viewModel: MediaCardViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val expandCard = LocalMediaCardExpand.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
                 .clickable(
-                    onClick = { viewModel.onClick(expandable) },
+                    onClick = { if (!expandCard()) viewModel.onClick(expandable) },
                     onClickLabel = viewModel.onClickLabel,
                 )
                 .background(MaterialTheme.colorScheme.surfaceContainer)

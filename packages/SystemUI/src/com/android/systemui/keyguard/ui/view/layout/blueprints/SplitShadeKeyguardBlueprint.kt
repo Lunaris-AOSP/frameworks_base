@@ -41,6 +41,7 @@ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSectionsMod
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSliceViewSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWeatherViewSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWidgetViewSection
+import com.android.systemui.keyguard.ui.view.layout.sections.LockscreenMediaPlayerSection
 import com.android.systemui.keyguard.ui.view.layout.sections.SmartspaceExtrasSection
 import com.android.systemui.keyguard.ui.view.layout.sections.SmartspaceSection
 import com.android.systemui.keyguard.ui.view.layout.sections.SplitShadeGuidelines
@@ -88,6 +89,7 @@ constructor(
     keyguardWeatherViewSection: KeyguardWeatherViewSection,
     keyguardSliceViewSection: KeyguardSliceViewSection,
     axDynamicBarKeyguardChipSection: AxDynamicBarKeyguardChipSection,
+    lockscreenMediaPlayerSection: LockscreenMediaPlayerSection,
 ) : KeyguardBlueprint {
     override val id: String = ID
 
@@ -98,6 +100,7 @@ constructor(
             defaultIndicationAreaSection,
             defaultIndicationAreaTopSection,
             axDynamicBarKeyguardChipSection,
+            lockscreenMediaPlayerSection,
             defaultShortcutsSection,
             defaultAmbientIndicationAreaSection.getOrNull(),
             defaultSettingsPopupMenuSection,

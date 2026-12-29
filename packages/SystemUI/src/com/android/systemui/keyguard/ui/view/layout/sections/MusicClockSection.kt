@@ -67,15 +67,26 @@ class MusicClockSection @Inject constructor(
                     }
                 }
                 media.musicClockVisible.collect { visible ->
-                    root.showMusicClock(visible, ::refreshPosition)
+                    val followPlayer = media.musicClockFollowsPlayer
+                    root.showMusicClock(
+                        visible,
+                        media.isScreenInteractive(),
+                        followPlayer,
+                        if (followPlayer) ::updateReservedSpace else ::refreshPosition,
+                    )
                 }
             }
         }
     }
 
-    private fun refreshPosition() {
+    private fun updateReservedSpace() {
         val view = clock ?: return
         media.setMusicClockBottom(if (view.visibility == View.VISIBLE) view.reservedBottom else 0)
+    }
+
+    private fun refreshPosition() {
+        if (clock == null) return
+        updateReservedSpace()
         blueprint.get().refreshBlueprint()
     }
 
@@ -93,6 +104,7 @@ class MusicClockSection @Inject constructor(
 
             if (view.visibility == View.VISIBLE) {
                 media.setMusicClockBottom(view.reservedBottom)
+                if (media.musicClockFollowsPlayer) return
                 val placeholder = R.id.nssl_placeholder
                 val layout = getConstraint(placeholder)?.layout ?: return
                 val anchor = layout.topToBottom

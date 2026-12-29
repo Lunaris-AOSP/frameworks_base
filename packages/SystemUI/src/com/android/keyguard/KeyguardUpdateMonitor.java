@@ -426,6 +426,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
     private boolean mIsDreaming;
     private boolean mIsDreamingWithOverlay = false;
     private boolean mCommunalShowing;
+    private boolean mLockscreenMediaPlayerOpen;
     private int mActiveMobileDataSubscription = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     private final FingerprintInteractiveToAuthProvider mFingerprintInteractiveToAuthProvider;
 
@@ -3024,6 +3025,12 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         updateFingerprintListeningState(BIOMETRIC_ACTION_UPDATE);
     }
 
+    public void setLockscreenMediaPlayerOpen(boolean open) {
+        if (mLockscreenMediaPlayerOpen == open) return;
+        mLockscreenMediaPlayerOpen = open;
+        updateFingerprintListeningState(BIOMETRIC_ACTION_UPDATE);
+    }
+
     /**
      * Whether the alternate bouncer is showing.
      */
@@ -3189,10 +3196,17 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         final boolean isUdfpsAuthRequiredOnCommunal =
                 !mCommunalShowing || isAlternateBouncerShowing();
 
+        final boolean udfpsBlockedByMediaPlayer = mLockscreenMediaPlayerOpen
+                && mDeviceInteractive
+                && isKeyguardVisible()
+                && !isPrimaryBouncerShowingOrWillBeShowing()
+                && !isAlternateBouncerShowing();
+
         final boolean shouldListenUdfpsState = !isUdfps
                 || (!userCanSkipBouncer
                 && !strongerAuthRequired
                 && userDoesNotHaveTrust
+                && !udfpsBlockedByMediaPlayer
                 && (!glanceableHubV2() || isUdfpsAuthRequiredOnCommunal));
 
         final boolean shouldListenSecureLockDeviceState = !secureLockDevice()
