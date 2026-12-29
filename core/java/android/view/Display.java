@@ -1921,7 +1921,33 @@ public final class Display {
         synchronized (mLock) {
             updateDisplayInfoLocked();
             mDisplayInfo.getAppMetrics(outMetrics, getDisplayAdjustments());
+            applyScaledWindowDensityLocked(outMetrics);
         }
+    }
+
+    private void applyScaledWindowDensityLocked(DisplayMetrics outMetrics) {
+        if (mResources == null) {
+            return;
+        }
+        final Configuration config = mResources.getConfiguration();
+        if (config == null
+                || config.densityDpi == Configuration.DENSITY_DPI_UNDEFINED
+                || config.densityDpi >= mDisplayInfo.logicalDensityDpi) {
+            return;
+        }
+        final WindowConfiguration winConfig = config.windowConfiguration;
+        final Rect maxBounds = winConfig.getMaxBounds();
+        if (winConfig.getWindowingMode() != WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
+                || maxBounds.isEmpty()
+                || !maxBounds.equals(winConfig.getBounds())
+                || maxBounds.width() >= mDisplayInfo.logicalWidth
+                || maxBounds.height() >= mDisplayInfo.logicalHeight
+                || getDisplayAdjustments().getCompatibilityInfo().hasOverrideScaling()) {
+            return;
+        }
+        outMetrics.densityDpi = config.densityDpi;
+        outMetrics.density = config.densityDpi * DisplayMetrics.DENSITY_DEFAULT_SCALE;
+        outMetrics.scaledDensity = outMetrics.density;
     }
 
     /**
@@ -2048,6 +2074,7 @@ public final class Display {
                 mDisplayInfo.getMaxBoundsMetrics(outMetrics,
                         CompatibilityInfo.DEFAULT_COMPATIBILITY_INFO,
                         mResources.getConfiguration());
+                applyScaledWindowDensityLocked(outMetrics);
                 if (DEBUG) {
                     Log.d(TAG, "getRealMetrics determined from max bounds: " + outMetrics);
                 }
