@@ -18,17 +18,22 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import android.app.ActivityManager
 import android.content.Intent
+import android.database.ContentObserver
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
+import android.widget.TextClock
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
 import androidx.compose.animation.core.Animatable
@@ -64,13 +69,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -88,16 +97,21 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -139,6 +153,7 @@ import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusI
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIconsLegacy
 import com.android.systemui.util.composable.kairos.ActivatedKairosSpec
 import com.android.systemui.util.composable.kairos.toComposeState
+import java.util.Calendar
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -913,9 +928,93 @@ fun AxQuickSettingsClock(
     when (clockStyle) {
         0 -> AxHeaderClock(onClick = viewModel::onClockClicked, textColor = textColor, modifier = clockModifier)
         1 -> AxCustomClockView(layoutRes = R.layout.qs_header_clock_chip, onClick = viewModel::onClockClicked, modifier = clockModifier)
-        2 -> AxCustomClockView(layoutRes = R.layout.qs_header_clock_oos, onClick = viewModel::onClockClicked, modifier = clockModifier)
+        2 -> AxOosClock(viewModel = viewModel, textColor = textColor, onClick = viewModel::onClockClicked, modifier = clockModifier)
         3 -> AxCustomClockView(layoutRes = R.layout.qs_header_clock_analog, onClick = viewModel::onClockClicked, modifier = clockModifier)
         else -> AxCustomClockView(layoutRes = R.layout.qs_header_clock_simple, onClick = viewModel::onClockClicked, modifier = clockModifier)
+    }
+}
+
+@Composable
+private fun AxOosClock(
+    viewModel: ShadeHeaderViewModel,
+    textColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    var formatRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val observer =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    formatRevision++
+                }
+            }
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.TIME_12_24),
+            false,
+            observer,
+            UserHandle.USER_ALL,
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    val epochMinute = viewModel.clockEpochMinute
+    val localeRevision = viewModel.clockLocaleRevision
+    val (hours, minutes, dateText) =
+        remember(epochMinute, formatRevision, localeRevision, configuration.locales) {
+            val is24Hour = DateFormat.is24HourFormat(context, ActivityManager.getCurrentUser())
+            val calendar = Calendar.getInstance().apply { timeInMillis = epochMinute * 60_000L }
+            Triple(
+                DateFormat.format(if (is24Hour) "HH" else "hh", calendar).toString(),
+                DateFormat.format(":mm", calendar).toString(),
+                DateFormat.format(if (is24Hour) "EEEE, dd MMM" else "EEEE, MMM dd", calendar)
+                    .toString(),
+            )
+        }
+    val accentColor = colorResource(android.R.color.system_accent1_300)
+    val timeText =
+        remember(hours, minutes, accentColor) {
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = accentColor)) { append(hours) }
+                append(minutes)
+            }
+        }
+    Column(
+        modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = timeText,
+                color = textColor,
+                style =
+                    MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 30.sp,
+                        lineHeight = TextUnit.Unspecified,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = dateText,
+            color = textColor,
+            style =
+                MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    lineHeight = TextUnit.Unspecified,
+                    fontWeight = FontWeight.Bold,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+        )
     }
 }
 
@@ -925,33 +1024,41 @@ private fun AxCustomClockView(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val configuration = LocalConfiguration.current
     val textColor = ShadeHeader.Colors.textColor.toArgb()
-    key(layoutRes) {
+    val accentColor = colorResource(android.R.color.system_accent1_300).toArgb()
+    key(layoutRes, configuration.densityDpi, configuration.fontScale, textColor, accentColor) {
         AndroidView(
             factory = { context ->
                 val themedContext =
                     ContextThemeWrapper(context, R.style.Theme_SystemUI_QuickSettings_Header)
-                val view = LayoutInflater.from(themedContext).inflate(layoutRes, null, false)
-                view.setTag(
-                    R.id.oos_time,
-                    view.findViewById<TextView>(R.id.oos_time) to
-                        view.findViewById<TextView>(R.id.oos_date),
-                )
-                view
-            },
-            update = { view ->
-                val cached = view.getTag(R.id.oos_time) as? Pair<*, *>
-                val timeView = cached?.first as? TextView
-                val dateView = cached?.second as? TextView
-                if (timeView != null && timeView.currentTextColor != textColor) {
-                    timeView.setTextColor(textColor)
-                }
-                if (dateView != null && dateView.currentTextColor != textColor) {
-                    dateView.setTextColor(textColor)
+                LayoutInflater.from(themedContext).inflate(layoutRes, null, false).apply {
+                    layoutParams =
+                        ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    refreshTextClocks(this, onlyIfEmpty = false)
                 }
             },
+            update = { view -> refreshTextClocks(view, onlyIfEmpty = true) },
             modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
         )
+    }
+}
+
+private fun refreshTextClocks(view: View, onlyIfEmpty: Boolean) {
+    when (view) {
+        is TextClock -> {
+            if (!onlyIfEmpty || view.text.isNullOrEmpty()) {
+                view.refreshTime()
+            }
+        }
+        is ViewGroup -> {
+            for (i in 0 until view.childCount) {
+                refreshTextClocks(view.getChildAt(i), onlyIfEmpty)
+            }
+        }
     }
 }
 

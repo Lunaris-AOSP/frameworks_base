@@ -226,8 +226,19 @@ private class MiuiQsHeaderGeometryNode(
     }
 
     override fun onRemeasured(size: IntSize) {
-        if (size != lastSize) {
-            geometry.placed = false
+        if (size.width <= 0 || size.height <= 0) {
+            if (lastSize != IntSize.Zero || geometry.placed || geometry.itemBounds.isNotEmpty()) {
+                lastSize = IntSize.Zero
+                geometry.placed = false
+                geometry.itemBounds = emptyMap()
+            }
+        } else if (size != lastSize) {
+            lastSize = size
+            geometry.itemBounds =
+                mapOf(
+                    "header" to
+                        Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                )
         }
     }
 
