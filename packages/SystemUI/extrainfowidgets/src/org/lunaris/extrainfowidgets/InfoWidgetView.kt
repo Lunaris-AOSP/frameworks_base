@@ -36,8 +36,10 @@ import org.lunaris.clockmaker.ClockGlassStyle
 import org.lunaris.clockmaker.GlassSurfaceRenderer
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.json.JSONObject
 
 data class InfoAppearance(
@@ -68,18 +70,18 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                     hasRingerSlider &&
                         field.tile("RINGER") == value.tile("RINGER") &&
                         field.tile("DND") == value.tile("DND")
-                val lyricsOnly =
-                    !usesLyrics &&
-                        field ==
-                            value.copy(
-                                lyrics = field.lyrics,
-                                lyricLine = field.lyricLine,
-                                lyricNext = field.lyricNext,
-                            )
+                val irrelevantOnly =
+                    field ==
+                        value.copy(
+                            lyrics = if (usesLyrics) value.lyrics else field.lyrics,
+                            lyricLine = if (usesLyrics) value.lyricLine else field.lyricLine,
+                            lyricNext = if (usesLyrics) value.lyricNext else field.lyricNext,
+                            duo = if (usesDuo) value.duo else field.duo,
+                        )
                 field = value
                 if (ringerOnlyUnchanged) return
                 if (hasRingerSlider) syncRingerTarget()
-                if (!lyricsOnly) refresh()
+                if (!irrelevantOnly) refresh()
             }
         }
 
@@ -138,6 +140,8 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = Rect()
     private val path = Path()
+    private val duoArcRect = RectF()
+    private val duoPath = Path()
     private val layers =
         widget.design.getJSONArray("layers").let { array ->
             (0 until array.length()).associate { i ->
@@ -145,6 +149,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             }
         }
     private val usesLyrics = layers.values.any { it.optString("type").startsWith("LYRIC_") }
+    private val usesDuo = layers.values.any { it.optString("type") == "DUO_STATUS" }
     private val hasRingerSlider = layers.values.any { it.optString("type") == "RINGER_SLIDER" }
     private val ringerModes: List<Int> by lazy {
         val vibrator = context.getSystemService(Vibrator::class.java)
@@ -224,6 +229,15 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     }
     private val ringerDndIcon by lazy {
         context.getDrawable(R.drawable.extra_info_ringer_dnd)!!.mutate()
+    }
+    private val duoBoltIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_duo_bolt)!!.mutate()
+    }
+    private val duoEthernetIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_duo_ethernet)!!.mutate()
+    }
+    private val duoAirplaneIcon by lazy {
+        context.getDrawable(R.drawable.extra_info_duo_airplane)!!.mutate()
     }
     private val weatherDozeFilter by lazy {
         ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
@@ -377,6 +391,24 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                                         else -> R.string.extra_info_ringer_silent
                                     }
                                 )
+                            it.optString("type") == "DUO_STATUS" -> {
+                                val duo = effectiveDuoStatus()
+                                listOfNotNull(
+                                        duo.batteryLevel?.let { "$it%" },
+                                        if (duo.batteryState == InfoDuoBatteryState.CHARGING)
+                                            context.getString(R.string.extra_info_charging)
+                                        else null,
+                                        duo.description.takeIf(String::isNotBlank),
+                                        when {
+                                            duo.bluetoothConnected ->
+                                                context.getString(R.string.extra_info_bt_connected)
+                                            duo.bluetoothEnabled ->
+                                                context.getString(R.string.extra_info_bt_no_device)
+                                            else -> null
+                                        },
+                                    )
+                                    .joinToString(", ")
+                            }
                             else -> null
                         }
                     } +
@@ -392,6 +424,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                                     "MEDIA_ART",
                                     "BT_DEVICE_IMAGE",
                                     "RINGER_SLIDER",
+                                    "DUO_STATUS",
                                 ) &&
                                 (!it.optString("type").endsWith("_ICON") ||
                                     it.optString("type") == "WEATHER_ICON")
@@ -471,6 +504,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                         "BT_DEVICE_ICON",
                         "BT_DEVICE_IMAGE",
                         "RINGER_SLIDER",
+                        "DUO_STATUS",
                     )
             ) {
                 return Frame(node, size, size / layer.optDouble("aspect", 1.0).toFloat())
@@ -859,6 +893,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
                 if (ringerAnimStartTime != 0L) postInvalidateOnAnimation()
             }
+            "DUO_STATUS" -> drawDuoStatus(canvas, layer, box, ink)
             "MEDIA_ART" -> {
                 canvas.save()
                 path.reset()
@@ -914,6 +949,279 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                     postInvalidateOnAnimation()
                 }
             }
+        }
+    }
+
+    private fun effectiveDuoStatus(): InfoDuoStatus =
+        data.duo
+            ?: InfoDuoStatus(
+                batteryLevel = data.battery,
+                batteryState =
+                    if (data.charging) InfoDuoBatteryState.CHARGING
+                    else InfoDuoBatteryState.NORMAL,
+                bluetoothEnabled = data.bluetooth?.enabled == true,
+                bluetoothConnected = data.bluetooth?.connected == true,
+            )
+
+    private fun drawDuoStatus(canvas: Canvas, layer: JSONObject, box: RectF, ink: Int) {
+        val duo = effectiveDuoStatus()
+        val side = min(box.width(), box.height())
+        if (side <= 0f) return
+        val u = side / DUO_VIEWPORT
+        val ox = box.centerX() - side / 2f
+        val oy = box.centerY() - side / 2f
+        val baseAlpha = Color.alpha(ink)
+        val strokeScale = if (appearance.dozing) 0.55f else 1f
+        val unlit = duoAlpha(ink, baseAlpha, DUO_UNLIT_ALPHA)
+        val arcColor =
+            if (appearance.dozing) ink
+            else
+                when (duo.batteryState) {
+                    InfoDuoBatteryState.NORMAL -> ink
+                    InfoDuoBatteryState.CHARGING -> duoAlpha(DUO_COLOR_CHARGING, baseAlpha)
+                    InfoDuoBatteryState.POWER_SAVE -> duoAlpha(DUO_COLOR_POWER_SAVE, baseAlpha)
+                    InfoDuoBatteryState.LOW -> duoAlpha(DUO_COLOR_LOW, baseAlpha)
+                }
+
+        val cx = DUO_CENTER
+        val cy = DUO_CENTER
+        val ringR = DUO_RING_RADIUS
+        duoArcRect.set(
+            ox + (cx - ringR) * u,
+            oy + (cy - ringR) * u,
+            ox + (cx + ringR) * u,
+            oy + (cy + ringR) * u,
+        )
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = DUO_RING_STROKE * strokeScale * u
+        paint.color = unlit
+        canvas.drawArc(duoArcRect, DUO_START_ANGLE, DUO_SWEEP_ANGLE, false, paint)
+        val level = duo.batteryLevel?.coerceIn(0, 100)
+        if (level != null && level > 0) {
+            paint.color = arcColor
+            canvas.drawArc(
+                duoArcRect,
+                DUO_START_ANGLE,
+                DUO_SWEEP_ANGLE * level / 100f,
+                false,
+                paint,
+            )
+        }
+
+        val signalDots = duo.signalDots
+        for (index in 0 until DUO_MAX_SIGNAL_DOTS) {
+            val dx = ox + DUO_DOT_X[index] * u
+            val dy = oy + DUO_DOT_Y[index] * u
+            if (signalDots == null) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 0.45f * strokeScale * u
+                paint.color = duoAlpha(ink, baseAlpha, 0.55f)
+                canvas.drawCircle(dx, dy, (DUO_DOT_RADIUS - 0.2f) * u, paint)
+            } else {
+                paint.style = Paint.Style.FILL
+                paint.color = if (index < signalDots) ink else unlit
+                canvas.drawCircle(dx, dy, DUO_DOT_RADIUS * u, paint)
+            }
+        }
+
+        val showBolt = duo.batteryState == InfoDuoBatteryState.CHARGING
+        val showBluetooth = duo.bluetoothEnabled
+        val hasBadges = showBolt || showBluetooth
+
+        val connY = if (hasBadges) 9.5f else 11.8f
+        val glyphSize = if (hasBadges) 8.8f else 11.0f
+        val labelWidth = if (hasBadges) 12.6f else 13.6f
+        val labelHeight = if (hasBadges) 5.4f else 6.2f
+
+        when (val conn = duo.connection) {
+            is InfoDuoConnection.Wifi -> {
+                val litSegments = (conn.level * 3 + 3) / 4
+                drawDuoWifiFan(canvas, ox, oy, u, cx, connY, glyphSize, litSegments, ink, unlit, strokeScale)
+                if (!conn.isValidated) {
+                    val s = glyphSize / DUO_WIFI_WIDTH
+                    val ex = ox + (cx + 5f * s) * u
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.strokeWidth = 1.4f * s * strokeScale * u
+                    paint.color = ink
+                    canvas.drawLine(
+                        ex,
+                        oy + (connY + 0.6f * s) * u,
+                        ex,
+                        oy + (connY + 2.4f * s) * u,
+                        paint,
+                    )
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(ex, oy + (connY + 4.6f * s) * u, 0.8f * s * u, paint)
+                }
+            }
+            is InfoDuoConnection.Mobile ->
+                drawDuoLabel(canvas, layer, conn.label, ox + cx * u, oy + connY * u, labelWidth * u, labelHeight * u, ink)
+            InfoDuoConnection.Sos ->
+                drawDuoLabel(canvas, layer, DUO_SOS_LABEL, ox + cx * u, oy + connY * u, labelWidth * u, labelHeight * u, ink)
+            InfoDuoConnection.Ethernet ->
+                drawDuoDrawable(canvas, duoEthernetIcon, ox + cx * u, oy + connY * u, glyphSize * u, ink)
+            InfoDuoConnection.Airplane ->
+                drawDuoDrawable(canvas, duoAirplaneIcon, ox + cx * u, oy + connY * u, glyphSize * u, ink)
+            InfoDuoConnection.Disconnected -> {
+                drawDuoWifiFan(canvas, ox, oy, u, cx, connY, glyphSize, 0, ink, unlit, strokeScale)
+                val s = glyphSize / DUO_WIFI_WIDTH
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = 1.5f * s * strokeScale * u
+                paint.color = ink
+                canvas.drawLine(
+                    ox + (cx - 4.2f * s) * u,
+                    oy + (connY - 4.2f * s) * u,
+                    ox + (cx + 4.2f * s) * u,
+                    oy + (connY + 4.2f * s) * u,
+                    paint,
+                )
+            }
+        }
+
+        if (hasBadges) {
+            val badgeY = oy + 16.3f * u
+            val boltTint = if (appearance.dozing) ink else duoAlpha(DUO_COLOR_CHARGING, baseAlpha)
+            val btTint = if (duo.bluetoothConnected) ink else duoAlpha(ink, baseAlpha, 0.65f)
+            when {
+                showBolt && showBluetooth -> {
+                    drawDuoDrawable(canvas, duoBoltIcon, ox + 8.9f * u, badgeY, 4.4f * u, boltTint)
+                    drawDuoBluetoothGlyph(canvas, ox + 14.8f * u, badgeY, 4.4f * u, u, strokeScale, btTint, duo.bluetoothConnected)
+                }
+                showBolt -> drawDuoDrawable(canvas, duoBoltIcon, ox + cx * u, badgeY, 4.6f * u, boltTint)
+                showBluetooth ->
+                    drawDuoBluetoothGlyph(canvas, ox + cx * u, badgeY, 4.6f * u, u, strokeScale, btTint, duo.bluetoothConnected)
+            }
+        }
+
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun duoAlpha(rgb: Int, baseAlpha: Int, factor: Float = 1f): Int =
+        (rgb and 0xFFFFFF) or ((baseAlpha * factor).roundToInt().coerceIn(0, 255) shl 24)
+
+    private fun drawDuoWifiFan(
+        canvas: Canvas,
+        ox: Float,
+        oy: Float,
+        u: Float,
+        cx: Float,
+        cy: Float,
+        width: Float,
+        litSegments: Int,
+        ink: Int,
+        unlit: Int,
+        strokeScale: Float,
+    ) {
+        val s = width / DUO_WIFI_WIDTH
+        val originX = ox + cx * u
+        val originY = oy + (cy + 3.2f * s) * u
+
+        paint.style = Paint.Style.FILL
+        paint.color = if (litSegments >= 1) ink else unlit
+        canvas.drawCircle(originX, originY, 1.4f * s * u, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 1.7f * s * strokeScale * u
+
+        val r2 = 3.7f * s * u
+        duoArcRect.set(originX - r2, originY - r2, originX + r2, originY + r2)
+        paint.color = if (litSegments >= 2) ink else unlit
+        canvas.drawArc(duoArcRect, -135f, 90f, false, paint)
+
+        val r3 = 7.0f * s * u
+        duoArcRect.set(originX - r3, originY - r3, originX + r3, originY + r3)
+        paint.color = if (litSegments >= 3) ink else unlit
+        canvas.drawArc(duoArcRect, -135f, 90f, false, paint)
+    }
+
+    private fun drawDuoDrawable(
+        canvas: Canvas,
+        drawable: Drawable,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        tint: Int,
+    ) {
+        val iw = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1
+        val ih = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1
+        val fit = size / maxOf(iw, ih)
+        val halfW = iw * fit / 2f
+        val halfH = ih * fit / 2f
+        drawable.setBounds(
+            (cx - halfW).roundToInt(),
+            (cy - halfH).roundToInt(),
+            (cx + halfW).roundToInt(),
+            (cy + halfH).roundToInt(),
+        )
+        drawable.setTint(tint or -0x1000000)
+        drawable.alpha = Color.alpha(tint)
+        drawable.draw(canvas)
+    }
+
+    private fun drawDuoLabel(
+        canvas: Canvas,
+        layer: JSONObject,
+        text: String,
+        cx: Float,
+        cy: Float,
+        maxWidth: Float,
+        capHeight: Float,
+        ink: Int,
+    ) {
+        if (text.isEmpty()) return
+        prepare(layer, capHeight / DUO_CAP_HEIGHT_RATIO)
+        paint.color = ink
+        paint.getTextBounds(text, 0, text.length, rect)
+        val boundsWidth = (rect.right - rect.left).toFloat().coerceAtLeast(1f)
+        val scaleX = min(1f, maxWidth / boundsWidth)
+        canvas.save()
+        if (scaleX < 1f) canvas.scale(scaleX, 1f, cx, cy)
+        canvas.drawText(
+            text,
+            cx - (rect.left + rect.right) / 2f,
+            cy - (rect.top + rect.bottom) / 2f,
+            paint,
+        )
+        canvas.restore()
+    }
+
+    private fun drawDuoBluetoothGlyph(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        height: Float,
+        u: Float,
+        strokeScale: Float,
+        tint: Int,
+        connected: Boolean,
+    ) {
+        val halfH = height * 0.5f
+        val halfW = halfH * 0.56f
+        duoPath.reset()
+        duoPath.moveTo(cx - halfW, cy - halfH * 0.45f)
+        duoPath.lineTo(cx + halfW, cy + halfH * 0.45f)
+        duoPath.lineTo(cx, cy + halfH)
+        duoPath.lineTo(cx, cy - halfH)
+        duoPath.lineTo(cx + halfW, cy - halfH * 0.45f)
+        duoPath.lineTo(cx - halfW, cy + halfH * 0.45f)
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeWidth = 0.72f * strokeScale * u
+        paint.color = tint
+        canvas.drawPath(duoPath, paint)
+        if (connected) {
+            paint.style = Paint.Style.FILL
+            val dotOffset = halfW + 0.9f * u
+            val dotR = 0.42f * u
+            canvas.drawCircle(cx - dotOffset, cy, dotR, paint)
+            canvas.drawCircle(cx + dotOffset, cy, dotR, paint)
         }
     }
 
@@ -1266,5 +1574,34 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         const val RINGER_SILENT = 0
         const val RINGER_NORMAL = 1
         const val RINGER_VIBRATE = 2
+        const val DUO_VIEWPORT = 24f
+        const val DUO_CENTER = DUO_VIEWPORT / 2f
+        const val DUO_RING_STROKE = 2.1f
+        const val DUO_RING_RADIUS = 10.8f
+        const val DUO_START_ANGLE = 140f
+        const val DUO_SWEEP_ANGLE = 260f
+        const val DUO_MAX_SIGNAL_DOTS = 4
+        const val DUO_DOT_RADIUS = 1.15f
+        const val DUO_FIRST_DOT_ANGLE = 118.5f
+        const val DUO_DOT_ANGLE_STEP = 19f
+        const val DUO_UNLIT_ALPHA = 0.28f
+        const val DUO_WIFI_WIDTH = 11.6f
+        const val DUO_CAP_HEIGHT_RATIO = 0.71f
+        const val DUO_SOS_LABEL = "SOS"
+        const val DUO_COLOR_CHARGING = 0x18CC47
+        const val DUO_COLOR_POWER_SAVE = 0xFFC917
+        const val DUO_COLOR_LOW = 0xFF0E01
+        val DUO_DOT_X =
+            FloatArray(DUO_MAX_SIGNAL_DOTS) { index ->
+                val angle =
+                    Math.toRadians((DUO_FIRST_DOT_ANGLE - index * DUO_DOT_ANGLE_STEP).toDouble())
+                DUO_CENTER + DUO_RING_RADIUS * cos(angle).toFloat()
+            }
+        val DUO_DOT_Y =
+            FloatArray(DUO_MAX_SIGNAL_DOTS) { index ->
+                val angle =
+                    Math.toRadians((DUO_FIRST_DOT_ANGLE - index * DUO_DOT_ANGLE_STEP).toDouble())
+                DUO_CENTER + DUO_RING_RADIUS * sin(angle).toFloat()
+            }
     }
 }

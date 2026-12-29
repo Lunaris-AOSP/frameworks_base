@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
@@ -28,12 +29,19 @@ import com.android.systemui.statusbar.connectivity.NetworkController
 import com.android.systemui.statusbar.notification.collection.NotifPipeline
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoBatteryState
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoConnection
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
+import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.policy.BluetoothController
 import com.android.systemui.statusbar.policy.FlashlightController
 import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.ProgressImageView
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.lunaris.clockmaker.ClockJellySettings
 import org.lunaris.extrainfowidgets.ExtraInfoCatalog
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout
@@ -43,11 +51,15 @@ import org.lunaris.extrainfowidgets.ExtraInfoLayout
 import org.lunaris.extrainfowidgets.InfoAppearance
 import org.lunaris.extrainfowidgets.InfoBackground
 import org.lunaris.extrainfowidgets.InfoData
+import org.lunaris.extrainfowidgets.InfoDuoBatteryState
+import org.lunaris.extrainfowidgets.InfoDuoConnection
+import org.lunaris.extrainfowidgets.InfoDuoStatus
 import org.lunaris.extrainfowidgets.InfoWidgetJellyAnimator
 
 class ExtraInfoWidgetsController
 @Inject
 constructor(
+    @Application private val applicationScope: CoroutineScope,
     private val users: UserTracker,
     private val status: SysuiStatusBarStateController,
     private val notifications: NotifPipeline,
@@ -58,6 +70,7 @@ constructor(
     private val hotspot: HotspotController,
     private val network: NetworkController,
     private val keyguardStateController: KeyguardStateController,
+    private val duoStatusViewModel: DuoStatusViewModel,
 ) {
     fun createView(context: Context, freeform: ExtraInfoFreeformView): View =
         Container(context, freeform)
@@ -88,6 +101,9 @@ constructor(
         private var switchingUser = false
         private var tileKinds = emptySet<String>()
         private var showsNotifications = false
+        private var showsDuo = false
+        private var duoJob: Job? = null
+        private var duoModel: DuoStatusModel? = null
         private var lastDozeAmount = 0f
         private val keyguardCallback =
             object : KeyguardStateController.Callback {
@@ -113,6 +129,7 @@ constructor(
                     switchingUser = true
                     resetJelly()
                     updateJellySuppression()
+                    stopDuo()
                     source?.stop()
                     source = null
                     sourceKey = null
@@ -125,6 +142,7 @@ constructor(
 
                 override fun onUserChanged(newUser: Int, userContext: Context) {
                     switchingUser = false
+                    stopDuo()
                     source?.stop()
                     source = null
                     sourceKey = null
@@ -161,6 +179,7 @@ constructor(
 
                 override fun onStateChanged(newState: Int) {
                     updateJellySuppression()
+                    syncDuo()
                     updateAwake()
                     render()
                 }
@@ -214,9 +233,46 @@ constructor(
                 }
             }
 
+        private fun isDuoActive(): Boolean =
+            attached &&
+                enabled &&
+                showsDuo &&
+                !switchingUser &&
+                !users.isUserSwitching &&
+                (if (status.isDozing) showOnAod else status.state == StatusBarState.KEYGUARD)
+
         private fun refreshBluetooth() {
-            if ("BLUETOOTH" in tileKinds) render()
+            if ("BLUETOOTH" in tileKinds || isDuoActive()) render()
             source?.refreshBluetooth()
+        }
+
+        private fun stopDuo(clearModel: Boolean = true) {
+            duoJob?.cancel()
+            duoJob = null
+            if (clearModel) duoModel = null
+        }
+
+        private fun syncDuo() {
+            if (!enabled || !showsDuo) {
+                stopDuo(clearModel = true)
+                return
+            }
+            if (!isDuoActive()) {
+                stopDuo(clearModel = false)
+                return
+            }
+            if (duoJob?.isActive == true) return
+            duoJob =
+                applicationScope.launch {
+                    duoStatusViewModel.liveRingStatus.collect { model ->
+                        main.post {
+                            if (isDuoActive() && duoModel != model) {
+                                duoModel = model
+                                render()
+                            }
+                        }
+                    }
+                }
         }
 
         init {
@@ -327,6 +383,7 @@ constructor(
             attached = false
             resetJelly()
             updateJellySuppression()
+            stopDuo()
             freeform.contentVisible = false
             freeform.onAction = null
             freeform.onVisibilityChanged = null
@@ -409,6 +466,7 @@ constructor(
                     }
                     .toSet()
             showsNotifications = layers.any { it.optString("type").startsWith("NOTIFICATION_") }
+            showsDuo = layers.any { it.optString("type") == "DUO_STATUS" }
             extra.selection = layout
             freeform.selection = if (enabled && independent) floating else ExtraInfoFreeformLayout()
             freeform.smallSelection = smallFloating.takeIf { enabled && independent }
@@ -475,6 +533,7 @@ constructor(
                             .also { it.start() }
                 }
             }
+            syncDuo()
             updateJellySuppression()
             updateAwake()
             render()
@@ -565,12 +624,47 @@ constructor(
             val private =
                 !privacy.isLockscreenPublicMode(user) ||
                     privacy.userAllowsPrivateNotificationsInPublic(user)
+            val duo =
+                if (showsDuo) {
+                    val model = duoModel
+                    val btEnabled = bluetooth.isBluetoothEnabled
+                    val btConnected = btEnabled && bluetooth.isBluetoothConnected
+                    InfoDuoStatus(
+                        batteryLevel = model?.batteryLevel ?: data.battery,
+                        batteryState =
+                            when (model?.batteryState) {
+                                DuoBatteryState.Charging -> InfoDuoBatteryState.CHARGING
+                                DuoBatteryState.PowerSave -> InfoDuoBatteryState.POWER_SAVE
+                                DuoBatteryState.Low -> InfoDuoBatteryState.LOW
+                                DuoBatteryState.Normal -> InfoDuoBatteryState.NORMAL
+                                null ->
+                                    if (data.charging) InfoDuoBatteryState.CHARGING
+                                    else InfoDuoBatteryState.NORMAL
+                            },
+                        connection =
+                            when (val conn = model?.connection) {
+                                is DuoConnection.Wifi ->
+                                    InfoDuoConnection.Wifi(conn.level, conn.isValidated)
+                                is DuoConnection.Mobile -> InfoDuoConnection.Mobile(conn.label)
+                                DuoConnection.Ethernet -> InfoDuoConnection.Ethernet
+                                DuoConnection.Airplane -> InfoDuoConnection.Airplane
+                                DuoConnection.Sos -> InfoDuoConnection.Sos
+                                DuoConnection.Disconnected,
+                                null -> InfoDuoConnection.Disconnected
+                            },
+                        signalDots = model?.signalDots,
+                        bluetoothEnabled = btEnabled,
+                        bluetoothConnected = btConnected,
+                        description = model?.networkDescription.orEmpty(),
+                    )
+                } else null
             val snapshot =
                 data.copy(
                     tiles = tiles,
                     notifications = count,
                     eventTitle = data.eventTitle.takeIf { private },
                     eventTime = data.eventTime.takeIf { private },
+                    duo = duo,
                 )
             extra.data = snapshot
             freeform.data = snapshot

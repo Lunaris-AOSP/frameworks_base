@@ -48,7 +48,7 @@ constructor(
     @Application private val context: Context,
     @Background scope: CoroutineScope,
     settingsRepository: SystemSettingsRepository,
-    batteryInteractor: BatteryInteractor,
+    private val batteryInteractor: BatteryInteractor,
     airplaneModeInteractor: AirplaneModeInteractor,
     ethernetInteractor: EthernetInteractor,
     wifiInteractor: WifiInteractor,
@@ -161,26 +161,31 @@ constructor(
             DuoConnection::from,
         )
 
+    private fun statusFor(style: DuoStyle): Flow<DuoStatusModel> =
+        combine(batteryInteractor.level, batteryState, connection, signalDots) {
+            level,
+            batteryState,
+            connection,
+            dots ->
+            DuoStatusModel(
+                style = style,
+                batteryLevel = level,
+                batteryState = batteryState,
+                connection = connection,
+                signalDots = dots,
+                networkDescription = describeNetwork(connection, dots),
+            )
+        }
+
+    val liveRingStatus: Flow<DuoStatusModel> = statusFor(DuoStyle.Ring).distinctUntilChanged()
+
     val status: StateFlow<DuoStatusModel?> =
         style
             .flatMapLatest { style ->
                 if (style == null) {
                     flowOf(null)
                 } else {
-                    combine(batteryInteractor.level, batteryState, connection, signalDots) {
-                        level,
-                        batteryState,
-                        connection,
-                        dots ->
-                        DuoStatusModel(
-                            style = style,
-                            batteryLevel = level,
-                            batteryState = batteryState,
-                            connection = connection,
-                            signalDots = dots,
-                            networkDescription = describeNetwork(connection, dots),
-                        )
-                    }
+                    statusFor(style)
                 }
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(), null)

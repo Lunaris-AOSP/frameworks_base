@@ -24,6 +24,37 @@ data class InfoBluetooth(
     val image: Bitmap? = null,
 )
 
+enum class InfoDuoBatteryState {
+    NORMAL,
+    LOW,
+    POWER_SAVE,
+    CHARGING,
+}
+
+sealed interface InfoDuoConnection {
+    data class Wifi(val level: Int, val isValidated: Boolean = true) : InfoDuoConnection
+
+    data class Mobile(val label: String) : InfoDuoConnection
+
+    data object Ethernet : InfoDuoConnection
+
+    data object Airplane : InfoDuoConnection
+
+    data object Sos : InfoDuoConnection
+
+    data object Disconnected : InfoDuoConnection
+}
+
+data class InfoDuoStatus(
+    val batteryLevel: Int? = null,
+    val batteryState: InfoDuoBatteryState = InfoDuoBatteryState.NORMAL,
+    val connection: InfoDuoConnection = InfoDuoConnection.Disconnected,
+    val signalDots: Int? = null,
+    val bluetoothEnabled: Boolean = false,
+    val bluetoothConnected: Boolean = false,
+    val description: String = "",
+)
+
 data class InfoData(
     val battery: Int? = null,
     val charging: Boolean = false,
@@ -47,6 +78,7 @@ data class InfoData(
     val cpu: Int? = null,
     val ram: Int? = null,
     val temperature: Int? = null,
+    val duo: InfoDuoStatus? = null,
 ) {
     fun tile(name: String) =
         if (name == "MEDIA") {
@@ -200,6 +232,15 @@ data class InfoData(
                 cpu = 42,
                 ram = 64,
                 temperature = 32,
+                duo =
+                    InfoDuoStatus(
+                        batteryLevel = 76,
+                        batteryState = InfoDuoBatteryState.CHARGING,
+                        connection = InfoDuoConnection.Wifi(level = 4, isValidated = true),
+                        signalDots = 3,
+                        bluetoothEnabled = true,
+                        bluetoothConnected = true,
+                    ),
             )
     }
 }
