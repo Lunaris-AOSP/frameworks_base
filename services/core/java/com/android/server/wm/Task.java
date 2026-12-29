@@ -4649,6 +4649,13 @@ class Task extends TaskFragment {
                 && getWindowingMode() == WINDOWING_MODE_MULTI_WINDOW;
     }
 
+    boolean isDensityScaledOrganizedRootTask() {
+        return mCreatedByOrganizer && isRootTask()
+                && getWindowingMode() == WINDOWING_MODE_MULTI_WINDOW
+                && getRequestedOverrideConfiguration().densityDpi
+                        != Configuration.DENSITY_DPI_UNDEFINED;
+    }
+
     /**
      * Returns whether this task or any of its parent task is forcibly excluded from the Recents
      * list.
