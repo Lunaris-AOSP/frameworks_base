@@ -67,7 +67,7 @@ class MusicClockSection @Inject constructor(
                     }
                 }
                 media.musicClockVisible.collect { visible ->
-                    root.showMusicClock(visible, ::refreshPosition)
+                    root.showMusicClock(visible, media.isScreenInteractive(), ::refreshPosition)
                 }
             }
         }

@@ -104,6 +104,7 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
                 keyguardClockStyleSection = mock(),
                 aodStyleSection = mock(),
                 axDynamicBarKeyguardChipSection = mock(),
+                lockscreenMediaPlayerSection = mock(),
                 udfpsAccessibilityOverlaySection = udfpsAccessibilityOverlaySection,
             )
     }

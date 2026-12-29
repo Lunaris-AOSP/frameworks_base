@@ -114,6 +114,18 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private var expandedMusicOpen = false
 
+    private val _fullscreenPlayer = MutableStateFlow(false)
+    val fullscreenPlayer = _fullscreenPlayer.asStateFlow()
+    private var fullscreenPlayerEnabled = false
+    private var fullscreenPlayerAvailable = false
+    private var fullscreenPlayerRequested = false
+    private var fullscreenPlayerCardTop = 0
+    private var fullscreenArtLayout = false
+    private var fullscreenPlayerDrawn = false
+    private var fullscreenMorph = 0f
+    private var artworkClearJob: Job? = null
+    private var playbackState = PlaybackState.STATE_NONE
+
     private val EXPANDED_MUSIC_BLUR_LEVEL = 120
     private val EXPANDED_MUSIC_FADE_LEVEL = 50
     private val EXPANDED_MUSIC_FILTER = 1
@@ -139,6 +151,18 @@ class MediaViewController @VisibleForTesting internal constructor(
             val parentWidth = View.MeasureSpec.getSize(widthMeasureSpec)
             val parentHeight = View.MeasureSpec.getSize(heightMeasureSpec)
             val lp = framedAlbum.layoutParams as FrameLayout.LayoutParams
+            if (fullscreenArtLayout) {
+                val top = musicClockBottom / 2
+                val bottom =
+                    if (fullscreenPlayerCardTop > top) fullscreenPlayerCardTop
+                    else (parentHeight * FULLSCREEN_ART_FALLBACK_BOTTOM).roundToInt()
+                lp.width = parentWidth
+                lp.height = (bottom - top).coerceAtLeast(1)
+                lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                lp.topMargin = top
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
             if (framedAlbum.style == FramedMediaArtView.Style.FADE_BLUR) {
                 val size = minOf(
                     parentWidth,
@@ -256,6 +280,7 @@ class MediaViewController @VisibleForTesting internal constructor(
             UserHandle.USER_ALL
         )
         for (key in listOf(
+            Settings.System.LS_MEDIA_ART_FULLSCREEN_PLAYER,
             Settings.System.LS_MEDIA_ART_MUSIC_CLOCK,
             Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_OFFSET,
             Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_SIZE,
@@ -311,6 +336,13 @@ class MediaViewController @VisibleForTesting internal constructor(
         aodEnabled = Settings.System.getIntForUser(
             context.contentResolver,
             Settings.System.LS_MEDIA_ART_AOD_ENABLED,
+            0,
+            UserHandle.USER_CURRENT
+        ) == 1
+
+        fullscreenPlayerEnabled = Settings.System.getIntForUser(
+            context.contentResolver,
+            Settings.System.LS_MEDIA_ART_FULLSCREEN_PLAYER,
             0,
             UserHandle.USER_CURRENT
         ) == 1
@@ -386,7 +418,11 @@ class MediaViewController @VisibleForTesting internal constructor(
         get() = highResArtworkDrawable ?: artworkDrawable
 
     private val effectiveMediaFilter: Int
-        get() = if (expandedMusicOpen) EXPANDED_MUSIC_FILTER else mediaFilter
+        get() = when {
+            expandedMusicOpen -> EXPANDED_MUSIC_FILTER
+            _fullscreenPlayer.value -> FILTER_FADE_BLUR
+            else -> mediaFilter
+        }
 
     private val effectiveMediaBlurLevel: Int
         get() = if (expandedMusicOpen) EXPANDED_MUSIC_BLUR_LEVEL else mediaBlurLevel
@@ -397,8 +433,81 @@ class MediaViewController @VisibleForTesting internal constructor(
     private fun isLayeredMediaArtFilter(filter: Int): Boolean =
         filter == FILTER_FRAMED_ALBUM || filter == FILTER_FADE_BLUR
 
+    private fun isBlurredMediaArtFilter(filter: Int): Boolean =
+        filter == FILTER_BLUR || filter == FILTER_GRAYSCALE_BLUR || isLayeredMediaArtFilter(filter)
+
+    private fun mediaColorMatrix(filter: Int): ColorMatrix? = when (filter) {
+        FILTER_GRAYSCALE, FILTER_GRAYSCALE_BLUR -> ColorMatrix().apply { setSaturation(0f) }
+        FILTER_SEPIA -> ColorMatrix().apply {
+            setSaturation(0f)
+            postConcat(
+                ColorMatrix(
+                    floatArrayOf(
+                        1f, 0f, 0f, 0f, 30f,
+                        0f, 1f, 0f, 0f, 20f,
+                        0f, 0f, 1f, 0f, -10f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        }
+        FILTER_INVERT -> ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        else -> null
+    }
+
+    private fun createTintFilter(alpha: Int): PorterDuffColorFilter {
+        context.theme.resolveAttribute(android.R.attr.colorAccent, sharedTypedValue, true)
+        val accent = sharedTypedValue.data
+        return PorterDuffColorFilter(
+            Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent)),
+            PorterDuff.Mode.SRC_ATOP
+        )
+    }
+
+    private fun applyFullscreenMorphFilter(ambient: Boolean) {
+        val target = if (ambient) ColorMatrix(grayscaleMatrix) else mediaColorMatrix(mediaFilter)
+        val colorEffect = target?.takeIf { fullscreenMorph < 1f }?.let {
+            val values = it.array
+            for (i in values.indices) {
+                val identity = if (i % 6 == 0) 1f else 0f
+                values[i] += (identity - values[i]) * fullscreenMorph
+            }
+            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(it))
+        }
+        framedAlbum.setRenderEffect(if (ambient) colorEffect else null)
+        val blurred =
+            if (ambient) isLayeredMediaArtFilter(mediaFilter)
+            else isBlurredMediaArtFilter(mediaFilter)
+        val base = if (blurred) mediaBlurLevel.toFloat() else 0f
+        val level = base + (EXPANDED_MUSIC_BLUR_LEVEL - base) * fullscreenMorph
+        val blurEffect = if (level > 0f) {
+            RenderEffect.createBlurEffect(level, level, Shader.TileMode.MIRROR)
+        } else null
+        mediaBackground.setRenderEffect(
+            if (blurEffect != null && colorEffect != null) {
+                RenderEffect.createChainEffect(blurEffect, colorEffect)
+            } else blurEffect ?: colorEffect
+        )
+        mediaBackground.colorFilter =
+            if (!ambient && mediaFilter == FILTER_TINT && fullscreenMorph < 1f) {
+                createTintFilter((TINT_ALPHA * (1f - fullscreenMorph)).roundToInt())
+            } else null
+    }
+
     private fun setupMediaFilter() {
         val ambient = (isDozing() || isPulsing()) && aodEnabled
+        if (!expandedMusicOpen && (_fullscreenPlayer.value || fullscreenMorph > 0f)) {
+            applyFullscreenMorphFilter(ambient)
+            return
+        }
+
         val grayscaleEffect = if (ambient) RenderEffect.createColorFilterEffect(
             ColorMatrixColorFilter(grayscaleMatrix)
         ) else null
@@ -431,31 +540,11 @@ class MediaViewController @VisibleForTesting internal constructor(
                 effectiveMediaBlurLevel.toFloat(),
                 Shader.TileMode.MIRROR
             ) else null
-            2 -> {
-                val grayMatrix = ColorMatrix().apply { setSaturation(0f) }
-                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(grayMatrix))
-            }
-            3 -> {
-                val sepiaMatrix = ColorMatrix().apply { setSaturation(0f) }
-                val sepia = floatArrayOf(
-                    1f, 0f, 0f, 0f, 30f,
-                    0f, 1f, 0f, 0f, 20f,
-                    0f, 0f, 1f, 0f, -10f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-                sepiaMatrix.postConcat(ColorMatrix(sepia))
-                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(sepiaMatrix))
-            }
+            FILTER_GRAYSCALE, FILTER_SEPIA, FILTER_INVERT ->
+                mediaColorMatrix(effectiveMediaFilter)?.let {
+                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(it))
+                }
             4 -> null
-            5 -> {
-                val invertMatrix = floatArrayOf(
-                    -1f, 0f, 0f, 0f, 255f,
-                    0f, -1f, 0f, 0f, 255f,
-                    0f, 0f, -1f, 0f, 255f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix(invertMatrix)))
-            }
             6 -> {
                 val grayMatrix = ColorMatrix().apply { setSaturation(0f) }
                 val grayscaleEffect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(grayMatrix))
@@ -473,13 +562,8 @@ class MediaViewController @VisibleForTesting internal constructor(
         }
 
         mediaBackground.setRenderEffect(effect)
-        if (effectiveMediaFilter == 4) {
-            context.theme.resolveAttribute(android.R.attr.colorAccent, sharedTypedValue, true)
-            val accent = sharedTypedValue.data
-            mediaBackground.colorFilter = PorterDuffColorFilter(
-                Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                PorterDuff.Mode.SRC_ATOP
-            )
+        if (effectiveMediaFilter == FILTER_TINT) {
+            mediaBackground.colorFilter = createTintFilter(TINT_ALPHA)
         } else {
             mediaBackground.colorFilter = null
         }
@@ -498,9 +582,93 @@ class MediaViewController @VisibleForTesting internal constructor(
         val isKeyguard = scrimUtils.isKeyguardShowing()
         val isCollapsed = scrimUtils.isPanelFullyCollapsed()
         if (!isPortrait || !isKeyguard || !isCollapsed) return false
-        if (!isMediaPlaying) return false
+        if (!isMediaPlaying && !(_fullscreenPlayer.value && isPlaybackResumable())) return false
         if (bouncerShowing || keyguardGoingAway || keyguardFadingAway) return false
         return true
+    }
+
+    private fun isPlaybackResumable(): Boolean =
+        playbackState != PlaybackState.STATE_NONE &&
+            playbackState != PlaybackState.STATE_STOPPED &&
+            playbackState != PlaybackState.STATE_ERROR
+
+    private fun canOpenFullscreenPlayer(): Boolean =
+        fullscreenPlayerEnabled && featureEnabled && fullscreenPlayerAvailable &&
+            !expandedMusicOpen && isAlbumArtVisible && !dismissingKeyguard &&
+            mediaScrim.isAttachedToWindow && screenInteractive && !isDozing() && !isPulsing() &&
+            shouldShowMediaArt()
+
+    private fun updateFullscreenPlayer() {
+        val open = fullscreenPlayerRequested && canOpenFullscreenPlayer()
+        if (_fullscreenPlayer.value == open) return
+        _fullscreenPlayer.value = open
+        if (mediaFilter == FILTER_PIXELATE && isAlbumArtVisible) updateMediaArt()
+    }
+
+    fun expandFullscreenPlayer(): Boolean {
+        if (!canOpenFullscreenPlayer()) return false
+        fullscreenPlayerRequested = true
+        updateMediaState()
+        return true
+    }
+
+    fun collapseFullscreenPlayer() {
+        fullscreenPlayerRequested = false
+        updateMediaState()
+    }
+
+    fun setFullscreenPlayerAvailable(available: Boolean) {
+        if (fullscreenPlayerAvailable == available) return
+        fullscreenPlayerAvailable = available
+        if (fullscreenPlayerEnabled) updateMediaState()
+    }
+
+    fun setFullscreenPlayerCardTop(top: Int) {
+        if (fullscreenPlayerCardTop == top) return
+        fullscreenPlayerCardTop = top
+        if (fullscreenArtLayout) mediaScrim.requestLayout()
+    }
+
+    enum class FullscreenPlayerTransition { MORPH, FADE, NONE }
+
+    fun fullscreenPlayerTransition(): FullscreenPlayerTransition = when {
+        !screenInteractive -> FullscreenPlayerTransition.NONE
+        isDozing() -> FullscreenPlayerTransition.FADE
+        else -> FullscreenPlayerTransition.MORPH
+    }
+
+    fun isScreenInteractive(): Boolean = screenInteractive
+
+    fun setFullscreenPlayerDrawn(drawn: Boolean) {
+        if (fullscreenPlayerDrawn == drawn) return
+        fullscreenPlayerDrawn = drawn
+        updateMediaElevation()
+    }
+
+    fun setFullscreenPlayerMorph(progress: Float, opacity: Float, source: Rect?) {
+        val morph = progress.coerceIn(0f, 1f) * opacity
+        if (fullscreenMorph != morph) {
+            fullscreenMorph = morph
+            if (scrimState == STATE_SCRIM_VISIBLE && !dismissingKeyguard) setupMediaFilter()
+        }
+        if (
+            progress <= 0f || progress == 1f || source == null || framedAlbum.height == 0 ||
+                isLayeredMediaArtFilter(mediaFilter)
+        ) {
+            framedAlbum.scaleX = 1f
+            framedAlbum.scaleY = 1f
+            framedAlbum.translationX = 0f
+            framedAlbum.translationY = 0f
+            return
+        }
+        val remaining = 1f - progress
+        val scale = progress + remaining * source.height() / framedAlbum.height
+        framedAlbum.scaleX = scale
+        framedAlbum.scaleY = scale
+        framedAlbum.translationX =
+            remaining * (source.exactCenterX() - (framedAlbum.left + framedAlbum.right) / 2f)
+        framedAlbum.translationY =
+            remaining * (source.exactCenterY() - (framedAlbum.top + framedAlbum.bottom) / 2f)
     }
 
     private fun cancelScrimAnim() {
@@ -530,6 +698,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         val targetAlpha = getTargetAlpha()
         
         dismissingKeyguard = false
+        updateFullscreenPlayer()
         setupMediaFilter()
         updateFramedAlbum()
         updateBlurSource()
@@ -751,7 +920,8 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private fun updateMusicClock() {
-        _musicClockVisible.value = musicClockEnabled && isAlbumArtVisible && !dismissingKeyguard &&
+        _musicClockVisible.value = (musicClockEnabled || _fullscreenPlayer.value) &&
+            isAlbumArtVisible && !dismissingKeyguard &&
             mediaScrim.isAttachedToWindow && screenInteractive && !isDozing() && !isPulsing() &&
             isLayeredMediaArtFilter(effectiveMediaFilter) && shouldShowMediaArt()
     }
@@ -782,14 +952,16 @@ class MediaViewController @VisibleForTesting internal constructor(
             if (framedAlbum.visibility != View.VISIBLE) framedAlbum.alpha = 0f
             framedAlbumShowing = true
         }
-        if (!entering && framedAlbum.style != style) animateAlbumBounds()
+        val layoutChanged = fullscreenArtLayout != _fullscreenPlayer.value
+        if (!entering && (framedAlbum.style != style || layoutChanged)) animateAlbumBounds()
+        fullscreenArtLayout = _fullscreenPlayer.value
         val styleChanged = framedAlbum.updateStyle(style)
         effectiveArtworkDrawable?.let(framedAlbum::setArtwork)
         framedAlbum.visibility = View.VISIBLE
         if (entering) {
             framedAlbum.animate().alpha(1f).setDuration(ARTWORK_CROSSFADE_MS.toLong()).start()
         }
-        if (styleChanged || entering) {
+        if (styleChanged || layoutChanged || entering) {
             mediaScrim.requestLayout()
         }
 
@@ -1003,6 +1175,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private fun clearResources() {
+        TransitionManager.endTransitions(mediaScrim)
         backgroundCrossfadeJob?.cancel()
         backgroundCrossfadeJob = null
         _musicClockVisible.value = false
@@ -1044,6 +1217,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         backgroundCrossfadeJob = null
         cancelArtworkUpdate()
         cancelHighResArtworkJob()
+        _fullscreenPlayer.value = false
         _musicClockVisible.value = false
         cancelScrimAnim()
         
@@ -1067,16 +1241,29 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     override fun onAlbumArtChanged(drawable: Drawable?) {
         coroutineScope.launch {
-            if (artworkDrawable === drawable) return@launch
-            artworkDrawable = drawable
-            resetHighResArtwork()
-            cancelArtworkUpdate()
-            if (scrimState == STATE_SCRIM_VISIBLE && shouldShowMediaArt()) {
-                updateMediaArt()
-                maybeLoadHighResArtwork()
+            artworkClearJob?.cancel()
+            artworkClearJob = null
+            if (drawable == null && _fullscreenPlayer.value) {
+                artworkClearJob = coroutineScope.launch {
+                    delay(FULLSCREEN_ARTWORK_CLEAR_DELAY_MS)
+                    applyAlbumArt(null)
+                }
+            } else {
+                applyAlbumArt(drawable)
             }
-            updateMediaState()
         }
+    }
+
+    private fun applyAlbumArt(drawable: Drawable?) {
+        if (artworkDrawable === drawable) return
+        artworkDrawable = drawable
+        resetHighResArtwork()
+        cancelArtworkUpdate()
+        if (scrimState == STATE_SCRIM_VISIBLE && shouldShowMediaArt()) {
+            updateMediaArt()
+            maybeLoadHighResArtwork()
+        }
+        updateMediaState()
     }
 
     override fun onArtworkSourceChanged(source: MediaSessionManager.ArtworkSource?) {
@@ -1099,7 +1286,9 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     override fun onPlaybackStateChanged(state: Int) {
         coroutineScope.launch {
+            playbackState = state
             isMediaPlaying = state == PlaybackState.STATE_PLAYING
+            if (!isPlaybackResumable()) fullscreenPlayerRequested = false
             // Pause/buffering does not necessarily trigger a new artwork callback on resume.
             // Only the artwork producer clears the cached source when a session/artwork is lost.
             updateMediaState()
@@ -1122,6 +1311,7 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     override fun onUserChanged() {
         coroutineScope.launch {
+            fullscreenPlayerRequested = false
             cleanupResources(false)
             updateSettings()
         }
@@ -1161,6 +1351,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     override fun onDozingChanged(dozing: Boolean) {
+        if (dozing) fullscreenPlayerRequested = false
         coroutineScope.launch {
             if (isAlbumArtVisible && shouldShowMediaArt()) updateMediaArt()
             updateMediaElevation()
@@ -1178,7 +1369,7 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private fun updateMediaElevation() {
         val ambient = isDozing() || isPulsing()
-        mediaScrim.translationZ = if (ambient) 1f else 0f
+        mediaScrim.translationZ = if (ambient && !fullscreenPlayerDrawn) 1f else 0f
     }
 
     override fun onExpandedFractionChanged(expandedFraction: Float) {
@@ -1203,6 +1394,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         if (showing) {
             dismissingKeyguard = false
         } else {
+            fullscreenPlayerRequested = false
             showDelayJob?.cancel()
             hideDelayJob?.cancel()
             cleanupResources(false)
@@ -1214,6 +1406,7 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     override fun onScreenTurnedOff() {
         screenInteractive = false
+        fullscreenPlayerRequested = false
         showDelayJob?.cancel()
         hideDelayJob?.cancel()
         dismissingKeyguard = false
@@ -1229,6 +1422,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private fun updateMediaState() {
+        updateFullscreenPlayer()
         val shouldShow = shouldShowMediaArt()
         if (!shouldShow && musicClockVisible.value) {
             cleanupResources(true)
@@ -1309,10 +1503,20 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     companion object {
         private const val TAG = "MediaViewController"
+        private const val FILTER_BLUR = 1
+        private const val FILTER_GRAYSCALE = 2
+        private const val FILTER_SEPIA = 3
+        private const val FILTER_TINT = 4
+        private const val FILTER_INVERT = 5
+        private const val FILTER_GRAYSCALE_BLUR = 6
+        private const val FILTER_PIXELATE = 7
         private const val FILTER_FRAMED_ALBUM = 8
         private const val FILTER_FADE_BLUR = 9
         private const val FADE_BLUR_MAX_HEIGHT_FRACTION = 0.65f
         private const val FADE_BLUR_TOP_SPACE_RATIO = 0.22f
+        private const val FULLSCREEN_ART_FALLBACK_BOTTOM = 0.72f
+        private const val FULLSCREEN_ARTWORK_CLEAR_DELAY_MS = 600L
+        private const val TINT_ALPHA = 150
         private const val ARTWORK_CROSSFADE_MS = 240
 
         @Volatile

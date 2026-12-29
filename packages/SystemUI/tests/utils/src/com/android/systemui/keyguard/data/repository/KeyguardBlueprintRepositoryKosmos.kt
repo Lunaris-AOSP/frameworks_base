@@ -94,6 +94,7 @@ val Kosmos.defaultKeyguardBlueprint by
             keyguardClockStyleSection = mock(),
             aodStyleSection = mock(),
             axDynamicBarKeyguardChipSection = mock(),
+            lockscreenMediaPlayerSection = mock(),
         )
     }
 
@@ -126,6 +127,7 @@ val Kosmos.splitShadeBlueprint by
             aodStyleSection = mock(),
             keyguardWeatherViewSection = mock(),
             axDynamicBarKeyguardChipSection = mock(),
+            lockscreenMediaPlayerSection = mock(),
         )
     }
 

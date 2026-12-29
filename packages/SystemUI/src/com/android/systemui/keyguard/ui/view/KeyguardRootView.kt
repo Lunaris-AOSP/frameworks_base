@@ -51,11 +51,31 @@ class KeyguardRootView(
             if (musicClockFraction > 0f) invalidate()
         }
 
+    internal var mediaPlayerFraction = 0f
+        set(value) {
+            if (field == value) return
+            val interactionChanged = (field > 0f) != (value > 0f)
+            field = value
+            invalidate()
+            if (interactionChanged) notifySubtreeAccessibilityStateChangedIfNeeded()
+        }
+
+    internal var mediaPlayerHidesUnlockIcon = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (mediaPlayerFraction > 0f) invalidate()
+        }
+
     private var musicClockShowing = false
     private var musicClockFraction = 0f
     private var musicClockAnimation: ValueAnimator? = null
 
-    internal fun showMusicClock(show: Boolean, onVisibilityChanged: () -> Unit) {
+    internal fun showMusicClock(
+        show: Boolean,
+        animate: Boolean,
+        onVisibilityChanged: () -> Unit,
+    ) {
         if (musicClockShowing == show) return
         val clock = findViewById<View>(R.id.music_clock) ?: return
         musicClockShowing = show
@@ -78,7 +98,12 @@ class KeyguardRootView(
                 }
             }
             start()
+            if (!animate) end()
         }
+    }
+
+    internal fun finishMusicClockAnimation() {
+        musicClockAnimation?.end()
     }
 
     internal fun resetMusicClock() {
@@ -99,16 +124,30 @@ class KeyguardRootView(
             else -> false
         }
 
+    private fun replacedByMediaPlayer(child: View) =
+        mediaPlayerFraction > 0f && when (child.id) {
+            R.id.lockscreen_media_player, R.id.music_clock, R.id.start_button, R.id.end_button,
+            R.id.accessibility_actions_view, R.id.keyguard_settings_button,
+            R.id.keyguard_header -> false
+            R.id.device_entry_icon_view -> mediaPlayerHidesUnlockIcon
+            else -> true
+        }
+
     private fun hiddenFromInteraction(child: View): Boolean =
-        if (child.id == R.id.music_clock) !musicClockShowing else musicClockShowing && replaces(child)
+        replacedByMediaPlayer(child) ||
+            if (child.id == R.id.music_clock) !musicClockShowing
+            else musicClockShowing && replaces(child)
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         if (aodFpOnly && child.id != R.id.device_entry_icon_view) return false
-        val alpha = when {
+        val clockAlpha = when {
             child.id == R.id.music_clock -> musicClockFraction
             musicClockFraction > 0f && replaces(child) -> 1f - musicClockFraction
             else -> 1f
         }
+        val alpha =
+            if (replacedByMediaPlayer(child)) clockAlpha * (1f - mediaPlayerFraction)
+            else clockAlpha
         if (alpha <= 0f) return false
         if (alpha >= 1f) return super.drawChild(canvas, child, drawingTime)
         val layer = canvas.saveLayerAlpha(null, (255 * alpha).toInt())
@@ -132,7 +171,7 @@ class KeyguardRootView(
         if (!aodFpOnly) {
             val start = outChildren.size
             super.addChildrenForAccessibility(outChildren)
-            if (musicClockShowing || musicClockFraction > 0f) {
+            if (musicClockShowing || musicClockFraction > 0f || mediaPlayerFraction > 0f) {
                 for (i in outChildren.lastIndex downTo start) {
                     var child = outChildren[i]
                     while (child.parent is View && child.parent !== this) child = child.parent as View
