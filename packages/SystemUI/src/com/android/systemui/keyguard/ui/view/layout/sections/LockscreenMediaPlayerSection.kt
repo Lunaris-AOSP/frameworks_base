@@ -6,6 +6,8 @@
 package com.android.systemui.keyguard.ui.view.layout.sections
 
 import android.animation.ValueAnimator
+import android.graphics.Rect
+import android.graphics.RectF
 import android.view.View
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -21,6 +23,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.android.axion.compose.host.AxComposeView
 import com.android.compose.theme.PlatformTheme
 import com.android.keyguard.KeyguardUpdateMonitor
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarKeyguardExpansion
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.shared.model.KeyguardSection
@@ -50,6 +53,7 @@ constructor(
     private val mediaViewModel: AxMediaViewModel,
     private val keyguardMediaController: KeyguardMediaController,
     private val dynamicBarExpansion: AxDynamicBarKeyguardExpansion,
+    private val dynamicBarReveal: AxDynamicBarColorOsController,
     private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
     private val dozeParameters: DozeParameters,
 ) : KeyguardSection(), ScrimUtils.ScrimEventListener {
@@ -63,10 +67,16 @@ constructor(
             spring = SpringForce(0f).setStiffness(MORPH_STIFFNESS)
             minimumVisibleChange = 0.002f
             addUpdateListener { _, value, _ ->
-                progress.floatValue = value
-                applyTransition()
+                if (value < SETTLED_PROGRESS && !media.fullscreenPlayer.value) {
+                    snapTo(0f)
+                } else {
+                    progress.floatValue = value
+                    applyTransition()
+                }
             }
         }
+    private val pillAnchor = RectF()
+    private val pillBounds = Rect()
 
     private var root: KeyguardRootView? = null
     private var host: AxComposeView? = null
@@ -100,7 +110,7 @@ constructor(
                 LockscreenMediaPlayer(
                     open = media.fullscreenPlayer,
                     progress = { progress.floatValue },
-                    sourceBounds = keyguardMediaController::mediaBounds,
+                    sourceBounds = ::sourceBounds,
                     viewModel = mediaViewModel,
                     onCardTopChanged = media::setFullscreenPlayerCardTop,
                     onCollapse = media::collapseFullscreenPlayer,
@@ -139,6 +149,13 @@ constructor(
             }
     }
 
+    private fun sourceBounds(): Rect? {
+        if (!dynamicBarReveal.isHidingClockMedia.value) return keyguardMediaController.mediaBounds()
+        if (!dynamicBarReveal.getPillAnchorRect(pillAnchor)) return null
+        pillAnchor.round(pillBounds)
+        return pillBounds
+    }
+
     private fun setOpen(open: Boolean) {
         val target = if (open) 1f else 0f
         if (!open && progress.floatValue <= 0f && !spring.isRunning) {
@@ -155,13 +172,14 @@ constructor(
             host?.visibility = View.VISIBLE
             ScrimUtils.get().addKeyguardPreDrawAction(keepNotificationsHidden)
         }
-        if (!open && transition == FullscreenPlayerTransition.FADE) {
+        if (!open && transition == FullscreenPlayerTransition.SLEEP) {
             fadeOutForSleep()
-        } else if (transition == FullscreenPlayerTransition.FADE || fadeAnimator != null) {
+        } else if (transition != FullscreenPlayerTransition.MORPH || fadeAnimator != null) {
             fadeTo(target)
         } else {
             spring.spring.dampingRatio =
                 if (open) OPEN_DAMPING_RATIO else SpringForce.DAMPING_RATIO_NO_BOUNCY
+            if (!spring.isRunning) spring.setStartVelocity(0f)
             spring.animateToFinalPosition(target)
         }
     }
@@ -265,19 +283,36 @@ constructor(
         host?.alpha = fade
         root?.mediaPlayerHidesUnlockIcon = keyguardUpdateMonitor.isUdfpsSupported
         root?.mediaPlayerFraction = hiddenFraction()
+        root?.setMediaPlayerClock(
+            faceMorph =
+                when {
+                    value < 1f -> value.coerceAtLeast(0f) * fade
+                    fade < 1f -> 0f
+                    else -> 1f
+                },
+            faceHidden =
+                if (holdLockscreenHidden) 1f else smoothStep(0f, FACE_HIDE_END, value) * fade,
+            clockMorph = value.coerceIn(0f, 1f),
+            clockAlpha = smoothStep(CLOCK_SHOW_START, CLOCK_SHOW_END, value) * fade,
+        )
         updateNotifications()
-        media.setFullscreenPlayerDrawn(drawn)
         media.setFullscreenPlayerMorph(
             value,
             fade,
-            if (drawn && value != 1f) keyguardMediaController.mediaBounds() else null,
+            if (drawn && value != 1f) sourceBounds() else null,
         )
+        media.setFullscreenPlayerDrawn(drawn)
         if (!drawn && !media.fullscreenPlayer.value) {
             host?.visibility = View.GONE
             if (!holdNotificationsHidden) {
                 ScrimUtils.get().removeKeyguardPreDrawAction(keepNotificationsHidden)
             }
         }
+    }
+
+    private fun smoothStep(start: Float, end: Float, value: Float): Float {
+        val fraction = ((value - start) / (end - start)).coerceIn(0f, 1f)
+        return fraction * fraction * (3f - 2f * fraction)
     }
 
     private fun hiddenFraction() =
@@ -343,9 +378,13 @@ constructor(
     }
 
     private companion object {
-        const val MORPH_STIFFNESS = 320f
-        const val OPEN_DAMPING_RATIO = 0.82f
-        const val HIDE_END = 0.4f
+        const val MORPH_STIFFNESS = 240f
+        const val OPEN_DAMPING_RATIO = 0.86f
+        const val SETTLED_PROGRESS = 0.015f
+        const val HIDE_END = 0.5f
+        const val FACE_HIDE_END = 0.65f
+        const val CLOCK_SHOW_START = 0.35f
+        const val CLOCK_SHOW_END = 0.85f
         const val SHORTCUT_SPACING_DP = 16f
         const val FADE_DURATION_MS = 240L
         const val SLEEP_SETTLE_MS = 400L

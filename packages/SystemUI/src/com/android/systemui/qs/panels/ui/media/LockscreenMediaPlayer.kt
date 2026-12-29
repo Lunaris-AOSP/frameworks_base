@@ -6,6 +6,8 @@
 package com.android.systemui.qs.panels.ui.media
 
 import android.graphics.Rect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,7 +59,6 @@ import com.android.axion.blur.AxBlurLifecycle
 import com.android.axion.blur.LocalAxBlurEnabled
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
-import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -76,7 +77,7 @@ private val CardMaxWidth = 480.dp
 private val SideActionSize = 40.dp
 private val CollapseSwipeDistance = 40.dp
 
-private const val CONTENT_FADE_START = 0.35f
+private const val CONTENT_FADE_START = 0.25f
 private const val PILL_WIDTH_FRACTION = 0.6f
 
 @Composable
@@ -252,7 +253,7 @@ private fun MorphingCard(
 
         layout(hostWidth, hostHeight) {
             surfacePlaceable.placeWithLayer(currentLeft, currentTop) {
-                alpha = if (source == null) (fraction * 4f).coerceAtMost(1f) else 1f
+                alpha = (fraction * 4f).coerceAtMost(1f)
             }
             contentPlaceable.placeWithLayer(
                 currentLeft + (currentWidth - width) / 2,
@@ -297,9 +298,15 @@ private fun CardContent(
     interactive: Boolean,
     modifier: Modifier,
 ) {
+    val primary by
+        animateColorAsState(
+            session.colorScheme?.primary ?: MaterialTheme.colorScheme.primaryFixed,
+            tween(250),
+            label = "LockscreenMediaPlayerAccent",
+        )
     val colors =
         AxMediaColors(
-            primary = Color.White,
+            primary = primary,
             onPrimary = Color.Black,
             background = Color.Transparent,
             foreground = Color.White,
@@ -361,7 +368,6 @@ private fun CardContent(
             interactive = interactive,
             showTimestamps = true,
             modifier = Modifier.padding(top = 2.dp),
-            styleOverride = MediaSeekBarStyle.DEFAULT,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
