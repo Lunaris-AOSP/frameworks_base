@@ -159,6 +159,7 @@ import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTabl
 import com.android.systemui.qs.panels.shared.model.AxMediaSurface
 import com.android.systemui.qs.panels.shared.model.AxQsLayout
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
+import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle
 import com.android.systemui.qs.panels.ui.compose.AxQuickSettingsHeader
 import com.android.systemui.qs.panels.ui.compose.AxCompactHeaderDimensions
 import com.android.systemui.qs.panels.ui.compose.AxCompactQuickSettingsHeader
@@ -481,7 +482,7 @@ constructor(
                                     IntOffset(
                                         x = 0,
                                         y =
-                                            if (useMiuiQsAnimation() && viewModel.overScrollAmount == 0) 0
+                                            if (useQsElementAnimation() && viewModel.overScrollAmount == 0) 0
                                             else viewModel.viewTranslationY.fastRoundToInt(),
                                     )
                                 }
@@ -571,14 +572,15 @@ constructor(
     @Composable
     private fun CollapsableQuickSettingsSTL() {
         val separateShade = isSeparateShade
-        val miuiAnimation = useMiuiQsAnimation()
+        val elementAnimation = useQsElementAnimation()
         val miuiHeaderMotion =
-            if (miuiAnimation) {
+            if (elementAnimation) {
                 rememberMiuiQsPanelMotion(
                     expansion = { viewModel.panelExpansionFraction },
                     visible = { viewModel.isQsVisibleAndAnyShadeExpanded },
                     swiping = { panelSwipeActive },
                     fromLeft = { qsGestureFromLeft },
+                    reveal = axQsViewModel.qsAnimationStyle == LunarisQsAnimationStyle.REVEAL,
                     resetSequence = { miuiAnimationResetSequence },
                 )
             } else null
@@ -603,7 +605,7 @@ constructor(
                 transitions =
                     transitions {
                         from(QuickQuickSettings, QuickSettings) {
-                            axFromQuickQuickSettingsToQuickSettings(miuiAnimation)
+                            axFromQuickQuickSettingsToQuickSettings(elementAnimation)
                         }
                         from(QuickQuickSettings, QuickSettings, key = AxQsPanelSwipeTransition) {
                             axQsPanelSwipe()
@@ -699,7 +701,7 @@ constructor(
             Modifier.fillMaxSize().miuiQsMotionBounds(miuiHeaderMotion)
                 .thenIf(sceneState.shouldComposeLiveAxQs()) {
                     when {
-                        miuiAnimation -> Modifier
+                        elementAnimation -> Modifier
                         separateShade ->
                             Modifier.axSharedQsEntrance { viewModel.panelExpansionFraction }
                         sharedLayout -> Modifier.axSharedQsEntrance { qqsSquishinessState.value }
@@ -1707,10 +1709,10 @@ constructor(
 
     private fun useCompactQsStyle() = axQsViewModel.useCompactStyle && !viewModel.isInSplitShade
 
-    private fun useMiuiQsAnimation() =
+    private fun useQsElementAnimation() =
         viewModel.statusBarState == StatusBarState.SHADE && !viewModel.isEditing &&
             !viewModel.isTransitioningToFullShade &&
-            axQsViewModel.useMiuiQsAnimation(viewModel.isInSplitShade)
+            axQsViewModel.qsAnimationStyle.animatesElements
 
     private fun registerDumpable() {
         val instanceId = instanceProvider.getNextId()

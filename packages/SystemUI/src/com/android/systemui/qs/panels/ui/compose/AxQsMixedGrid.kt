@@ -66,6 +66,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsLayout
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
+import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsTileFolderController
@@ -483,7 +484,7 @@ internal fun ContentScope.AxQsMixedGrid(
     val panelView = LocalView.current
     val miuiMotion =
         if (layoutOverride == null &&
-            axQsViewModel.useMiuiQsAnimation(splitShade) &&
+            axQsViewModel.qsAnimationStyle.animatesElements &&
             viewModel.statusBarState == StatusBarState.SHADE && !viewModel.isEditing &&
             !viewModel.isTransitioningToFullShade
         ) {
@@ -497,6 +498,7 @@ internal fun ContentScope.AxQsMixedGrid(
                 visible = { contentVisible },
                 swiping = { panelSwipeProgress() >= 0f },
                 fromLeft = expansionFromLeft,
+                reveal = axQsViewModel.qsAnimationStyle == LunarisQsAnimationStyle.REVEAL,
                 resetSequence = animationResetSequence,
             )
         } else null
@@ -728,7 +730,7 @@ internal fun ContentScope.AxQsMixedGrid(
                                             )
                                         )
                                         .onePlusQsRowOverScroll(elementMotion, 0)
-                                        .miuiQsHeaderMotion(motion = miuiMotion),
+                                        .miuiQsHeaderMotion(motion = miuiMotion, fadeOnly = false),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AxMediaPanel(

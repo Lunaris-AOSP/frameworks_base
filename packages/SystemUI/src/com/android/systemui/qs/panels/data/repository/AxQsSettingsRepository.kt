@@ -32,6 +32,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
@@ -230,18 +231,21 @@ constructor(
 
     val quickPanelOnLeft: StateFlow<Boolean> = boolSetting(QUICK_PANEL_ON_LEFT, false)
     val panelSwipeEnabled: StateFlow<Boolean> = boolSetting(PANEL_SWIPE_ENABLED, false)
-    val miuiQsAnimation: StateFlow<Boolean> =
-        boolSetting(
-            MIUI_QS_ANIMATION,
-            default = false,
-            initialValue = readMiuiAnimation(MIUI_QS_ANIMATION),
-        )
-    val miuiSplitQsAnimation: StateFlow<Boolean> =
-        boolSetting(
-            MIUI_SPLIT_QS_ANIMATION,
-            default = false,
-            initialValue = readMiuiAnimation(MIUI_SPLIT_QS_ANIMATION),
-        )
+    val qsAnimationStyle: StateFlow<LunarisQsAnimationStyle> =
+        selectedUserId
+            .flatMapLatest { userId ->
+                secureSettings
+                    .observerFlow(userId, QS_ANIMATION_STYLE)
+                    .onStart { emit(Unit) }
+                    .map { readAnimationStyle(userId) }
+            }
+            .flowOn(backgroundDispatcher)
+            .distinctUntilChanged()
+            .stateIn(
+                applicationScope,
+                SharingStarted.Eagerly,
+                readAnimationStyle(initialUserId),
+            )
     val sharedQsLayout: StateFlow<Boolean> = boolSetting(SHARED_QS_LAYOUT, false)
     val compactStyle: StateFlow<Boolean> =
         boolSetting(
@@ -767,10 +771,8 @@ constructor(
 
     fun setPanelSwipeEnabled(enabled: Boolean) = putInt(PANEL_SWIPE_ENABLED, enabled.toSetting())
 
-    fun setMiuiQsAnimation(enabled: Boolean) = putInt(MIUI_QS_ANIMATION, enabled.toSetting())
-
-    fun setMiuiSplitQsAnimation(enabled: Boolean) =
-        putInt(MIUI_SPLIT_QS_ANIMATION, enabled.toSetting())
+    fun setQsAnimationStyle(style: LunarisQsAnimationStyle) =
+        putInt(QS_ANIMATION_STYLE, style.settingValue)
 
     fun setSharedQsLayout(enabled: Boolean) = putInt(SHARED_QS_LAYOUT, enabled.toSetting())
 
@@ -1159,8 +1161,14 @@ constructor(
             .flowOn(backgroundDispatcher)
     }
 
-    private fun readMiuiAnimation(key: String): Boolean =
-        secureSettings.getIntForUser(key, 0, initialUserId) != 0
+    private fun readAnimationStyle(userId: Int): LunarisQsAnimationStyle {
+        val style = secureSettings.getIntForUser(QS_ANIMATION_STYLE, -1, userId)
+        if (style >= 0) return LunarisQsAnimationStyle.fromSetting(style)
+        val legacyMiui =
+            secureSettings.getIntForUser(LEGACY_MIUI_ANIMATION, 0, userId) != 0 ||
+                secureSettings.getIntForUser(LEGACY_MIUI_SPLIT_ANIMATION, 0, userId) != 0
+        return if (legacyMiui) LunarisQsAnimationStyle.MIUI else LunarisQsAnimationStyle.DEFAULT
+    }
 
     private fun boolSetting(
         key: String,
@@ -1437,11 +1445,12 @@ constructor(
         const val SPLIT_SHADE_SPANS = "ax_qs_split_shade_spans"
         const val QUICK_PANEL_ON_LEFT = "ax_qs_quick_panel_on_left"
         const val PANEL_SWIPE_ENABLED = "lunaris_qs_panel_swipe_enabled"
-        const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
+        const val QS_ANIMATION_STYLE = "lunaris_qs_animation_style"
+        const val LEGACY_MIUI_ANIMATION = "lunaris_qs_miui_animation"
+        const val LEGACY_MIUI_SPLIT_ANIMATION = "lunaris_qs_miui_split_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"
         const val SPLIT_QS_PAGES = "lunaris_qs_split_pages"
         const val SPLIT_QS_PAGE_INDICATOR_ON_LEFT = "lunaris_qs_split_page_indicator_on_left"
-        const val MIUI_SPLIT_QS_ANIMATION = "lunaris_qs_miui_split_animation"
         const val SHARED_QS_LAYOUT = "lunaris_qs_shared_layout"
         const val COMPACT_STYLE = "ax_qs_compact_style"
         const val SHARED_QQS_ROWS = "lunaris_qs_shared_qqs_rows"

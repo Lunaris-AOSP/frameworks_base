@@ -6450,13 +6450,14 @@ public class NotificationStackScrollLayout
         }
     }
 
-    public void setMiuiShadeExpansion(float expansion, boolean enabled, boolean fromLeft) {
+    public void setMiuiShadeExpansion(float expansion, boolean enabled, boolean fromLeft,
+            boolean reveal) {
         boolean allowed = enabled && mStatusBarState == StatusBarState.SHADE
                 && !mAmbientState.isDozing() && mAmbientState.getFractionToShade() == 0f;
         boolean active = allowed && expansion > 0f;
         boolean changed = mAmbientState.isMiuiShadeAnimationEnabled() != active;
         mAmbientState.setMiuiShadeAnimationEnabled(active);
-        mMiuiShadeAnimator.setExpansion(expansion, allowed, fromLeft);
+        mMiuiShadeAnimator.setExpansion(expansion, allowed, fromLeft, reveal);
         if (changed) {
             updateStackPosition();
             requestChildrenUpdate();
@@ -6522,7 +6523,7 @@ public class NotificationStackScrollLayout
         mAmbientState.setStatusBarState(statusBarState);
         if (statusBarState != StatusBarState.SHADE) {
             mAmbientState.setMiuiShadeAnimationEnabled(false);
-            mMiuiShadeAnimator.setExpansion(0f, false, false);
+            mMiuiShadeAnimator.setExpansion(0f, false, false, false);
         }
         if (!SceneContainerFlag.isEnabled()) {
             mShelf.setOnKeyguard(statusBarState == StatusBarState.KEYGUARD);

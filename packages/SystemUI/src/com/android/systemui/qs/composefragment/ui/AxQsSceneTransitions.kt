@@ -48,10 +48,10 @@ fun TransitionBuilder.axQsPanelSwipe() {
     sharedElement(ShadeHeader.Elements.Clock, enabled = false)
 }
 
-fun TransitionBuilder.axFromQuickQuickSettingsToQuickSettings(miuiAnimation: Boolean = false) {
+fun TransitionBuilder.axFromQuickQuickSettingsToQuickSettings(elementAnimation: Boolean = false) {
     fractionRange(start = 0.15f, end = 0.85f, easing = FastOutSlowInEasing) {
         fade(SceneKeys.QuickQuickSettings.rootElementKey)
-        if (!miuiAnimation) {
+        if (!elementAnimation) {
             fade(SceneKeys.QuickSettings.rootElementKey)
             translate(AxQsGridContent, y = AxQsSceneTranslation)
         } else {

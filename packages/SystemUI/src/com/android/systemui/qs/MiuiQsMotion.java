@@ -8,8 +8,12 @@ package com.android.systemui.qs;
 public final class MiuiQsMotion {
     public static final float START_SCALE = 0.65f;
     public static final float VISIBILITY_THRESHOLD = 0.001f;
+    private static final float REVEAL_START_SCALE = 0.88f;
+    private static final float REVEAL_STAGGER_MILLIS = 70f;
     private static final float SPEED_MULTIPLIER = 1.2f;
     private static final float PROGRESS_EPSILON = 0.0001f;
+
+    private static final SpringParameters REVEAL_SPRING = new SpringParameters(1f, 0.24f);
 
     private MiuiQsMotion() {}
 
@@ -22,35 +26,49 @@ public final class MiuiQsMotion {
         return (float) Math.hypot(x, y);
     }
 
-    public static float translation(float center, float origin, float progress) {
-        return (origin - center) * (1f - START_SCALE) * (1f - progress);
+    public static float revealDepth(float centerY, float top, float screenHeight) {
+        return screenHeight <= 0f ? 0f : clamp((centerY - top) / screenHeight);
     }
 
-    public static float scale(float progress) {
-        return START_SCALE + (1f - START_SCALE) * clamp(progress);
+    private static float startScale(boolean reveal) {
+        return reveal ? REVEAL_START_SCALE : START_SCALE;
+    }
+
+    public static float translation(float center, float origin, float progress, boolean reveal) {
+        return (origin - center) * (1f - startScale(reveal)) * (1f - progress);
+    }
+
+    public static float scale(float progress, boolean reveal) {
+        float start = startScale(reveal);
+        return start + (1f - start) * clamp(progress);
     }
 
     public static float inversePosition(float position, float center, float origin,
-            float axisProgress, float appearanceProgress) {
-        return center + (position - translation(center, origin, axisProgress) - center)
-                / scale(appearanceProgress);
+            float axisProgress, float scaleProgress, boolean reveal) {
+        return center + (position - translation(center, origin, axisProgress, reveal) - center)
+                / scale(scaleProgress, reveal);
     }
 
-    public static long showDelayMillis(float distance) {
-        return (long) (Math.max(0f, distance) * 100f / SPEED_MULTIPLIER);
+    public static long showDelayMillis(float distance, boolean reveal) {
+        return (long) (Math.max(0f, distance)
+                * (reveal ? REVEAL_STAGGER_MILLIS : 100f / SPEED_MULTIPLIER));
     }
 
-    public static SpringParameters horizontalSpring(float distance) {
+    public static SpringParameters horizontalSpring(float distance, boolean reveal) {
+        if (reveal) return REVEAL_SPRING;
         return new SpringParameters(lerp(distance, 0.8f, 0.95f),
                 lerp(distance, 0.3f, 0.55f));
     }
 
-    public static SpringParameters verticalSpring(float distance) {
+    public static SpringParameters verticalSpring(float distance, boolean reveal) {
+        if (reveal) return REVEAL_SPRING;
         return new SpringParameters(lerp(distance, 0.6f, 0.95f),
                 lerp(distance, 0.35f, 0.45f));
     }
 
-    public static SpringParameters appearanceSpring(float distance, boolean showing) {
+    public static SpringParameters appearanceSpring(float distance, boolean showing,
+            boolean reveal) {
+        if (reveal) return REVEAL_SPRING;
         return showing
                 ? new SpringParameters(lerp(distance, 0.8f, 0.95f),
                         lerp(distance, 0.4f, 0.6f))

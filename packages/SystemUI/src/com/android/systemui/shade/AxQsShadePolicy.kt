@@ -47,8 +47,7 @@ constructor(
         Lazy<NotificationStackScrollLayoutController>,
 ) {
     val panelMode = repository.panelMode
-    val miuiQsAnimation = repository.miuiQsAnimation
-    val miuiSplitQsAnimation = repository.miuiSplitQsAnimation
+    val qsAnimationStyle = repository.qsAnimationStyle
     private val quickPanelOnLeft = repository.quickPanelOnLeft
     private val panelSwipeSetting = repository.panelSwipeEnabled
     val panelSwipeEnabled =
@@ -80,10 +79,6 @@ constructor(
     }
 
     fun isPanelSwipeEnabled(): Boolean = isSeparateShade() && panelSwipeSetting.value
-
-    fun useMiuiQsAnimation(splitShade: Boolean): Boolean =
-        if (splitShade || panelMode.value == AxQsPanelMode.SEPARATE) miuiSplitQsAnimation.value
-        else miuiQsAnimation.value
 
     fun collapseSeparateShade(): Boolean {
         if (!isSeparateShade()) return false

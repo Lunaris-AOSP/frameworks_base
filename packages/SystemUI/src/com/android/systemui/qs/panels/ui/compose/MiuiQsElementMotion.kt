@@ -103,6 +103,7 @@ internal class MiuiQsPanelMotion(
     val gestureFromLeft: () -> Boolean,
     val viewportSize: () -> Size,
     val resetSequence: () -> Int,
+    val reveal: Boolean,
 ) {
     val initialResetSequence = resetSequence()
     var bounds by mutableStateOf(Rect.Zero)
@@ -280,6 +281,7 @@ internal fun rememberMiuiQsPanelMotion(
     visible: () -> Boolean,
     swiping: () -> Boolean,
     fromLeft: () -> Boolean,
+    reveal: Boolean,
     resetSequence: () -> Int = { 0 },
 ): MiuiQsPanelMotion {
     val currentExpansion by rememberUpdatedState(expansion)
@@ -288,7 +290,7 @@ internal fun rememberMiuiQsPanelMotion(
     val currentFromLeft by rememberUpdatedState(fromLeft)
     val currentResetSequence by rememberUpdatedState(resetSequence)
     val view = LocalView.current
-    val motion = remember(view) {
+    val motion = remember(view, reveal) {
         MiuiQsPanelMotion(
             expansion = { currentExpansion() },
             visible = { currentVisible() },
@@ -302,6 +304,7 @@ internal fun rememberMiuiQsPanelMotion(
                 )
             },
             resetSequence = { currentResetSequence() },
+            reveal = reveal,
         )
     }
     val controller = LocalMiuiQsMotionController.current
@@ -350,10 +353,12 @@ internal fun Modifier.miuiQsElementMotion(
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float = { 0f },
     originY: Float = motion.headerY,
+    fadeOnly: Boolean = false,
 ): Modifier {
     val resetSequence = motion.resetSequence()
     return miuiQsElementMotionLayer(
-        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY, originY, resetSequence
+        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY,
+        if (motion.reveal) 0f else originY, fadeOnly, resetSequence,
     )
 }
 
@@ -366,8 +371,10 @@ private fun Modifier.miuiQsElementMotionLayer(
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float,
     originY: Float,
+    fadeOnly: Boolean,
     resetSequence: Int,
 ): Modifier {
+    val reveal = motion.reveal
     var lastResetSequence by remember(motion) { mutableIntStateOf(resetSequence) }
     val freshCycle = lastResetSequence != resetSequence
     val itemBounds = geometry.itemBounds[itemId]
@@ -383,16 +390,25 @@ private fun Modifier.miuiQsElementMotionLayer(
             geometry.origin.y + itemBounds.bottom > panel.top
     val center = geometry.origin + (itemBounds?.center ?: Offset.Zero)
     val fromLeft = if (freshCycle) motion.gestureFromLeft() else motion.fromLeft
-    val cornerX = if (fromLeft) panel.left else panel.right
+    val originX =
+        when {
+            reveal -> panel.center.x
+            fromLeft -> panel.left
+            else -> panel.right
+        }
     val viewport = motion.viewportSize()
+    val viewportHeight = if (viewport.height > 0f) viewport.height else panel.height
     val distance =
-        if (ready) {
-            MiuiQsMotion.distance(
-                center.x, center.y, cornerX, originY,
-                if (viewport.width > 0f) viewport.width else panel.width,
-                if (viewport.height > 0f) viewport.height else panel.height,
-            )
-        } else 0f
+        when {
+            !ready -> 0f
+            reveal -> MiuiQsMotion.revealDepth(center.y, originY, viewportHeight)
+            else ->
+                MiuiQsMotion.distance(
+                    center.x, center.y, originX, originY,
+                    if (viewport.width > 0f) viewport.width else panel.width,
+                    viewportHeight,
+                )
+        }
     val currentCanAnimate by rememberUpdatedState(canAnimate)
     val currentReady by rememberUpdatedState(ready)
     val currentVisibleInViewport by rememberUpdatedState(!ready || withinViewport)
@@ -475,20 +491,28 @@ private fun Modifier.miuiQsElementMotionLayer(
         ) {
             delaying = true
             try {
-                val revealing = target == 1f
-                if (revealing && appearanceProgress.value == 0f &&
-                    horizontal.value == 0f && vertical.value == 0f
-                ) delay(MiuiQsMotion.showDelayMillis(distance))
-                val appearance = MiuiQsMotion.appearanceSpring(distance, revealing).spec()
+                val showing = target == 1f
+                val showDelay =
+                    if (showing && appearanceProgress.value == 0f &&
+                        horizontal.value == 0f && vertical.value == 0f
+                    ) MiuiQsMotion.showDelayMillis(distance, reveal)
+                    else 0L
+                if (!reveal) delay(showDelay)
+                val appearance = MiuiQsMotion.appearanceSpring(distance, showing, reveal).spec()
                 coroutineScope {
                     launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (reveal) delay(showDelay)
                         appearanceProgress.animateTo(target, appearance)
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
-                        horizontal.animateTo(target, MiuiQsMotion.horizontalSpring(distance).spec())
+                        horizontal.animateTo(
+                            target, MiuiQsMotion.horizontalSpring(distance, reveal).spec()
+                        )
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
-                        vertical.animateTo(target, MiuiQsMotion.verticalSpring(distance).spec())
+                        vertical.animateTo(
+                            target, MiuiQsMotion.verticalSpring(distance, reveal).spec()
+                        )
                     }
                 }
             } finally {
@@ -498,6 +522,7 @@ private fun Modifier.miuiQsElementMotionLayer(
     }
     return graphicsLayer {
         val holdExpanded = motion.swiping() || !active
+        val holdGeometry = holdExpanded || fadeOnly
         val currentAppearance = appearanceProgress.value
         val currentHorizontal = horizontal.value
         val currentVertical = vertical.value
@@ -514,15 +539,16 @@ private fun Modifier.miuiQsElementMotionLayer(
             else if (holdExpanded) 1f
             else if (ready || initial == 1f) MiuiQsMotion.clamp(aValue)
             else 0f
-        scaleX = if (holdExpanded) 1f else MiuiQsMotion.scale(aValue)
+        scaleX =
+            if (holdGeometry) 1f else MiuiQsMotion.scale(if (reveal) vValue else aValue, reveal)
         scaleY = scaleX
         transformOrigin = TransformOrigin.Center
         translationX =
-            (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.x, cornerX, hValue)) + rowTranslationX()
+            (if (holdGeometry) 0f
+            else MiuiQsMotion.translation(center.x, originX, hValue, reveal)) + rowTranslationX()
         translationY =
-            (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.y, originY, vValue)) + rowTranslationY()
+            (if (holdGeometry) 0f
+            else MiuiQsMotion.translation(center.y, originY, vValue, reveal)) + rowTranslationY()
     }
 }
 
@@ -530,6 +556,7 @@ private fun Modifier.miuiQsElementMotionLayer(
 internal fun Modifier.miuiQsHeaderMotion(
     motion: MiuiQsPanelMotion? =
         LocalMiuiQsHeaderMotion.current ?: LocalLunarisQsElementMotion.current?.miuiAnimation,
+    fadeOnly: Boolean = motion?.reveal == true,
 ): Modifier {
     if (motion == null) return this
     val geometry = remember(motion) { MiuiQsGridGeometry() }
@@ -542,6 +569,7 @@ internal fun Modifier.miuiQsHeaderMotion(
                 canAnimate = { true },
                 rowTranslationX = { 0f },
                 originY = motion.bounds.top,
+                fadeOnly = fadeOnly,
             )
         )
 }

@@ -1702,8 +1702,9 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mAxNotificationStackVisibility.setQuickQsHidden(mView, hidden);
     }
 
-    public void setMiuiShadeExpansion(float expansion, boolean enabled, boolean fromLeft) {
-        mView.setMiuiShadeExpansion(expansion, enabled, fromLeft);
+    public void setMiuiShadeExpansion(float expansion, boolean enabled, boolean fromLeft,
+            boolean reveal) {
+        mView.setMiuiShadeExpansion(expansion, enabled, fromLeft, reveal);
     }
 
     public void setSeparateShadeCollapsing(boolean collapsing) {

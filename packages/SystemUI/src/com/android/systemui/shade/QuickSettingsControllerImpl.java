@@ -80,6 +80,7 @@ import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.qs.QS;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode;
+import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.screenrecord.ScreenRecordUxController;
@@ -336,6 +337,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private float mLastMiuiShadeExpansion = -1f;
     private boolean mLastMiuiShadeEnabled;
     private boolean mLastMiuiShadeFromLeft;
+    private boolean mLastMiuiShadeReveal;
     private float mLastTransparencyBoundaryFraction = Float.NaN;
     private final Runnable mUpdateTransparencyRunnable = this::runUpdateTransparency;
 
@@ -669,13 +671,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             mJavaAdapter.alwaysCollectFlow(mAxQsShadePolicy.get().getPanelSwipeEnabled(), enabled -> {
                 if (!enabled) cancelPanelSwipe();
             });
-            mJavaAdapter.alwaysCollectFlow(mAxQsShadePolicy.get().getMiuiQsAnimation(), enabled -> {
+            mJavaAdapter.alwaysCollectFlow(mAxQsShadePolicy.get().getQsAnimationStyle(), style -> {
                 updateMiuiShadeExpansion();
             });
-            mJavaAdapter.alwaysCollectFlow(
-                    mAxQsShadePolicy.get().getMiuiSplitQsAnimation(), enabled -> {
-                        updateMiuiShadeExpansion();
-                    });
         }
         mJavaAdapter.alwaysCollectFlow(
                 mShadeInteractor.isExpandToQsEnabled(), this::setExpansionEnabledPolicy);
@@ -1355,23 +1353,27 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void updateMiuiShadeExpansion() {
         boolean enabled = useMiuiShadeAnimation();
+        boolean reveal = enabled && mAxQsShadePolicy.get().getQsAnimationStyle().getValue()
+                == LunarisQsAnimationStyle.REVEAL;
         if (mLastMiuiShadeExpansion == mShadeExpandedFraction
                 && mLastMiuiShadeEnabled == enabled
+                && mLastMiuiShadeReveal == reveal
                 && mLastMiuiShadeFromLeft == mQsExpansionFromLeft) {
             return;
         }
         mLastMiuiShadeExpansion = mShadeExpandedFraction;
         mLastMiuiShadeEnabled = enabled;
         mLastMiuiShadeFromLeft = mQsExpansionFromLeft;
+        mLastMiuiShadeReveal = reveal;
         mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
-                mShadeExpandedFraction, enabled, mQsExpansionFromLeft);
+                mShadeExpandedFraction, enabled, mQsExpansionFromLeft, reveal);
     }
 
     private boolean useMiuiShadeAnimation() {
         return isMistQsEnabled() && mBarState == StatusBarState.SHADE && !mDozing
                 && !isCustomizing()
                 && mTransitioningToFullShadeProgress == 0f
-                && mAxQsShadePolicy.get().useMiuiQsAnimation(mSplitShadeEnabled);
+                && mAxQsShadePolicy.get().getQsAnimationStyle().getValue().getAnimatesElements();
     }
 
     boolean isMiuiQsContentTouch(MotionEvent event) {

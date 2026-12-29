@@ -124,6 +124,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsGridLayout
 import com.android.systemui.qs.panels.shared.model.AxQsLayout
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption as RimOption
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
@@ -792,21 +793,23 @@ fun LunariQsPanelSettings(
                 item("behavior") {
                     SettingsHeading(stringResource(R.string.ax_qs_settings_behavior))
                 }
-                item("miui_qs_animation") {
-                    SettingsSwitch(
-                        title = stringResource(R.string.lunaris_qs_miui_animation),
-                        summary = stringResource(R.string.lunaris_qs_miui_animation_summary),
-                        checked = viewModel.miuiQsAnimation,
-                        onCheckedChange = viewModel::setMiuiQsAnimation,
+                item("qs_animation_style") {
+                    SettingsChoice(
+                        title = stringResource(R.string.lunaris_qs_animation_style),
+                        selected = viewModel.qsAnimationStyle.settingValue,
+                        options =
+                            listOf(
+                                LunarisQsAnimationStyle.DEFAULT.settingValue to
+                                    stringResource(R.string.lunaris_qs_animation_default),
+                                LunarisQsAnimationStyle.MIUI.settingValue to
+                                    stringResource(R.string.lunaris_qs_animation_miui),
+                                LunarisQsAnimationStyle.REVEAL.settingValue to
+                                    stringResource(R.string.lunaris_qs_animation_reveal),
+                            ),
+                        onSelect = {
+                            viewModel.setQsAnimationStyle(LunarisQsAnimationStyle.fromSetting(it))
+                        },
                         position = SettingPosition.First,
-                    )
-                }
-                item("miui_split_qs_animation") {
-                    SettingsSwitch(
-                        title = stringResource(R.string.lunaris_qs_miui_split_animation),
-                        summary = stringResource(R.string.lunaris_qs_miui_split_animation_summary),
-                        checked = viewModel.miuiSplitQsAnimation,
-                        onCheckedChange = viewModel::setMiuiSplitQsAnimation,
                     )
                 }
                 item("shared_layout") {
