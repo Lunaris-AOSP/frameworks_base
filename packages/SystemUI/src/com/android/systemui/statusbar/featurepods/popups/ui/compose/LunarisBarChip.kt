@@ -903,18 +903,25 @@ private fun LunarisBarChipContent(
                                 )
                             }
                         } else if (appIcon != null) {
-                            Icon(
-                                appIcon,
+                            Box(
                                 modifier =
                                     modifier
                                         .size(iconSize)
-                                        .clip(rightShape)
                                         .then(
-                                            if (ownMedia) Modifier.background(rightPalette.first)
+                                            if (ownMedia)
+                                                Modifier.clip(rightShape)
+                                                    .background(rightPalette.first)
                                             else Modifier
                                         ),
-                                tint = androidx.compose.ui.graphics.Color.Unspecified,
-                            )
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                Icon(
+                                    appIcon,
+                                    modifier =
+                                        Modifier.size(iconSize * if (ownMedia) 0.7f else 0.8f),
+                                    tint = Color.Unspecified,
+                                )
+                            }
                         }
                     } else if (!companion && utility?.type == "battery") {
                         batteryPart("battery_right", 1, modifier)
