@@ -152,6 +152,8 @@ object KeyguardRootViewBinder {
 
         val burnInParams = MutableStateFlow(BurnInParameters())
         val viewState = ViewStateAccessor(alpha = { view.alpha })
+        var currentTranslationY = 0f
+        var currentAodTranslationX = 0f
 
         disposables +=
             view.repeatWhenAttached(mainImmediateDispatcher) {
@@ -207,7 +209,7 @@ object KeyguardRootViewBinder {
                             childViews[sliceViewId]?.alpha = alpha
                             childViews[weatherAreaId]?.alpha = alpha
                             childViews[R.id.keyguard_app_widgets]?.alpha = alpha
-                            childViews[R.id.keyguard_independent_info_widgets]?.alpha = alpha
+                            childViews[independentInfoWidgetsId]?.alpha = alpha
                         }
                     }
 
@@ -233,13 +235,17 @@ object KeyguardRootViewBinder {
                         // clock isn't added to burnInLayer due to its scale transition so we also
                         // need to add translation to it here same as translationX
                         viewModel.translationY.collect { y ->
+                            currentTranslationY = y
                             childViews[burnInLayerId]?.translationY = y
                             childViews[sliceViewId]?.translationY = y
                             childViews[weatherAreaId]?.translationY = y
                             childViews[R.id.keyguard_app_widgets]?.translationY = y
-                            childViews[R.id.keyguard_independent_info_widgets]?.let {
+                            childViews[infoWidgetsId]?.translationY = y
+                            childViews[independentInfoWidgetsId]?.let {
                                 (it as? ExtraInfoFreeformView)?.burnInOffsetY = y
                             }
+                            childViews[clockStyleId]?.translationY = y
+                            childViews[dynamicClockStyleId]?.translationY = y
                             childViews[largeClockId]?.translationY = y
                             if (com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout()) {
                                 childViews[largeClockDateId]?.translationY = y
@@ -254,13 +260,17 @@ object KeyguardRootViewBinder {
                             val px = state.value ?: return@collect
                             when {
                                 state.isToOrFrom(KeyguardState.AOD) -> {
+                                    currentAodTranslationX = px
                                     // Large Clock is not translated in the x direction
                                     childViews[burnInLayerId]?.translationX = px
                                     childViews[sliceViewId]?.translationX = px
                                     childViews[weatherAreaId]?.translationX = px
-                                    childViews[R.id.keyguard_independent_info_widgets]?.let {
+                                    childViews[infoWidgetsId]?.translationX = px
+                                    childViews[independentInfoWidgetsId]?.let {
                                         (it as? ExtraInfoFreeformView)?.burnInOffsetX = px
                                     }
+                                    childViews[clockStyleId]?.translationX = px
+                                    childViews[dynamicClockStyleId]?.translationX = px
                                     childViews[aodPromotedNotificationId]?.translationX = px
                                     childViews[aodNotificationIconContainerId]?.translationX = px
                                 }
@@ -412,11 +422,30 @@ object KeyguardRootViewBinder {
                     view.setAodNotifIconContainerIsVisible(
                         viewModel.isNotifIconContainerVisible.value
                     )
+                infoWidgetsId,
+                clockStyleId,
+                dynamicClockStyleId -> {
+                    view.translationX = currentAodTranslationX
+                    view.translationY = currentTranslationY
+                }
+                independentInfoWidgetsId -> {
+                    (view as? ExtraInfoFreeformView)?.let {
+                        it.burnInOffsetX = currentAodTranslationX
+                        it.burnInOffsetY = currentTranslationY
+                    }
+                }
             }
         }
 
         // Views will be added or removed after the call to bind(). This is needed to avoid many
         // calls to findViewById
+        for (i in 0 until view.childCount) {
+            val child = view.getChildAt(i)
+            if (child.id != View.NO_ID) {
+                childViews.put(child.id, child)
+                onViewAdded(child.id, child)
+            }
+        }
         view.setOnHierarchyChangeListener(
             object : OnHierarchyChangeListener {
                 override fun onChildViewAdded(parent: View, child: View) {
@@ -534,8 +563,10 @@ object KeyguardRootViewBinder {
 
         private fun isUserVisible(view: View): Boolean {
             return view.id != burnInLayerId &&
-                view.id != R.id.keyguard_independent_info_widgets &&
+                view.id != independentInfoWidgetsId &&
                 view.id != R.id.ax_dynamic_bar_keyguard_dismiss_area &&
+                view.id != R.id.keyguard_depth_wallpaper_layer &&
+                view.id != R.id.lockscreen_media_player &&
                 view.visibility == VISIBLE &&
                 view.width > 0 &&
                 view.height > 0
@@ -609,6 +640,10 @@ object KeyguardRootViewBinder {
     private val burnInLayerId = R.id.burn_in_layer
     private val sliceViewId = R.id.keyguard_slice_view
     private val weatherAreaId = R.id.keyguard_weather_area
+    private val infoWidgetsId = R.id.keyguard_info_widgets
+    private val independentInfoWidgetsId = R.id.keyguard_independent_info_widgets
+    private val clockStyleId = R.id.clock_ls
+    private val dynamicClockStyleId = R.id.dynamic_clock_ls
     private val aodPromotedNotificationId = AodPromotedNotificationSection.viewId
     private val aodNotificationIconContainerId = R.id.aod_notification_icon_container
     private val largeClockId = ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE

@@ -227,7 +227,6 @@ class ClockStyle @JvmOverloads constructor(
             applyLayoutFont()
         }
     }
-    private val random = java.util.Random()
 
     private var currentClockView: View? = null
     private val clockBoundsMatrix = Matrix()
@@ -317,9 +316,6 @@ class ClockStyle @JvmOverloads constructor(
     private var parallaxDozeAmount = 0f
     private var callbacksRegistered = false
 
-    private var currentShiftX = 0
-    private var currentShiftY = 0
-
     private var pendingLayoutListener: View.OnLayoutChangeListener? = null
     private var clockSizeListener: View.OnLayoutChangeListener? = null
     private val previewGeometryListener = ViewTreeObserver.OnGlobalLayoutListener {
@@ -382,21 +378,6 @@ class ClockStyle @JvmOverloads constructor(
             val now = System.currentTimeMillis()
             val nextMinute = ((now / AOD_UPDATE_INTERVAL_MILLIS) + 1) * AOD_UPDATE_INTERVAL_MILLIS
             handler.postDelayed(this, nextMinute - now)
-        }
-    }
-
-    private val burnInProtectionRunnable = object : Runnable {
-        override fun run() {
-            if (!isDozing) return
-            currentShiftX = random.nextInt(BURN_IN_PROTECTION_MAX_SHIFT * 2) - BURN_IN_PROTECTION_MAX_SHIFT
-            currentShiftY = random.nextInt(BURN_IN_PROTECTION_MAX_SHIFT * 2) - BURN_IN_PROTECTION_MAX_SHIFT
-            currentClockView?.apply {
-                val progress = if (this is ClockDesignView) clockAodProgress() else 1f
-                translationX = currentShiftX * progress
-                translationY = currentShiftY * progress
-            }
-            invalidate()
-            handler.postDelayed(this, BURN_IN_PROTECTION_INTERVAL)
         }
     }
 
@@ -785,8 +766,7 @@ class ClockStyle @JvmOverloads constructor(
         if (sourceLayout != null &&
             (changed || layoutAodGeometry == null || source.clockAodProgress() == 1f || amount == 1f)) {
             val geometry = ClockAodGeometry(
-                sourceLayout.copy(x = sourceLayout.x + source.currentShiftX,
-                    y = sourceLayout.y + source.currentShiftY),
+                sourceLayout,
                 ClockViewTransform.renderScale(source.getScaleFactor(), true, source.aodAnimEnabled),
                 sourceView.cameraDistance,
             )
@@ -920,6 +900,7 @@ class ClockStyle @JvmOverloads constructor(
         val matrix = Matrix()
         if (!ClockViewTransform.toGlobal(this, matrix, excludeAnimationOf = this,
                 excludeTransformOf = parent as? View)) return
+        matrix.preTranslate(-translationX, -translationY)
         val origin = floatArrayOf((frame.left + view.left).toFloat(),
             (frame.top - params.topMargin + view.top).toFloat())
         if (renderer !== this) {
@@ -1129,7 +1110,6 @@ class ClockStyle @JvmOverloads constructor(
         applyClockColors()
         applyClockShadow()
         if (isDozing) {
-            startBurnInProtection()
             startAodTick()
         }
 
@@ -1187,7 +1167,6 @@ class ClockStyle @JvmOverloads constructor(
         }
         tunerService.removeTunable(this)
         runCatching { MediaSessionManager.get().removeListener(mediaDataListener) }
-        handler.removeCallbacks(burnInProtectionRunnable)
         handler.removeCallbacks(aodTickRunnable)
         currentClockView?.animate()?.cancel()
         cancelWobbleAnimation()
@@ -1419,10 +1398,8 @@ class ClockStyle @JvmOverloads constructor(
         applyClockShadow()
         if (currentClockView is ClockDesignView) applyClockScale()
         if (dozing) {
-            startBurnInProtection()
             startAodTick()
         } else {
-            stopBurnInProtection()
             stopAodTick()
             forceTimeUpdate()
         }
@@ -1438,23 +1415,6 @@ class ClockStyle @JvmOverloads constructor(
 
     private fun stopAodTick() {
         handler.removeCallbacks(aodTickRunnable)
-    }
-
-    private fun startBurnInProtection() {
-        if (clockStyle == 0) return
-        handler.removeCallbacks(burnInProtectionRunnable)
-        handler.postDelayed(burnInProtectionRunnable, BURN_IN_PROTECTION_INTERVAL)
-    }
-
-    private fun stopBurnInProtection() {
-        if (clockStyle == 0) return
-        handler.removeCallbacks(burnInProtectionRunnable)
-        currentClockView?.apply {
-            if (this !is ClockDesignView) {
-                translationX = 0f
-                translationY = 0f
-            }
-        }
     }
 
     private fun animateAodTransition(toAod: Boolean) {
@@ -2140,15 +2100,6 @@ class ClockStyle @JvmOverloads constructor(
         val scale = if (view is ClockDesignView) {
             val progress = clockAodProgress()
             view.setAodProgress(progress)
-            if (!isHomeScreenClock && !isDynamicFace &&
-                (progress > 0f || currentShiftX != 0 || currentShiftY != 0)) {
-                view.translationX = currentShiftX * progress
-                view.translationY = currentShiftY * progress
-                if (progress == 0f) {
-                    currentShiftX = 0
-                    currentShiftY = 0
-                }
-            }
             layoutAodGeometry?.takeIf { view.width > 0 }?.let { geometry ->
                 val aodScale = geometry.scale * geometry.layout.width / view.width
                 ClockElementAnimation.lerp(getScaleFactor(), aodScale, progress)
@@ -2643,9 +2594,6 @@ class ClockStyle @JvmOverloads constructor(
 
         private const val AOD_UPDATE_INTERVAL_MILLIS = 60_000L
         private const val UPDATE_INTERVAL_MILLIS = 15_000L
-
-        private const val BURN_IN_PROTECTION_INTERVAL = 10_000L
-        private const val BURN_IN_PROTECTION_MAX_SHIFT = 4
 
         private const val AOD_SCALE_DOWN = ClockViewTransform.AOD_SCALE_DOWN
         private const val AOD_ANIM_OUT_MS = ClockViewTransform.AOD_ANIM_OUT_MS
