@@ -232,6 +232,10 @@ class EnsureActivitiesVisibleHelper {
         if (DEBUG_VISIBILITY) {
             Slog.v(TAG_VISIBILITY, "Start and freeze screen for " + r);
         }
+        if (andResume && r != starting && mNotifyClients
+                && AxSandboxService.get().checkLockBeforeStart(r)) {
+            return;
+        }
         if (!r.isVisibleRequested() || r.mLaunchTaskBehind) {
             if (DEBUG_VISIBILITY) {
                 Slog.v(TAG_VISIBILITY, "Starting and making visible: " + r);
