@@ -13,6 +13,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.domain.interactor.BurnInInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import javax.inject.Inject
@@ -59,6 +60,7 @@ constructor(
     activeNotificationsInteractor: ActiveNotificationsInteractor,
     keyguardInteractor: KeyguardInteractor,
     burnInInteractor: BurnInInteractor,
+    private val falsingManager: FalsingManager,
 ) {
     val isLowUdfps: StateFlow<Boolean> =
         udfpsOverlayInteractor.udfpsOverlayParams
@@ -291,6 +293,12 @@ constructor(
     fun skipNext() = interactor.skipNext()
 
     fun skipPrev() = interactor.skipPrev()
+
+    fun isFalseTap(): Boolean = falsingManager.isFalseTap(FalsingManager.LOW_PENALTY)
+
+    fun expandCharging() {
+        if (!isFalseTap()) keyguardExpansion.expandCharging()
+    }
 
     fun toggleTorch() = interactor.toggleTorch()
 

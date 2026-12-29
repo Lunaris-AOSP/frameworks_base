@@ -596,6 +596,8 @@ class MediaViewController @VisibleForTesting internal constructor(
         }
     }
 
+    fun canExpandFullscreenPlayer(): Boolean = canShowFullscreenPlayer()
+
     fun expandFullscreenPlayer(): Boolean {
         if (!canShowFullscreenPlayer()) return false
         fullscreenPlayerRequested = true

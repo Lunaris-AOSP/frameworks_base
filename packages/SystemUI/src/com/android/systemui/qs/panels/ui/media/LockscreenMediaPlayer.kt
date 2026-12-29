@@ -95,7 +95,7 @@ internal fun LockscreenMediaPlayer(
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { hostHeight = it.height }
-            .collapseOnSwipeUp(isOpen, onCollapse)
+            .collapseOnSwipeUp(isOpen, onCollapse, viewModel::recordCollapseSwipe)
     ) {
         if (isOpen || isDrawn) {
             PlayerContent(
@@ -142,7 +142,7 @@ private fun PlayerContent(
                 indication = null,
                 enabled = isOpen,
                 role = Role.Button,
-                onClick = onCollapse,
+                onClick = { viewModel.collapsePlayer(onCollapse) },
             )
             .semantics { contentDescription = collapseDescription }
     )
@@ -169,10 +169,15 @@ private fun PlayerContent(
 }
 
 @Composable
-private fun Modifier.collapseOnSwipeUp(isOpen: Boolean, onCollapse: () -> Unit): Modifier {
+private fun Modifier.collapseOnSwipeUp(
+    isOpen: Boolean,
+    onCollapse: () -> Unit,
+    onSwipeFinished: () -> Unit,
+): Modifier {
     val view = LocalView.current
     val currentIsOpen by rememberUpdatedState(isOpen)
     val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentOnSwipeFinished by rememberUpdatedState(onSwipeFinished)
     return pointerInput(view) {
         val collapseDistance = CollapseSwipeDistance.toPx()
         val slop = viewConfiguration.touchSlop
@@ -200,7 +205,10 @@ private fun Modifier.collapseOnSwipeUp(isOpen: Boolean, onCollapse: () -> Unit):
                             currentOnCollapse()
                         }
                     }
-                    if (!change.pressed) break
+                    if (!change.pressed) {
+                        if (swiping) currentOnSwipeFinished()
+                        break
+                    }
                 }
             } finally {
                 view.parent?.requestDisallowInterceptTouchEvent(false)

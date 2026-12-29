@@ -1103,6 +1103,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         return mFalsingManager.isFalseTap(FalsingManager.LOW_PENALTY);
     }
 
+    void recordLockscreenStackDrag() {
+        mFalsingManager.isFalseTouch(Classifier.SHADE_DRAG);
+    }
+
     public void setApplyHunTranslation(boolean apply) {
         mView.setApplyHunTranslation(apply);
     }

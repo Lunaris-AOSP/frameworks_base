@@ -671,7 +671,7 @@ private fun KeyguardChipContent(viewModel: AxDynamicBarChipViewModel, modifier: 
                             batteryInfo,
                             keyguardBatteryChipMode,
                             batteryString,
-                            viewModel.keyguardExpansion::expandCharging,
+                            viewModel::expandCharging,
                             pager,
                             modifier,
                         )
@@ -698,7 +698,7 @@ private fun KeyguardChipContent(viewModel: AxDynamicBarChipViewModel, modifier: 
                             event,
                             keyguardBatteryChipMode,
                             batteryString,
-                            viewModel.keyguardExpansion::expandCharging,
+                            viewModel::expandCharging,
                             pager,
                             modifier,
                         )
@@ -763,7 +763,7 @@ private fun KeyguardChipContent(viewModel: AxDynamicBarChipViewModel, modifier: 
                     batteryInfo,
                     keyguardBatteryChipMode,
                     batteryString,
-                    viewModel.keyguardExpansion::expandCharging,
+                    viewModel::expandCharging,
                     pager,
                     modifier,
                 )
@@ -866,6 +866,7 @@ private fun KeyguardChipBody(
                     } else Modifier
                 )
                 .clickable(enabled = !dozing) {
+                    if (viewModel.isFalseTap()) return@clickable
                     if (viewModel.colorOsController.shouldUseColorOsRevealFor(event)) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         viewModel.colorOsController.toggleReveal()

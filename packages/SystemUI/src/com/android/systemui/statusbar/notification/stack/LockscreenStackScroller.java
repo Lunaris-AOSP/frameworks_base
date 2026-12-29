@@ -98,6 +98,9 @@ final class LockscreenStackScroller {
         handleTouch(event);
         final boolean consumed = mConsuming;
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP && consumed) {
+                mHost.recordLockscreenStackDrag();
+            }
             mConsuming = false;
         }
         return consumed;

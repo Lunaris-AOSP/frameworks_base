@@ -77,6 +77,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -128,6 +129,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,7 +143,6 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.util.fastRoundToInt
 import com.android.compose.PlatformButton
-import com.android.compose.PlatformIconButton
 import com.android.compose.PlatformOutlinedButton
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
@@ -1657,47 +1658,47 @@ private fun SecondaryActionContent(
     pressWave: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val waveTrigger = rememberMediaPressWaveTrigger(pressWave)
-    val onClick: () -> Unit = {
-        (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick?.let {
-            waveTrigger()
-            it()
-        }
-    }
-    val sharedModifier = modifier.size(48.dp).then(waveTrigger.modifier).padding(13.dp).then(
-        if (LocalMediaButtonSquish.current) Modifier.mediaActionPressFeedback(
-            interactionSource,
-            (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick != null,
-        ) else Modifier
-    )
     when (viewModel) {
-        is MediaSecondaryActionViewModel.Action ->
-            when (viewModel.icon) {
-                is Icon.Resource ->
-                    PlatformIconButton(
-                        onClick = onClick,
-                        modifier = sharedModifier.sysuiResTag(resId),
-                        enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
-                        iconResource = viewModel.icon.resId,
-                        contentDescription = viewModel.icon.contentDescription?.load(),
-                        interactionSource = interactionSource,
-                    )
+        is MediaSecondaryActionViewModel.Action -> {
+            val interactionSource = remember { MutableInteractionSource() }
+            val waveTrigger = rememberMediaPressWaveTrigger(pressWave)
+            val enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null
+            val iconModifier =
+                Modifier.size(22.dp).then(
+                    if (LocalMediaButtonSquish.current) {
+                        Modifier.mediaActionPressFeedback(interactionSource, enabled)
+                    } else {
+                        Modifier
+                    }
+                )
+            IconButton(
+                onClick = { viewModel.onAction?.invoke(waveTrigger) },
+                modifier = modifier.size(48.dp).then(waveTrigger.modifier).sysuiResTag(resId),
+                enabled = enabled,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+                interactionSource = interactionSource,
+            ) {
+                when (viewModel.icon) {
+                    is Icon.Resource ->
+                        Icon(
+                            painter = painterResource(id = viewModel.icon.resId),
+                            contentDescription = viewModel.icon.contentDescription?.load(),
+                            tint = iconColor,
+                            modifier = iconModifier,
+                        )
 
-                is Icon.Loaded ->
-                    PlatformIconButton(
-                        onClick = onClick,
-                        modifier = sharedModifier.sysuiResTag(resId),
-                        enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
-                        iconDrawable = viewModel.icon.drawable,
-                        contentDescription = viewModel.icon.contentDescription?.load(),
-                        interactionSource = interactionSource,
-                    )
+                    is Icon.Loaded ->
+                        Icon(
+                            painter = rememberDrawablePainter(viewModel.icon.drawable),
+                            contentDescription = viewModel.icon.contentDescription?.load(),
+                            tint = iconColor,
+                            modifier = iconModifier,
+                        )
+                }
             }
+        }
 
-        is MediaSecondaryActionViewModel.ReserveSpace -> Spacer(modifier = sharedModifier)
+        is MediaSecondaryActionViewModel.ReserveSpace -> Spacer(modifier = modifier.size(48.dp))
 
         is MediaSecondaryActionViewModel.None -> Unit
     }

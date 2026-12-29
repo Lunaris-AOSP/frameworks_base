@@ -418,6 +418,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
         mView.setInteractionEventHandler(new NotificationShadeWindowView.InteractionEventHandler() {
             boolean mLastInterceptWasDragDownHelper = false;
             private boolean mCancellingForStackDrag;
+            private boolean mCancellingForColorOsOutsideTouch;
 
             @Override
             public Boolean handleDispatchTouchEvent(MotionEvent ev) {
@@ -478,11 +479,14 @@ public class NotificationShadeWindowViewController implements Dumpable {
                     return logDownOrFalseResultDispatch(ev, "occlusion transition running", false);
                 }
 
-                mFalsingCollector.onTouchEvent(ev);
+                if (!mCancellingForStackDrag && !mCancellingForColorOsOutsideTouch) {
+                    mFalsingCollector.onTouchEvent(ev);
+                }
                 if (isDown && mStackScrollLayout != null) {
                     mStackScrollLayout.closeMotoCompactPreviewIfOutsideTouch(ev);
                 }
                 if (mStackScrollLayout != null && !mCancellingForStackDrag
+                        && !mCancellingForColorOsOutsideTouch
                         && !(isDown && (mPrimaryBouncerInteractor.isBouncerShowing()
                                 || mAlternateBouncerInteractor.isVisibleState()))) {
                     final boolean wasDragging = mStackScrollLayout.isLockscreenStackDragging();
@@ -501,11 +505,17 @@ public class NotificationShadeWindowViewController implements Dumpable {
                         return logDownOrFalseResultDispatch(ev, "lockscreen stack drag", true);
                     }
                 }
-                if (mStackScrollLayout != null
+                if (mStackScrollLayout != null && !mCancellingForColorOsOutsideTouch
+                        && !mCancellingForStackDrag
                         && mStackScrollLayout.handleColorOsOutsideTouch(ev)) {
                     MotionEvent cancel = MotionEvent.obtain(ev);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    mView.dispatchTouchEvent(cancel);
+                    mCancellingForColorOsOutsideTouch = true;
+                    try {
+                        mView.dispatchTouchEvent(cancel);
+                    } finally {
+                        mCancellingForColorOsOutsideTouch = false;
+                    }
                     cancel.recycle();
                     return logDownOrFalseResultDispatch(ev, "coloros outside tap collapse", true);
                 }
@@ -614,7 +624,9 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
             @Override
             public void dispatchTouchEventComplete() {
-                mFalsingCollector.onMotionEventComplete();
+                if (!mCancellingForStackDrag && !mCancellingForColorOsOutsideTouch) {
+                    mFalsingCollector.onMotionEventComplete();
+                }
             }
 
             @Override

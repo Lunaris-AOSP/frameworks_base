@@ -44,6 +44,7 @@ import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaFalsingSystem
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -175,7 +176,15 @@ constructor(
                     ),
                 onDismissed = { mediaDataManager.onSwipeToDismiss() },
                 onExpand = {
-                    MediaViewController.getOrNull()?.expandFullscreenPlayer() == true
+                    val controller = MediaViewController.getOrNull()
+                    if (controller?.canExpandFullscreenPlayer() == true) {
+                        falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
+                            controller.expandFullscreenPlayer()
+                        }
+                        true
+                    } else {
+                        false
+                    }
                 },
                 visible = visible,
                 onVisibilityChanged = { isVisible ->

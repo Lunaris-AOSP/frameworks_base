@@ -20,7 +20,17 @@ import com.android.systemui.common.shared.model.Icon
 
 /** Models UI state for a secondary action button within media controls. */
 sealed interface MediaSecondaryActionViewModel {
-    data class Action(val icon: Icon, val onClick: (() -> Unit)?) : MediaSecondaryActionViewModel
+    data class Action(
+        val icon: Icon,
+        val onClick: (() -> Unit)?,
+        val onAction: ((onAccepted: () -> Unit) -> Unit)? =
+            onClick?.let { click ->
+                { onAccepted ->
+                    onAccepted()
+                    click()
+                }
+            },
+    ) : MediaSecondaryActionViewModel
 
     data object ReserveSpace : MediaSecondaryActionViewModel
 

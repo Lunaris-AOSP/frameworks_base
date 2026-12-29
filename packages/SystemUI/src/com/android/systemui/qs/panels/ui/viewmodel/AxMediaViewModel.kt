@@ -297,10 +297,18 @@ constructor(
     }
 
     fun runAction(action: MediaActionModel.Action, onAccepted: () -> Unit = {}) {
-        falsingSystem.runIfNotFalseTap(FalsingManager.MODERATE_PENALTY) {
+        falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
             onAccepted()
             action.onClick?.invoke()
         }
+    }
+
+    fun collapsePlayer(onCollapse: () -> Unit) {
+        falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY, onCollapse)
+    }
+
+    fun recordCollapseSwipe() {
+        falsingSystem.isFalseTouch(Classifier.QS_COLLAPSE)
     }
 
     private fun Offset.isHorizontal(): Boolean = abs(x) >= abs(y)

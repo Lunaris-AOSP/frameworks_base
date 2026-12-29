@@ -386,7 +386,7 @@ constructor(
                     onClick =
                         onClick?.let {
                             {
-                                falsingSystem.runIfNotFalseTap(FalsingManager.MODERATE_PENALTY) {
+                                falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
                                     it()
                                 }
                             }
@@ -405,7 +405,16 @@ constructor(
                     onClick =
                         onClick?.let {
                             {
-                                falsingSystem.runIfNotFalseTap(FalsingManager.MODERATE_PENALTY) {
+                                falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
+                                    it()
+                                }
+                            }
+                        },
+                    onAction =
+                        onClick?.let {
+                            { onAccepted ->
+                                falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
+                                    onAccepted()
                                     it()
                                 }
                             }
