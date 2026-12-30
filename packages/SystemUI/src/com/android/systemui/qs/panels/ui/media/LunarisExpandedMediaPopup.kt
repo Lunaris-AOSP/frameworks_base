@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,11 +103,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -126,6 +128,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.blur.AxBlurRim
 import com.android.axion.blur.axBlurBackground
 import com.android.axion.blur.rememberAxBlurEnabled
@@ -136,6 +140,7 @@ import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.common.ui.compose.Icon
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.motionart.FadingLunarisMotionArtVideo
@@ -158,8 +163,7 @@ private val ExpandedContentPadding = 20.dp
 private val ExpandedActionSize = 48.dp
 private val ExpandedPlaySize = 52.dp
 private val ExpandedArtworkBlur = 16.dp
-private val ExpandedDefaultSurface = Color(0xFF1C1B1F)
-private val ExpandedActionTint = Color.White.copy(alpha = 0.92f)
+private const val EXPANDED_SURFACE_ALPHA = 0.75f
 private const val EXPANDED_CARD_WIDTH_FRACTION = 0.867f
 private const val EXPANDED_ARTWORK_HEIGHT_FRACTION = 0.42f
 private const val LYRIC_GAP_MS = 4_000L
@@ -223,16 +227,9 @@ internal fun LunarisExpandedMediaPopup(
         ) {
             val cardWidth = minOf(maxWidth * EXPANDED_CARD_WIDTH_FRACTION, ExpandedCardMaxWidth)
             val artworkHeight = minOf(cardWidth, maxHeight * EXPANDED_ARTWORK_HEIGHT_FRACTION)
-            val surface by
-                animateColorAsState(
-                    targetValue =
-                        lerp(
-                            session.colorScheme?.background ?: ExpandedDefaultSurface,
-                            Color.White,
-                            0.08f,
-                        ),
-                    label = "ExpandedMediaSurface",
-                )
+            val surface = MaterialTheme.colorScheme.surface
+            val surfaceBackground = surface.copy(alpha = EXPANDED_SURFACE_ALPHA)
+            val contentColor = MaterialTheme.colorScheme.onSurface
             val rimColor by
                 animateColorAsState(
                     targetValue = session.colorScheme?.primary ?: Color.White,
@@ -250,8 +247,8 @@ internal fun LunarisExpandedMediaPopup(
                         .clip(ExpandedCardShape)
                         .axBlurBackground(
                             enabled = true,
-                            fallbackColor = surface,
-                            tintColor = surface.copy(alpha = 0.64f),
+                            fallbackColor = surfaceBackground,
+                            tintColor = surfaceBackground,
                             cornerRadius = ExpandedCardCornerRadius,
                             rim = remember(rimColor) { AxBlurRim(color = rimColor.toArgb()) },
                         )
@@ -261,6 +258,7 @@ internal fun LunarisExpandedMediaPopup(
                 ExpandedArtwork(
                     background = session.background,
                     surface = surface,
+                    contentColor = contentColor,
                     motionArt = motionArt,
                     motionArtPlaying = isPlaying && motionArtPlaying,
                     modifier = Modifier.fillMaxWidth().height(artworkHeight),
@@ -277,6 +275,7 @@ internal fun LunarisExpandedMediaPopup(
                     viewModel = viewModel,
                     lyricLine = lyricLine,
                     surface = surface,
+                    contentColor = contentColor,
                     onOpenOutput = { expandable ->
                         viewModel.openOutput(currentSession.outputDevice, expandable)
                     },
@@ -316,20 +315,24 @@ private fun ExpandedPopupContent(
     viewModel: AxMediaViewModel,
     lyricLine: String?,
     surface: Color,
+    contentColor: Color,
     onOpenOutput: (Expandable) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors =
         AxMediaColors(
-            primary = Color.White,
-            onPrimary = Color.Black,
+            primary = contentColor,
+            onPrimary = surface,
             background = surface,
-            foreground = Color.White,
+            foreground = contentColor,
         )
+    val titleShadowColor =
+        if (surface.luminance() < 0.5f) Color.Black.copy(alpha = 0.45f)
+        else surface.copy(alpha = 0.65f)
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = session.title,
-            color = Color.White,
+            color = contentColor,
             style =
                 MaterialTheme.typography.headlineSmall.copy(
                     fontSize = 27.sp,
@@ -337,7 +340,7 @@ private fun ExpandedPopupContent(
                     fontWeight = FontWeight.Bold,
                     shadow =
                         Shadow(
-                            color = Color.Black.copy(alpha = 0.45f),
+                            color = titleShadowColor,
                             offset = Offset(0f, 2f),
                             blurRadius = 14f,
                         ),
@@ -349,24 +352,26 @@ private fun ExpandedPopupContent(
         ExpandedSubtitle(
             artist = session.subtitle,
             lyricLine = lyricLine,
+            contentColor = contentColor,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(2.dp))
-        MediaSeekBar(
+        Spacer(Modifier.height(6.dp))
+        ExpandedSeekBarRow(
             session = session,
             viewModel = viewModel,
             colors = colors,
-            dense = false,
-            interactive = true,
+            contentColor = contentColor,
             modifier = Modifier.fillMaxWidth(),
         )
-        ExpandedTimestamps(session = session, viewModel = viewModel)
         Spacer(Modifier.height(20.dp))
-        ExpandedActions(session = session, viewModel = viewModel)
+        ExpandedActions(session = session, viewModel = viewModel, contentColor = contentColor)
         Spacer(Modifier.height(22.dp))
-        ExpandedVolumeRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+        ExpandedVolumeRow(
+            contentColor = contentColor,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
         Spacer(Modifier.height(18.dp))
-        ExpandedOutputPill(onClick = onOpenOutput)
+        ExpandedOutputPill(contentColor = contentColor, onClick = onOpenOutput)
     }
 }
 
@@ -374,6 +379,7 @@ private fun ExpandedPopupContent(
 private fun ExpandedArtwork(
     background: IconModel?,
     surface: Color,
+    contentColor: Color,
     motionArt: File?,
     motionArtPlaying: Boolean,
     modifier: Modifier = Modifier,
@@ -390,12 +396,14 @@ private fun ExpandedArtwork(
                 Box(Modifier.fillMaxSize().fadeBottomEdge(start = 0.72f, end = 0.97f)) {
                     ExpandedArtworkImage(
                         artwork = current,
+                        contentColor = contentColor,
                         modifier = Modifier.fillMaxSize().blur(ExpandedArtworkBlur),
                     )
                     Box(Modifier.fillMaxSize().background(surface.copy(alpha = 0.6f)))
                 }
                 ExpandedArtworkImage(
                     artwork = current,
+                    contentColor = contentColor,
                     modifier = Modifier.fillMaxSize().fadeBottomEdge(start = 0.58f, end = 0.82f),
                 )
             }
@@ -410,7 +418,11 @@ private fun ExpandedArtwork(
 }
 
 @Composable
-private fun ExpandedArtworkImage(artwork: IconModel?, modifier: Modifier = Modifier) {
+private fun ExpandedArtworkImage(
+    artwork: IconModel?,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
     when (artwork) {
         is IconModel.Loaded -> {
             val bitmap = remember(artwork) { artwork.asImageBitmap() }
@@ -425,13 +437,13 @@ private fun ExpandedArtworkImage(artwork: IconModel?, modifier: Modifier = Modif
             Icon(icon = artwork, tint = Color.Unspecified, modifier = modifier)
         null ->
             Box(
-                modifier = modifier.background(Color.White.copy(alpha = 0.08f)),
+                modifier = modifier.background(contentColor.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {
                 MaterialIcon(
                     imageVector = Icons.Filled.MusicNote,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.5f),
+                    tint = contentColor.copy(alpha = 0.5f),
                     modifier = Modifier.size(88.dp),
                 )
             }
@@ -514,7 +526,12 @@ private fun rememberLauncherIcon(packageName: String): LauncherIcon? {
 private data class ExpandedSubtitleLine(val text: String, val isLyric: Boolean)
 
 @Composable
-private fun ExpandedSubtitle(artist: String, lyricLine: String?, modifier: Modifier = Modifier) {
+private fun ExpandedSubtitle(
+    artist: String,
+    lyricLine: String?,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
     val line =
         if (lyricLine != null) ExpandedSubtitleLine(lyricLine, isLyric = true)
         else ExpandedSubtitleLine(artist, isLyric = false)
@@ -539,7 +556,7 @@ private fun ExpandedSubtitle(artist: String, lyricLine: String?, modifier: Modif
     ) { current ->
         Text(
             text = current.text,
-            color = Color.White.copy(alpha = 0.66f),
+            color = contentColor.copy(alpha = 0.66f),
             style =
                 MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 16.sp,
@@ -616,45 +633,129 @@ private fun lyricTextAt(lines: List<LyricsFetcher.LyricLine>, index: Int): Strin
     return lines.getOrNull(index - 1)?.text?.takeIf { it.isNotBlank() }
 }
 
+private fun expandedSeekBarHorizontalBleed(style: MediaSeekBarStyle): Dp =
+    when (style) {
+        MediaSeekBarStyle.GLOWING -> 18.dp
+        MediaSeekBarStyle.GRADIENT_WAVE -> 8.dp
+        else -> 0.dp
+    }
+
+private fun expandedTimestampVerticalOffset(style: MediaSeekBarStyle): Dp =
+    when (style) {
+        MediaSeekBarStyle.GRADIENT_WAVE -> 3.dp
+        else -> 0.dp
+    }
+
 @Composable
-private fun ExpandedTimestamps(session: MediaSessionModel, viewModel: AxMediaViewModel) {
+private fun ExpandedSeekBarRow(
+    session: MediaSessionModel,
+    viewModel: AxMediaViewModel,
+    colors: AxMediaColors,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val seekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
+    val horizontalBleed = expandedSeekBarHorizontalBleed(seekBarStyle)
+    val timestampOffsetY = expandedTimestampVerticalOffset(seekBarStyle)
     val totalMs = session.durationMs.coerceAtLeast(0L)
     val elapsedSeconds = (viewModel.progress(session) * totalMs).toLong() / 1000L
     val totalSeconds = totalMs / 1000L
     val elapsed = remember(elapsedSeconds) { DateUtils.formatElapsedTime(elapsedSeconds) }
     val total = remember(totalSeconds) { DateUtils.formatElapsedTime(totalSeconds) }
+
+    val timestampModifier =
+        Modifier.then(
+                if (timestampOffsetY != 0.dp) Modifier.offset(y = timestampOffsetY) else Modifier
+            )
+            .then(if (horizontalBleed > 0.dp) Modifier.zIndex(1f) else Modifier)
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExpandedTimestamp(elapsed)
-            ExpandedTimestamp(total)
+            ExpandedTimestamp(
+                text = elapsed,
+                contentColor = contentColor,
+                modifier = timestampModifier,
+            )
+            val seekBarModifier =
+                if (horizontalBleed > 0.dp) {
+                    Modifier.weight(1f).layout { measurable, constraints ->
+                        val bleedPx =
+                            if (constraints.hasBoundedWidth) horizontalBleed.roundToPx() else 0
+                        val extraWidth = bleedPx * 2
+                        val expandedConstraints =
+                            if (bleedPx > 0) {
+                                constraints.copy(
+                                    minWidth = (constraints.minWidth + extraWidth).coerceAtLeast(0),
+                                    maxWidth = constraints.maxWidth + extraWidth,
+                                )
+                            } else {
+                                constraints
+                            }
+                        val placeable = measurable.measure(expandedConstraints)
+                        val layoutWidth =
+                            if (bleedPx > 0) (placeable.width - extraWidth).coerceAtLeast(0)
+                            else placeable.width
+                        layout(layoutWidth, placeable.height) {
+                            placeable.placeRelative(x = -bleedPx, y = 0)
+                        }
+                    }
+                } else {
+                    Modifier.weight(1f)
+                }
+            MediaSeekBar(
+                session = session,
+                viewModel = viewModel,
+                colors = colors,
+                dense = false,
+                interactive = true,
+                styleOverride = seekBarStyle,
+                modifier = seekBarModifier,
+            )
+            ExpandedTimestamp(
+                text = total,
+                contentColor = contentColor,
+                modifier = timestampModifier,
+            )
         }
     }
 }
 
 @Composable
-private fun ExpandedTimestamp(text: String) {
+private fun ExpandedTimestamp(
+    text: String,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.5f),
+        color = contentColor.copy(alpha = 0.6f),
         style =
             MaterialTheme.typography.labelMedium.copy(
-                fontSize = 13.sp,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
         maxLines = 1,
         softWrap = false,
+        modifier = modifier,
     )
 }
 
 @Composable
-private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewModel) {
+private fun ExpandedActions(
+    session: MediaSessionModel,
+    viewModel: AxMediaViewModel,
+    contentColor: Color,
+) {
     val showCoreActions =
         session.actionButtonLayout != MediaCardActionButtonLayout.SecondaryActionsOnly
     val additionalActions = session.additionalActions
+    val actionTint = contentColor.copy(alpha = 0.92f)
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
         LocalMediaButtonSquish provides true,
@@ -666,7 +767,7 @@ private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewMo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showCoreActions) {
-                ExpandedSecondaryAction(additionalActions.getOrNull(0), viewModel)
+                ExpandedSecondaryAction(additionalActions.getOrNull(0), viewModel, actionTint)
                 CoreMediaAction(
                     action = session.leftAction,
                     imageVector = Icons.Filled.SkipPrevious,
@@ -674,7 +775,7 @@ private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewMo
                     viewModel = viewModel,
                     width = ExpandedActionSize,
                     iconSize = 30.dp,
-                    tint = ExpandedActionTint,
+                    tint = actionTint,
                     interactive = true,
                 )
                 CoreMediaAction(
@@ -684,8 +785,8 @@ private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewMo
                     viewModel = viewModel,
                     width = ExpandedPlaySize,
                     iconSize = 34.dp,
-                    tint = Color.White,
-                    background = Color.White.copy(alpha = 0.16f),
+                    tint = contentColor,
+                    background = contentColor.copy(alpha = 0.16f),
                     interactive = true,
                 )
                 CoreMediaAction(
@@ -695,19 +796,25 @@ private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewMo
                     viewModel = viewModel,
                     width = ExpandedActionSize,
                     iconSize = 30.dp,
-                    tint = ExpandedActionTint,
+                    tint = actionTint,
                     interactive = true,
                 )
-                ExpandedSecondaryAction(additionalActions.getOrNull(1), viewModel)
+                ExpandedSecondaryAction(additionalActions.getOrNull(1), viewModel, actionTint)
             } else {
-                additionalActions.take(5).forEach { ExpandedSecondaryAction(it, viewModel) }
+                additionalActions.take(5).forEach {
+                    ExpandedSecondaryAction(it, viewModel, actionTint)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExpandedSecondaryAction(action: MediaActionModel.Action?, viewModel: AxMediaViewModel) {
+private fun ExpandedSecondaryAction(
+    action: MediaActionModel.Action?,
+    viewModel: AxMediaViewModel,
+    tint: Color,
+) {
     if (action == null) {
         Spacer(Modifier.size(ExpandedActionSize))
         return
@@ -717,13 +824,13 @@ private fun ExpandedSecondaryAction(action: MediaActionModel.Action?, viewModel:
         viewModel = viewModel,
         width = ExpandedActionSize,
         iconSize = 24.dp,
-        tint = ExpandedActionTint,
+        tint = tint,
         interactive = true,
     )
 }
 
 @Composable
-private fun ExpandedVolumeRow(modifier: Modifier = Modifier) {
+private fun ExpandedVolumeRow(contentColor: Color, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val view = LocalView.current
     val audioManager =
@@ -774,7 +881,7 @@ private fun ExpandedVolumeRow(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ExpandedVolumeIcon(imageVector = Icons.Filled.VolumeDown)
+        ExpandedVolumeIcon(imageVector = Icons.Filled.VolumeDown, contentColor = contentColor)
         Slider(
             value = if (isDragging) volume else animatedVolume,
             onValueChange = { value ->
@@ -792,44 +899,50 @@ private fun ExpandedVolumeRow(modifier: Modifier = Modifier) {
             interactionSource = interactionSource,
             thumb = { Spacer(Modifier.size(width = 0.dp, height = 24.dp)) },
             track = { state ->
-                ExpandedVolumeTrack(fraction = state.value / maxVolume, height = trackHeight)
+                ExpandedVolumeTrack(
+                    fraction = state.value / maxVolume,
+                    height = trackHeight,
+                    contentColor = contentColor,
+                )
             },
             modifier =
                 Modifier.weight(1f).height(32.dp).semantics {
                     contentDescription = sliderDescription
                 },
         )
-        ExpandedVolumeIcon(imageVector = Icons.Filled.VolumeUp)
+        ExpandedVolumeIcon(imageVector = Icons.Filled.VolumeUp, contentColor = contentColor)
     }
 }
 
 @Composable
-private fun ExpandedVolumeIcon(imageVector: ImageVector) {
+private fun ExpandedVolumeIcon(imageVector: ImageVector, contentColor: Color) {
     MaterialIcon(
         imageVector = imageVector,
         contentDescription = null,
-        tint = Color.White.copy(alpha = 0.5f),
+        tint = contentColor.copy(alpha = 0.5f),
         modifier = Modifier.size(24.dp),
     )
 }
 
 @Composable
-private fun ExpandedVolumeTrack(fraction: Float, height: Dp) {
+private fun ExpandedVolumeTrack(fraction: Float, height: Dp, contentColor: Color) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
                 .height(height)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.24f))
+                .background(contentColor.copy(alpha = 0.24f))
     ) {
         Box(
-            Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height).background(Color.White)
+            Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(height)
+                .background(contentColor)
         )
     }
 }
 
 @Composable
-private fun ExpandedOutputPill(onClick: (Expandable) -> Unit) {
+private fun ExpandedOutputPill(contentColor: Color, onClick: (Expandable) -> Unit) {
     ExpandableContainer(
         controller =
             rememberExpandableController(color = { Color.Transparent }, shape = CircleShape),
@@ -841,19 +954,19 @@ private fun ExpandedOutputPill(onClick: (Expandable) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
                 Modifier.clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.13f))
+                    .background(contentColor.copy(alpha = 0.13f))
                     .clickable(role = Role.Button) { onClick(expandable) }
                     .padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = 8.dp),
         ) {
             MaterialIcon(
                 painter = painterResource(R.drawable.ic_qs_media_output_album_cover),
                 contentDescription = null,
-                tint = Color.White,
+                tint = contentColor,
                 modifier = Modifier.size(23.dp),
             )
             Text(
                 text = stringResource(R.string.ax_dynamic_bar_media_output),
-                color = Color.White,
+                color = contentColor,
                 style =
                     MaterialTheme.typography.labelLarge.copy(
                         fontSize = 14.sp,
