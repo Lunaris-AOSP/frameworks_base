@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.notification.icon.domain.interactor
 import android.content.Context
 import android.graphics.drawable.Icon
 import android.view.Display
+import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryBypassInteractor
@@ -42,6 +43,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.jvm.optionals.getOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -223,17 +225,38 @@ constructor(
     @Background bgContext: CoroutineContext,
     deviceEntryBypassInteractor: DeviceEntryBypassInteractor,
     iconsInteractor: NotificationIconsInteractor,
+    axDynamicBarSettings: AxDynamicBarSettings? = null,
 ) {
+    private val suppressForDynamicBar: Flow<Boolean> =
+        if (axDynamicBarSettings != null) {
+            combine(
+                    axDynamicBarSettings.isKeyguardEnabled,
+                    axDynamicBarSettings.isKeyguardShownOnAod,
+                    axDynamicBarSettings.keyguardDisabledEventTypes,
+                ) { keyguardEnabled, showOnAod, disabledEventTypes ->
+                    keyguardEnabled && showOnAod && "notification" !in disabledEventTypes
+                }
+                .distinctUntilChanged()
+        } else {
+            flowOf(false)
+        }
+
     val aodNotifs: Flow<Set<ActiveNotificationIconModel>> =
-        deviceEntryBypassInteractor.isBypassEnabled
-            .flatMapLatest { isBypassEnabled ->
-                iconsInteractor.filteredNotifSet(
-                    showAmbient = false,
-                    showDismissed = false,
-                    showRepliedMessages = false,
-                    showPulsing = !isBypassEnabled,
-                    showAodPromoted = false,
-                )
+        suppressForDynamicBar
+            .flatMapLatest { suppressed ->
+                if (suppressed) {
+                    flowOf(emptySet())
+                } else {
+                    deviceEntryBypassInteractor.isBypassEnabled.flatMapLatest { isBypassEnabled ->
+                        iconsInteractor.filteredNotifSet(
+                            showAmbient = false,
+                            showDismissed = false,
+                            showRepliedMessages = false,
+                            showPulsing = !isBypassEnabled,
+                            showAodPromoted = false,
+                        )
+                    }
+                }
             }
             .flowOn(bgContext)
 }
