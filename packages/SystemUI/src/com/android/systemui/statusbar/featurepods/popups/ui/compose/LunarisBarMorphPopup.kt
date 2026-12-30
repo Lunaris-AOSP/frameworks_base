@@ -157,14 +157,13 @@ internal fun LunarisBarMorphPopup(
             )
         }
     val currentShape by rememberUpdatedState(shape)
+    val currentOrigin by rememberUpdatedState(origin)
     val currentDestination by rememberUpdatedState(destination)
     SideEffect { scene.origin = origin }
 
     LaunchedEffect(
         ready,
         isVisible,
-        origin,
-        destination,
         fastEnter,
         settings.animationSpeed,
         settings.bounce,
@@ -182,26 +181,30 @@ internal fun LunarisBarMorphPopup(
             return@LaunchedEffect
         }
         val geometry =
-            scene.geometry ?: LunarisBarMorphGeometry(origin).also { scene.geometry = it }
+            scene.geometry ?: LunarisBarMorphGeometry(currentOrigin).also { scene.geometry = it }
         if (!isVisible) opened = false
         if (!opened) scene.travelling = true
-        val target = if (isVisible) destination else origin
         fun spec(stiffness: Float, damping: Float) =
             when {
                 !isVisible -> lunarisBarOriginalSpring(settings, 560f, 1f, 0.5f)
                 fastEnter -> lunarisBarOriginalSpring(settings, 900f, 1f, 0.5f)
                 else -> lunarisBarOriginalSpring(settings, stiffness, damping, 0.5f)
             }
-        coroutineScope {
-            launch { geometry.width.animateTo(target.width, spec(330f, 0.72f)) }
-            launch { geometry.height.animateTo(target.height, spec(280f, 0.78f)) }
-            launch { geometry.centerX.animateTo(target.center.x, spec(330f, 0.72f)) }
-            launch { geometry.top.animateTo(target.top, spec(400f, 1f)) }
+        suspend fun animateTo(target: () -> Rect) {
+            coroutineScope {
+                launch { geometry.width.animateTo({ target().width }, spec(330f, 0.72f)) }
+                launch { geometry.height.animateTo({ target().height }, spec(280f, 0.78f)) }
+                launch { geometry.centerX.animateTo({ target().center.x }, spec(330f, 0.72f)) }
+                launch { geometry.top.animateTo({ target().top }, spec(400f, 1f)) }
+            }
         }
         if (isVisible) {
+            animateTo { currentDestination }
             opened = true
             scene.travelling = false
+            snapshotFlow { currentDestination }.collect { animateTo { currentDestination } }
         } else {
+            animateTo { currentOrigin }
             morph.coveredChipId = null
             withFrameNanos {}
             withFrameNanos {}

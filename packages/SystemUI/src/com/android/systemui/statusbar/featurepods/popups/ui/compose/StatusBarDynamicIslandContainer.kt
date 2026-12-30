@@ -734,20 +734,29 @@ private fun LunarisBarContainer(
                     if (stackedModeActive) {
                         liveStackedChips.ifEmpty { retainedStackedChips }
                     } else emptyList()
+                val anchoredChipPresent = chips.any { it.chipId == anchoredChip.chipId }
                 val chipIsCompanion =
                     anchoredChip.chipId == measuredCompanionChipId &&
                         anchoredChip.chipId != measuredMainChipId
+                val liveChipBounds =
+                    when {
+                        !anchoredChipPresent -> null
+                        anchoredChip.chipId == selectedChip?.chipId &&
+                            anchoredChip.chipId == measuredMainChipId -> mainChipBounds
+                        anchoredChip.chipId == companionChip?.chipId &&
+                            anchoredChip.chipId == measuredCompanionChipId -> companionChipBounds
+                        else -> null
+                    }
                 StatusBarPopup(
                     viewModel = rememberLaunchableChip(shownChip ?: anchoredChip),
                     isVisible = popupVisible,
                     chipIsCompanion = chipIsCompanion,
                     chipBoundsInScreen =
-                        if (state.useOriginalMotion && !popupVisible) {
-                            (if (anchoredChip.chipId == measuredCompanionChipId) companionChipBounds
-                            else mainChipBounds) ?: popupOriginBounds
-                        } else if (state.morphs(anchoredChip.popupContent) && !popupVisible) {
-                            (if (chipIsCompanion) companionChipBounds else mainChipBounds)
-                                ?: popupOriginBounds
+                        if (
+                            (state.useOriginalMotion || state.morphs(anchoredChip.popupContent)) &&
+                                !popupVisible
+                        ) {
+                            liveChipBounds ?: popupOriginBounds
                         } else popupOriginBounds,
                     canPage = chips.size > 1 && !stackedModeActive,
                     pageDirection = lastDirection,

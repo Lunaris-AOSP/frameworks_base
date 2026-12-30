@@ -5,6 +5,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
@@ -95,6 +97,53 @@ internal class LunarisBarOriginalSpring(initialValue: Float) {
             retainedVelocity = velocity
         }
         retainedVelocity = 0f
+    }
+
+    suspend fun animateTo(target: () -> Float, spec: SpringSpec<Float>) {
+        val threshold = spec.visibilityThreshold ?: 0.01f
+        val spring =
+            FloatSpringSpec(
+                dampingRatio = spec.dampingRatio,
+                stiffness = spec.stiffness,
+                visibilityThreshold = threshold,
+            )
+        var lastGoal = target()
+        var remainingNanos = spring.getDurationNanos(animation.value, lastGoal, retainedVelocity)
+        if (ValueAnimator.getDurationScale() <= 0f || remainingNanos <= 0L) {
+            animation.snapTo(lastGoal)
+            retainedVelocity = 0f
+            return
+        }
+        var lastFrameNanos = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val scale = ValueAnimator.getDurationScale()
+            val goal = target()
+            if (scale <= 0f) {
+                animation.snapTo(goal)
+                retainedVelocity = 0f
+                return
+            }
+            val elapsed = (now - lastFrameNanos).coerceIn(1L, 100_000_000L)
+            lastFrameNanos = now
+            val dtNanos = (elapsed / scale).toLong().coerceAtLeast(1L)
+            val current = animation.value
+            val velocity = retainedVelocity
+            if (goal != lastGoal) {
+                lastGoal = goal
+                remainingNanos = spring.getDurationNanos(current, goal, velocity)
+            }
+            if (dtNanos >= remainingNanos) {
+                animation.snapTo(goal)
+                retainedVelocity = 0f
+                return
+            }
+            val nextValue = spring.getValueFromNanos(dtNanos, current, goal, velocity)
+            val nextVelocity = spring.getVelocityFromNanos(dtNanos, current, goal, velocity)
+            animation.snapTo(nextValue)
+            retainedVelocity = nextVelocity
+            remainingNanos -= dtNanos
+        }
     }
 }
 
