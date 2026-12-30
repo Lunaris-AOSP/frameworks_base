@@ -170,7 +170,7 @@ constructor(
         wakefulnessLifecycle.removeObserver(this)
         commandRegistry.unregisterCommand("auth-ripple")
 
-        notificationShadeWindowController.setForcePluginOpen(false, this)
+        notificationShadeWindowController.setUnlockRippleShowing(false, this)
     }
 
     private fun showUnlockRippleInternal(biometricSourceType: BiometricSourceType) {
@@ -223,7 +223,7 @@ constructor(
 
         // Complete the previous owner before acquiring the shade for this animation.
         mView.cancelUnlockedRipple()
-        notificationShadeWindowController.setForcePluginOpen(true, this)
+        notificationShadeWindowController.setUnlockRippleShowing(true, this)
 
         // This code path is not used if the KeyguardTransitionRepository is managing the light
         // reveal scrim.
@@ -238,7 +238,7 @@ constructor(
         }
 
         val onEnd = Runnable {
-            notificationShadeWindowController.setForcePluginOpen(false, this)
+            notificationShadeWindowController.setUnlockRippleShowing(false, this)
         }
         if (animation == WaterRippleView.EFFECT_WATER ||
                 animation == WaterRippleView.EFFECT_WATERCOLOR) {

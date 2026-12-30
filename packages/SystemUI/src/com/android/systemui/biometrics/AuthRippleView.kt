@@ -421,7 +421,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
                 { finishUnlockedRipple() },
                 {
                     removeRainbowBurst()
-                    startRainbowFallbackRipple(highFrameRate)
+                    startRainbowFallbackRipple(highFrameRate, effect.drawnProgress)
                 },
             )
             return
@@ -468,12 +468,12 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         unlockedRippleAnimator?.start()
     }
 
-    private fun startRainbowFallbackRipple(highFrameRate: Boolean) {
+    private fun startRainbowFallbackRipple(highFrameRate: Boolean, startProgress: Float) {
         val shader = runCatching {
             (rainbowFallbackShader ?: RainbowBurstShader().also { rainbowFallbackShader = it })
                 .apply {
                     setContentShader(null)
-                    setProgress(0f)
+                    setProgress(startProgress)
                 }
         }.onFailure {
             Log.w(AuthRippleController.TAG, "Unable to create rainbow burst; using default ripple", it)
@@ -488,6 +488,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         unlockedRippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = RainbowBurstShader.DURATION_MS
             interpolator = Interpolators.LINEAR
+            setCurrentFraction(startProgress)
             addUpdateListener { animator ->
                 val frame = SystemClock.uptimeMillis() * 60L / 1000L
                 if (highFrameRate || frame != lastFrame ||

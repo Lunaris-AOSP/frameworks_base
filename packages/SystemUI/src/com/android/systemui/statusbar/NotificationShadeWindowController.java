@@ -159,6 +159,8 @@ public interface NotificationShadeWindowController extends RemoteInputController
     /** Sets the state of whether plugin open is forced or not. */
     default void setForcePluginOpen(boolean forcePluginOpen, Object token) {}
 
+    default void setUnlockRippleShowing(boolean showing, Object token) {}
+
     /** Gets whether we are forcing plugin open or not. */
     default boolean getForcePluginOpen() {
         return false;

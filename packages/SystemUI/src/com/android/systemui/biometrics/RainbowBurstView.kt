@@ -56,6 +56,10 @@ internal class RainbowBurstView(context: Context) : View(context) {
     private var highFrameRate = false
     private var played = false
 
+    @Volatile
+    var drawnProgress = 0f
+        private set
+
     init {
         isFocusable = false
         isClickable = false
@@ -452,6 +456,7 @@ internal class RainbowBurstView(context: Context) : View(context) {
                 val previousDrawn = drawnBitmap
                 val activeBitmap = currentBitmap
                 activeShader.setProgress(progress)
+                drawnProgress = progress
                 val canvas = activeNode.beginRecording(viewWidth, viewHeight)
                 canvas.drawRect(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat(), activePaint)
                 activeNode.endRecording()

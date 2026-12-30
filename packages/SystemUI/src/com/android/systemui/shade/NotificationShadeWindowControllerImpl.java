@@ -768,7 +768,7 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
     }
 
     private void applyNotTouchable(NotificationShadeWindowState state) {
-        if (state.windowNotTouchable) {
+        if (state.windowNotTouchable || state.isUnlockRippleTouchPassThrough()) {
             mLpChanged.flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
         } else {
             mLpChanged.flags &= ~LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -1019,7 +1019,15 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
             if (mForcePluginOpenListener != null) {
                 mForcePluginOpenListener.onChange(mCurrentState.forcePluginOpen);
             }
+        } else if (mCurrentState.unlockRippleShowing) {
+            apply(mCurrentState);
         }
+    }
+
+    @Override
+    public void setUnlockRippleShowing(boolean showing, Object token) {
+        mCurrentState.unlockRippleShowing = showing;
+        setForcePluginOpen(showing, token);
     }
 
     /**

@@ -63,6 +63,7 @@ class NotificationShadeWindowState(
     @JvmField var backgroundBlurRadius: Int = 0,
     @JvmField var communalVisible: Boolean = false,
     @JvmField var isOnOrGoingToDream: Boolean = false,
+    @JvmField var unlockRippleShowing: Boolean = false,
 ) {
 
     fun isKeyguardShowingAndNotOccluded(): Boolean {
@@ -71,6 +72,24 @@ class NotificationShadeWindowState(
 
     fun isCommunalVisibleAndNotOccluded(): Boolean {
         return communalVisible && !keyguardOccluded
+    }
+
+    fun isUnlockRippleTouchPassThrough(): Boolean {
+        if (!unlockRippleShowing || forceOpenTokens.size != 1) return false
+        if (
+            bouncerShowing ||
+                headsUpNotificationShowing ||
+                remoteInputActive ||
+                launchingActivityFromNotification ||
+                communalVisible ||
+                qsExpanded ||
+                dozing
+        ) {
+            return false
+        }
+        val keyguardLeaving =
+            statusBarState == StatusBarState.KEYGUARD && (keyguardGoingAway || keyguardFadingAway)
+        return keyguardLeaving || (!keyguardShowing && !shadeOrQsExpanded)
     }
 
     /** List of [String] to be used as a [Row] with [DumpsysTableLogger]. */
