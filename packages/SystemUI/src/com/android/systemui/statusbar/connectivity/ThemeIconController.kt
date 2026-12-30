@@ -581,8 +581,15 @@ object ThemeIconController {
         val mutated = d.mutate()
         mutated.colorFilter = null
         mutated.setTint(Color.WHITE)
+        val intrinsicWidth = if (mutated.intrinsicWidth > 0) mutated.intrinsicWidth else size
+        val intrinsicHeight = if (mutated.intrinsicHeight > 0) mutated.intrinsicHeight else size
+        val scale = min(size.toFloat() / intrinsicWidth, size.toFloat() / intrinsicHeight)
+        val scaledWidth = (intrinsicWidth * scale).roundToInt().coerceIn(1, size)
+        val scaledHeight = (intrinsicHeight * scale).roundToInt().coerceIn(1, size)
+        val left = (size - scaledWidth) / 2
+        val top = (size - scaledHeight) / 2
         val oldBounds = Rect(mutated.bounds)
-        mutated.setBounds(0, 0, size, size)
+        mutated.setBounds(left, top, left + scaledWidth, top + scaledHeight)
         mutated.draw(canvas)
         mutated.setBounds(oldBounds)
         return bitmap
