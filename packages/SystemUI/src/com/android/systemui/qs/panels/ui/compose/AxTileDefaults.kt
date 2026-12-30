@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -66,8 +65,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -78,13 +75,13 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothDeviceDetails
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LargeTileLabels
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileColors
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileLabel
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.bounceScale
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
 import com.android.systemui.qs.ui.compose.borderOnFocus
@@ -258,16 +255,18 @@ fun AxLargeTileContent(
     onLongClick: (() -> Unit)? = null,
     showDialogIndicator: Boolean = false,
     deviceArtwork: Drawable? = null,
+    bluetoothDeviceDetails: LunarisQsBluetoothDeviceDetails? = null,
     centeredDeviceArtwork: Boolean = false,
     labelsAtBottom: Boolean = false,
 ) {
     val iconOnlyActiveColor = usesIconOnlyActiveColor(span)
     if (centeredDeviceArtwork && span.columns == 2 && span.rows == 2) {
-        AxCenteredDeviceTileContent(
+        LunarisBluetoothCenteredTileContent(
             label = label,
             secondaryLabel = secondaryLabel,
             iconProvider = iconProvider,
             deviceArtwork = deviceArtwork,
+            bluetoothDeviceDetails = bluetoothDeviceDetails,
             colors = colors,
             tileState = tileState,
             isVisible = isVisible,
@@ -464,123 +463,6 @@ fun AxLargeTileContent(
                 Modifier.fillMaxWidth()
                     .bounceScale(TransformOrigin(textOrigin, 1f), textScale),
         )
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun AxCenteredDeviceTileContent(
-    label: String,
-    secondaryLabel: String?,
-    iconProvider: Context.() -> Icon,
-    deviceArtwork: Drawable?,
-    colors: TileColors,
-    tileState: Int,
-    isVisible: () -> Boolean,
-    accessibilityUiState: AccessibilityUiState?,
-    textScale: () -> Float,
-    toggleClick: (() -> Unit)?,
-    toggleInteractionSource: MutableInteractionSource?,
-    onLongClick: (() -> Unit)?,
-    iconOnlyActiveColor: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val scale = LocalTileScale.current
-    val animatedLabelColor = animateColorAsState(colors.label, label = "BluetoothTileLabelColor")
-    val animatedSecondaryLabelColor =
-        animateColorAsState(colors.secondaryLabel, label = "BluetoothTileSecondaryLabelColor")
-    val longPressLabel = if (onLongClick != null) longPressLabelSettings() else null
-    val focusBorderColor = MaterialTheme.colorScheme.secondary
-    val iconShape = RoundedCornerShape(12.dp)
-
-    Column(
-        modifier =
-            modifier.fillMaxSize()
-                .padding(horizontal = 16.dp * scale, vertical = 12.dp * scale),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier =
-                Modifier.fillMaxWidth().weight(1f).thenIf(toggleClick != null) {
-                    Modifier.borderOnFocus(color = focusBorderColor, iconShape.topEnd)
-                        .combinedClickable(
-                            interactionSource = toggleInteractionSource,
-                            onClick = toggleClick!!,
-                            onLongClick = onLongClick,
-                            onLongClickLabel = longPressLabel,
-                            hapticFeedbackEnabled = false,
-                        )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (iconOnlyActiveColor) {
-                val activeGradient = rememberLunarisQsGradient()
-                val activeTileBrush = activeGradient.tileBrush()
-                val activeIconBrush =
-                    activeTileBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
-                val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
-                val iconBaseColor =
-                    if (tileState == STATE_UNAVAILABLE) {
-                        colors.iconBackground
-                    } else if (tileBgGradient.enabled) {
-                        tileBgGradient.insetTileColor()
-                    } else {
-                        LocalAndroidColorScheme.current.surfaceEffect2
-                    }
-                Box(
-                    Modifier.size(64.dp * scale)
-                        .lunarisQsAnimatedIconBackground(
-                            inactiveColor = iconBaseColor,
-                            active = tileState == STATE_ACTIVE,
-                            activeBrush = activeIconBrush,
-                            activeHasAlpha = activeTileBrush != null && activeGradient.hasAlpha,
-                        )
-                )
-            }
-            if (deviceArtwork != null) {
-                Image(
-                    painter = rememberDrawablePainter(deviceArtwork),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(8.dp * scale),
-                )
-            } else {
-                SmallTileContent(
-                    iconProvider = iconProvider,
-                    color = colors.icon,
-                    size = { 48.dp * scale },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp * scale))
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .bounceScale(TransformOrigin(.5f, 1f), textScale),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp * scale),
-        ) {
-            TileLabel(
-                text = label,
-                style = MaterialTheme.typography.titleSmallEmphasized.copy(textAlign = TextAlign.Center),
-                color = { animatedLabelColor.value },
-                isVisible = isVisible,
-            )
-            if (!secondaryLabel.isNullOrEmpty()) {
-                TileLabel(
-                    text = secondaryLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(textAlign = TextAlign.Center),
-                    color = { animatedSecondaryLabelColor.value },
-                    isVisible = isVisible,
-                    modifier =
-                        Modifier.thenIf(
-                            accessibilityUiState?.stateDescription?.contains(secondaryLabel) == true
-                        ) {
-                            Modifier.clearAndSetSemantics {}
-                        },
-                )
-            }
-        }
     }
 }
 

@@ -117,6 +117,7 @@ constructor(
     @ShadeDisplayAware private val context: Context,
 ) : ExclusiveActivatable() {
     val bluetoothArtwork = bluetoothArtworkRepository.artwork
+    val bluetoothDeviceDetails = bluetoothArtworkRepository.deviceDetails
     val dataUsage = dataUsageInteractor.dataUsage
     val modes = modesDialogViewModel.tiles
     val darkTheme = userRepository.selectedUserInfo.flatMapLatest { user ->

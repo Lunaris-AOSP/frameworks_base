@@ -126,9 +126,12 @@ internal fun AxTileStack(
                                                                 (dy > 0f && canBackwardAtDown)))
                                                 if (!canPagerHandle) {
                                                     disallow = false
-                                                    view.parent?.requestDisallowInterceptTouchEvent(
-                                                        false
-                                                    )
+                                                    if (!change.isConsumed) {
+                                                        view.parent
+                                                            ?.requestDisallowInterceptTouchEvent(
+                                                                false
+                                                            )
+                                                    }
                                                 }
                                             }
                                         }

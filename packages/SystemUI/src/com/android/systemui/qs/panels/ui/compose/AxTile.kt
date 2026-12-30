@@ -83,6 +83,7 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
+import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothDeviceDetails
 import com.android.systemui.qs.panels.shared.model.LunarisQsDataUsage
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults.InactiveCornerRadius
@@ -127,6 +128,7 @@ fun ContentScope.AxTile(
     compactIconSize: Dp = AxTileDefaults.IconSize,
     tileShapeOverride: RoundedCornerShape? = null,
     deviceArtwork: Drawable? = null,
+    bluetoothDeviceDetails: LunarisQsBluetoothDeviceDetails? = null,
     strokeStyle: Boolean = LocalLunarisQsTileStrokeStyle.current,
     inactiveBackgroundColor: Color? = null,
     networkDataUsage: StateFlow<LunarisQsDataUsage>? = null,
@@ -437,6 +439,8 @@ fun ContentScope.AxTile(
                             sideDrawable = uiState.sideDrawable,
                             showDialogIndicator = uiState.showDialogIndicator,
                             deviceArtwork = deviceArtwork.takeIf { uiState.state == STATE_ACTIVE },
+                            bluetoothDeviceDetails =
+                                bluetoothDeviceDetails.takeIf { uiState.state == STATE_ACTIVE },
                             centeredDeviceArtwork =
                                 tile.spec.spec == "bt" &&
                                     LocalLunarisQsBluetoothTileStyle.current ==

@@ -67,6 +67,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsTileFolderController
@@ -874,8 +875,23 @@ private fun ContentScope.AxLiveTile(
             return
         }
     }
+    val isCenteredBluetoothCard =
+        tile.spec.spec == "bt" &&
+            item.span.columns == 2 &&
+            item.span.rows == 2 &&
+            LocalLunarisQsBluetoothTileStyle.current ==
+                LunarisQsBluetoothTileStyle.CENTERED_ARTWORK
+    val bluetoothDetails =
+        if (isCenteredBluetoothCard && listening()) {
+            val details by axQsViewModel.bluetoothDeviceDetails.collectAsStateWithLifecycle()
+            details
+        } else {
+            null
+        }
     val deviceArtwork =
-        if (
+        if (bluetoothDetails != null) {
+            bluetoothDetails.mainArtwork
+        } else if (
             tile.spec.spec == "bt" &&
                 (large || item.span == AxQsSpan.TileWideDefault) &&
                 listening()
@@ -894,6 +910,7 @@ private fun ContentScope.AxLiveTile(
             fillHeight = true,
             compactIconSize = compactIconSizeOverride,
             deviceArtwork = deviceArtwork,
+            bluetoothDeviceDetails = bluetoothDetails,
             networkDataUsage = dataUsageFlow,
             squishiness = { 1f },
             coroutineScope = coroutineScope,
@@ -912,6 +929,7 @@ private fun ContentScope.AxLiveTile(
                 fillHeight = true,
                 compactIconSize = axQsTileIconSize(minOf(maxWidth, maxHeight)),
                 deviceArtwork = deviceArtwork,
+                bluetoothDeviceDetails = bluetoothDetails,
                 networkDataUsage = dataUsageFlow,
                 squishiness = { 1f },
                 coroutineScope = coroutineScope,
