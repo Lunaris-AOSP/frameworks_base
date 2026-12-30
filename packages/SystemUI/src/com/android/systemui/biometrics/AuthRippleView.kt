@@ -27,6 +27,7 @@ import android.graphics.Point
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
+import android.view.RoundedCorner
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -35,6 +36,7 @@ import com.android.internal.graphics.ColorUtils
 import com.android.app.animation.Interpolators
 import com.android.settingslib.Utils
 import com.android.systemui.surfaceeffects.ripple.GlowRippleShader
+import com.android.systemui.surfaceeffects.ripple.RainbowBurstShader
 import com.android.systemui.surfaceeffects.ripple.RippleShader
 import kotlin.math.roundToInt
 
@@ -61,6 +63,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
     private var drawDwell: Boolean = false
     private var drawRipple: Boolean = false
     private var drawGlow: Boolean = false
+    private var drawRainbowFallback: Boolean = false
 
     private var lockScreenColorVal = Color.WHITE
     private val fadeDuration = 83L
@@ -70,9 +73,11 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
     private val rippleShader = RippleShader()
     private val ripplePaint = Paint()
     private var glowShader: GlowRippleShader? = null
+    private var rainbowFallbackShader: RainbowBurstShader? = null
     private val glowPaint = Paint()
     private var unlockedRippleAnimator: Animator? = null
     private var waterRipple: WaterRippleView? = null
+    private var rainbowBurst: RainbowBurstView? = null
     private var pressRipple: WaterRippleView? = null
     private var pressFingerDown = false
     private var fingerprintSensorRadius = 0f
@@ -226,7 +231,8 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
      * Plays a ripple animation that grows to the dwellRadius with distortion.
      */
     fun startDwellRipple(isDozing: Boolean) {
-        if (waterRipple != null || pressRipple != null || drawGlow ||
+        if (waterRipple != null || rainbowBurst != null || pressRipple != null ||
+                drawGlow || drawRainbowFallback ||
                 unlockedRippleAnimator?.isRunning == true ||
                 dwellPulseOutAnimator?.isRunning == true) {
             return
@@ -282,7 +288,8 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
     }
 
     fun startPressRipple(highFrameRate: Boolean) {
-        if (waterRipple != null || drawGlow || unlockedRippleAnimator?.isRunning == true) {
+        if (waterRipple != null || rainbowBurst != null || drawGlow || drawRainbowFallback ||
+                unlockedRippleAnimator?.isRunning == true) {
             return
         }
         removePressRipple()
@@ -335,7 +342,8 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         pressFingerDown = false
         effect.cancel()
         removeView(effect)
-        if (!drawDwell && !drawRipple && !drawGlow && waterRipple == null) {
+        if (!drawDwell && !drawRipple && !drawGlow && !drawRainbowFallback &&
+                waterRipple == null && rainbowBurst == null) {
             visibility = GONE
         }
     }
@@ -399,9 +407,28 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
             startPlatformUnlockedRipple()
             return
         }
+        if (rainbow) {
+            visibility = VISIBLE
+            val effect = RainbowBurstView(context)
+            rainbowBurst = effect
+            addView(effect, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            effect.play(
+                origin.x.toFloat(),
+                origin.y.toFloat(),
+                fingerprintSensorRadius,
+                RainbowBurstShader.DURATION_MS,
+                highFrameRate,
+                { finishUnlockedRipple() },
+                {
+                    removeRainbowBurst()
+                    startRainbowFallbackRipple(highFrameRate)
+                },
+            )
+            return
+        }
         val shader = runCatching {
             (glowShader ?: GlowRippleShader().also { glowShader = it }).apply {
-                setRainbow(rainbow)
+                setRainbow(false)
                 setProgress(0f)
             }
         }.onFailure {
@@ -441,6 +468,50 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         unlockedRippleAnimator?.start()
     }
 
+    private fun startRainbowFallbackRipple(highFrameRate: Boolean) {
+        val shader = runCatching {
+            (rainbowFallbackShader ?: RainbowBurstShader().also { rainbowFallbackShader = it })
+                .apply {
+                    setContentShader(null)
+                    setProgress(0f)
+                }
+        }.onFailure {
+            Log.w(AuthRippleController.TAG, "Unable to create rainbow burst; using default ripple", it)
+        }.getOrNull()
+        if (shader == null) {
+            startPlatformUnlockedRipple()
+            return
+        }
+        glowPaint.shader = shader
+        setRequestedFrameRate(if (highFrameRate) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else 60f)
+        var lastFrame = -1L
+        unlockedRippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = RainbowBurstShader.DURATION_MS
+            interpolator = Interpolators.LINEAR
+            addUpdateListener { animator ->
+                val frame = SystemClock.uptimeMillis() * 60L / 1000L
+                if (highFrameRate || frame != lastFrame ||
+                        animator.animatedFraction == 1f) {
+                    lastFrame = frame
+                    shader.setProgress(animator.animatedValue as Float)
+                    invalidate()
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: Animator) {
+                    drawRainbowFallback = true
+                    visibility = VISIBLE
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    unlockedRippleAnimator = null
+                    finishUnlockedRipple()
+                }
+            })
+        }
+        unlockedRippleAnimator?.start()
+    }
+
     private fun removeWaterRipple() {
         val effect = waterRipple ?: return
         waterRipple = null
@@ -448,10 +519,21 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         removeView(effect)
     }
 
+    private fun removeRainbowBurst() {
+        val effect = rainbowBurst ?: return
+        rainbowBurst = null
+        effect.cancel()
+        removeView(effect)
+    }
+
     private fun finishUnlockedRipple() {
         removeWaterRipple()
-        if (drawGlow) setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
+        removeRainbowBurst()
+        if (drawGlow || drawRainbowFallback) {
+            setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
+        }
         drawGlow = false
+        drawRainbowFallback = false
         glowPaint.shader = null
         drawRipple = false
         visibility = GONE
@@ -557,6 +639,23 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         if (drawGlow && canvas.isHardwareAccelerated) {
             glowShader?.setGeometry(width, height, origin.x.toFloat(), origin.y.toFloat(),
                 resources.displayMetrics.density)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
+        }
+
+        if (drawRainbowFallback && canvas.isHardwareAccelerated) {
+            val insets = rootWindowInsets
+            val topLeft = insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+            val bottomLeft =
+                insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+            val corner = maxOf(topLeft, bottomLeft).toFloat()
+            rainbowFallbackShader?.setGeometry(
+                width.toFloat(),
+                height.toFloat(),
+                origin.x.toFloat(),
+                origin.y.toFloat(),
+                fingerprintSensorRadius,
+                corner,
+            )
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
         }
     }
