@@ -124,6 +124,7 @@ constructor(
     private var windowConfiguration = Configuration(context.resources.configuration)
     private val window = EdgeAuroraWindow(context, handler, this)
     private val hiddenUntil = mutableMapOf<String, Long>()
+    private val repliedKeys = mutableSetOf<String>()
     private val autoHideStates = mutableMapOf<String, AutoHideState>()
     private val contents = mutableMapOf<String, String>()
     private var foreground: String? = null
@@ -197,6 +198,7 @@ constructor(
 
                 override fun onEntryRemoved(entry: NotificationEntry, reason: Int) {
                     hiddenUntil.remove(entry.key)
+                    repliedKeys.remove(entry.key)
                     autoHideStates.remove(entry.key)
                     contents.remove(entry.key)
                     scheduleRefresh()
@@ -402,6 +404,7 @@ constructor(
     private fun changed(entry: NotificationEntry) {
         val key = entry.key
         val n = entry.sbn.notification
+        if (key in repliedKeys && !isRepliedUpdate(entry)) repliedKeys.remove(key)
         val fingerprint = fingerprint(n)
         val previous = contents.put(key, fingerprint)
         val fresh =
@@ -468,18 +471,26 @@ constructor(
     private fun isGaming() =
         Settings.Secure.getIntForUser(resolver, KEY_GAMING_MODE_ACTIVE, 0, userTracker.userId) == 1
 
-    private fun shouldSuppressHeadsUp(entry: NotificationEntry): Boolean =
-        config.onlyEdge &&
-            available() &&
-            power.isInteractive &&
-            !keyguard.isShowing &&
-            !quiet() &&
-            !statusBar.isExpanded &&
-            !statusBar.isDozing &&
-            config.profileFor(entry.sbn.packageName) != null &&
-            eligible(entry, includeGroupSummary = true)
+    private fun isRepliedUpdate(entry: NotificationEntry): Boolean =
+        entry.key in repliedKeys &&
+            (entry.isLastMessageFromReply ||
+                entry.sbn.notification.flags and
+                    Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY != 0 ||
+                (hiddenUntil[entry.key] ?: Long.MIN_VALUE) >= entry.sbn.postTime)
 
-    internal fun eligible(entry: NotificationEntry, includeGroupSummary: Boolean = false): Boolean {
+    private fun shouldSuppressHeadsUp(entry: NotificationEntry): Boolean =
+        isRepliedUpdate(entry) ||
+            (config.onlyEdge &&
+                available() &&
+                power.isInteractive &&
+                !keyguard.isShowing &&
+                !quiet() &&
+                !statusBar.isExpanded &&
+                !statusBar.isDozing &&
+                config.profileFor(entry.sbn.packageName) != null &&
+                handles(entry, includeGroupSummary = true))
+
+    private fun handles(entry: NotificationEntry, includeGroupSummary: Boolean = false): Boolean {
         val sbn = entry.sbn
         val user = if (sbn.userId == UserHandle.USER_ALL) userTracker.userId else sbn.userId
         if (
@@ -489,11 +500,7 @@ constructor(
                 !users.isUserUnlocked(UserHandle.of(user))
         )
             return false
-        if (
-            entry.dismissState != NotificationEntry.DismissState.NOT_DISMISSED ||
-                entry.isLastMessageFromReply
-        )
-            return false
+        if (entry.dismissState != NotificationEntry.DismissState.NOT_DISMISSED) return false
         val n = sbn.notification
         if (
             sbn.isOngoing ||
@@ -515,6 +522,12 @@ constructor(
         )
             return false
         if (keyguardVisibility.shouldHideNotification(entry)) return false
+        return true
+    }
+
+    internal fun eligible(entry: NotificationEntry, includeGroupSummary: Boolean = false): Boolean {
+        if (!handles(entry, includeGroupSummary) || entry.isLastMessageFromReply) return false
+        val sbn = entry.sbn
         if ((hiddenUntil[entry.key] ?: Long.MIN_VALUE) >= sbn.postTime) return false
         val autoHide = autoHideStates[entry.key]
         if (
@@ -711,6 +724,7 @@ constructor(
                     if (user != userTracker.userId || switchingUser) return@post
                     val current = pipeline.getEntry(key) ?: return@post
                     if (current.sbn.postTime != postTime || !eligible(current)) return@post
+                    current.setInterruption()
                     hiddenUntil[key] = current.sbn.postTime
                     if (current.sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
                         dismiss(key)
@@ -785,8 +799,10 @@ constructor(
             action.actionIntent.send(context, 0, fillIn)
             entry.remoteInputText = text
             entry.setHasSentReply()
-            runCatching { statusBarService.onNotificationDirectReplied(key) }
+            entry.setInterruption()
+            repliedKeys.add(key)
             hiddenUntil[key] = entry.sbn.postTime
+            runCatching { statusBarService.onNotificationDirectReplied(key) }
             touched()
             window.closePanel()
             scheduleRefresh()
@@ -966,6 +982,7 @@ constructor(
         finishDarkSession()
         previewId = null
         hiddenUntil.clear()
+        repliedKeys.clear()
         autoHideStates.clear()
         contents.clear()
         handler.removeCallbacks(autoHideTimeout)
