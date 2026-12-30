@@ -147,9 +147,11 @@ private fun PlayerContent(
             .semantics { contentDescription = collapseDescription }
     )
     if (session != null) {
+        val pressWave = rememberMediaPressWaveState(isOpen)
         CompositionLocalProvider(
             LocalMediaAnimationsEnabled provides isOpen,
             LocalMediaButtonSquish provides true,
+            LocalMediaPressWave provides pressWave,
         ) {
             MorphingCard(
                 progress = progress,
@@ -160,7 +162,10 @@ private fun PlayerContent(
                         session = session,
                         viewModel = viewModel,
                         interactive = isOpen,
-                        modifier = Modifier.onSizeChanged { cardHeight = it.height },
+                        modifier =
+                            Modifier.onSizeChanged { cardHeight = it.height }
+                                .clip(CardShape)
+                                .mediaPressWave(pressWave, CardCornerRadius),
                     )
                 },
             )
