@@ -2436,8 +2436,7 @@ final class InstallPackageHelper {
         if (doesSignatureMatchForPermissionsInternal(sourcePackageName, parsedPackage, scanFlags)) {
             return true;
         }
-        if (InstallBypassUtils.isBypassDigestEnabled()
-                && InstallBypassUtils.isUsePreviousSignaturesEnabled()) {
+        if (InstallBypassUtils.isBypassDigestEnabled()) {
             final String packageName = parsedPackage.getPackageName();
             if (packageName != null && packageName.equals(sourcePackageName)) {
                 return true;
