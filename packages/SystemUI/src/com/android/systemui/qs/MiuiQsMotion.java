@@ -9,7 +9,9 @@ public final class MiuiQsMotion {
     public static final float START_SCALE = 0.65f;
     public static final float VISIBILITY_THRESHOLD = 0.001f;
     private static final float REVEAL_START_SCALE = 0.88f;
-    private static final float REVEAL_STAGGER_MILLIS = 70f;
+    private static final float REVEAL_STAGGER_MILLIS = 240f;
+    private static final float REVEAL_EXPANSION_SPAN = 0.75f;
+    private static final float REVEAL_REVERSAL_THRESHOLD = 0.02f;
     private static final float SPEED_MULTIPLIER = 1.2f;
     private static final float PROGRESS_EPSILON = 0.0001f;
 
@@ -28,6 +30,14 @@ public final class MiuiQsMotion {
 
     public static float revealDepth(float centerY, float top, float screenHeight) {
         return screenHeight <= 0f ? 0f : clamp((centerY - top) / screenHeight);
+    }
+
+    public static float revealThreshold(float depth) {
+        return clamp(depth) * REVEAL_EXPANSION_SPAN;
+    }
+
+    public static long revealDelayMillis(float depth, long elapsedMillis) {
+        return Math.max(0L, (long) (clamp(depth) * REVEAL_STAGGER_MILLIS) - elapsedMillis);
     }
 
     private static float startScale(boolean reveal) {
@@ -49,9 +59,8 @@ public final class MiuiQsMotion {
                 / scale(scaleProgress, reveal);
     }
 
-    public static long showDelayMillis(float distance, boolean reveal) {
-        return (long) (Math.max(0f, distance)
-                * (reveal ? REVEAL_STAGGER_MILLIS : 100f / SPEED_MULTIPLIER));
+    public static long showDelayMillis(float distance) {
+        return (long) (Math.max(0f, distance) * 100f / SPEED_MULTIPLIER);
     }
 
     public static SpringParameters horizontalSpring(float distance, boolean reveal) {
@@ -108,17 +117,24 @@ public final class MiuiQsMotion {
         private boolean mShowing;
         private boolean mWasVisible;
 
-        public boolean update(float progress, boolean visible, boolean swiping) {
+        public boolean update(float progress, boolean visible, boolean swiping, boolean reveal) {
             float expansion = clamp(progress);
+            float threshold = reveal ? REVEAL_REVERSAL_THRESHOLD : PROGRESS_EPSILON;
+            boolean wasShowing = mShowing;
             if (!visible || expansion <= 0f) {
                 mShowing = false;
             } else if (swiping || !mWasVisible || expansion >= 1f
-                    || expansion > mLastProgress + PROGRESS_EPSILON) {
+                    || expansion > mLastProgress + threshold) {
                 mShowing = true;
-            } else if (expansion < mLastProgress - PROGRESS_EPSILON) {
+            } else if (expansion < mLastProgress - threshold) {
                 mShowing = false;
             }
-            mLastProgress = expansion;
+            if (!reveal || mShowing != wasShowing) {
+                mLastProgress = expansion;
+            } else {
+                mLastProgress = mShowing ? Math.max(mLastProgress, expansion)
+                        : Math.min(mLastProgress, expansion);
+            }
             mWasVisible = visible;
             return mShowing;
         }

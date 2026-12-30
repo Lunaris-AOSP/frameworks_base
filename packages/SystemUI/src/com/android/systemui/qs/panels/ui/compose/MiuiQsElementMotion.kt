@@ -5,6 +5,8 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import android.animation.ValueAnimator
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
@@ -45,6 +47,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
@@ -110,6 +113,7 @@ internal class MiuiQsPanelMotion(
     var headerY by mutableFloatStateOf(0f)
         private set
     var showing by mutableStateOf(visible() && expansion() >= 1f)
+    var showStartMillis = 0L
     var fromLeft by mutableStateOf(gestureFromLeft())
     private var interactionResetSequence by mutableStateOf<Int?>(null)
     val interacting: Boolean
@@ -324,7 +328,7 @@ internal fun rememberMiuiQsPanelMotion(
             }
             .collect { input ->
                 if (input.resetSequence != lastResetSequence) {
-                    appearance.update(0f, false, false)
+                    appearance.update(0f, false, false, motion.reveal)
                     motion.fromLeft = input.fromLeft
                     motion.showing = false
                     motion.endInteraction()
@@ -332,11 +336,14 @@ internal fun rememberMiuiQsPanelMotion(
                 }
                 val showing =
                     appearance.update(
-                        input.expansion, input.visible, input.swiping
+                        input.expansion, input.visible, input.swiping, motion.reveal
                     )
                 if (!showing || input.swiping) motion.endInteraction()
                 if (input.expansion <= 0f || (showing && !motion.showing)) {
                     motion.fromLeft = input.fromLeft
+                }
+                if (showing && !motion.showing) {
+                    motion.showStartMillis = SystemClock.uptimeMillis()
                 }
                 motion.showing = showing
             }
@@ -454,9 +461,10 @@ private fun Modifier.miuiQsElementMotionLayer(
     val running = remember(motion) {
         derivedStateOf {
             active && currentReady &&
-                (delaying || appearanceProgress.isRunning || horizontal.isRunning ||
-                    vertical.isRunning || appearanceProgress.value != target ||
-                    horizontal.value != target || vertical.value != target)
+                (horizontal.isRunning || vertical.isRunning ||
+                    horizontal.value != target || vertical.value != target ||
+                    (!reveal && (delaying || appearanceProgress.isRunning ||
+                        appearanceProgress.value != target)))
         }
     }
     DisposableEffect(motion) {
@@ -465,14 +473,17 @@ private fun Modifier.miuiQsElementMotionLayer(
             token,
             running = { running.value },
             pause = {
-                jobs.animation?.cancel()
-                delaying = false
+                if (!reveal) {
+                    jobs.animation?.cancel()
+                    delaying = false
+                }
             },
         )
         onDispose { motion.removeAnimation(token) }
     }
 
-    LaunchedEffect(motion, resetSequence, ready, target, resetNow, motion.interacting) {
+    val holdAnimation = !reveal && motion.interacting
+    LaunchedEffect(motion, resetSequence, ready, target, resetNow, holdAnimation) {
         jobs.animation = currentCoroutineContext().job
         val cycleChanged = lastResetSequence != resetSequence
         if (cycleChanged) {
@@ -481,7 +492,7 @@ private fun Modifier.miuiQsElementMotionLayer(
                 snapProgress(0f)
             }
         }
-        if (motion.interacting && !resetNow) return@LaunchedEffect
+        if (holdAnimation && !resetNow) return@LaunchedEffect
         if (resetNow) {
             snapProgress(target)
         } else if (ready &&
@@ -492,16 +503,26 @@ private fun Modifier.miuiQsElementMotionLayer(
             delaying = true
             try {
                 val showing = target == 1f
-                val showDelay =
-                    if (showing && appearanceProgress.value == 0f &&
-                        horizontal.value == 0f && vertical.value == 0f
-                    ) MiuiQsMotion.showDelayMillis(distance, reveal)
-                    else 0L
-                if (!reveal) delay(showDelay)
+                if (!reveal && showing && appearanceProgress.value == 0f &&
+                    horizontal.value == 0f && vertical.value == 0f
+                ) {
+                    delay(MiuiQsMotion.showDelayMillis(distance))
+                }
                 val appearance = MiuiQsMotion.appearanceSpring(distance, showing, reveal).spec()
                 coroutineScope {
                     launch(start = CoroutineStart.UNDISPATCHED) {
-                        if (reveal) delay(showDelay)
+                        if (reveal && showing && appearanceProgress.value == 0f &&
+                            ValueAnimator.areAnimatorsEnabled()
+                        ) {
+                            val threshold = MiuiQsMotion.revealThreshold(distance)
+                            snapshotFlow { motion.expansion() >= threshold }.first { it }
+                            delay(
+                                MiuiQsMotion.revealDelayMillis(
+                                    distance,
+                                    SystemClock.uptimeMillis() - motion.showStartMillis,
+                                )
+                            )
+                        }
                         appearanceProgress.animateTo(target, appearance)
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {

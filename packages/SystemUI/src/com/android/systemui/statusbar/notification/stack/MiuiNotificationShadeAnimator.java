@@ -8,6 +8,7 @@ package com.android.systemui.statusbar.notification.stack;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.util.ArrayMap;
 import android.view.View;
 
@@ -28,6 +29,7 @@ final class MiuiNotificationShadeAnimator {
     private float mExpansion;
     private float mOriginX;
     private float mOriginY;
+    private long mShowStartMillis;
     private boolean mEnabled;
     private boolean mReveal;
     private boolean mShowing;
@@ -111,9 +113,10 @@ final class MiuiNotificationShadeAnimator {
         boolean prevShowing = mShowing;
         boolean prevRunning = mRunning;
         boolean showing = mAppearance.update(mExpansion,
-                mEnabled && visible, mSwiping);
+                mEnabled && visible, mSwiping, mReveal);
         if (!showing || mSwiping) mFinishedForInteraction = false;
         if (mExpansion <= 0f || (showing && !mShowing)) mFromLeft = fromLeft;
+        if (showing && !mShowing) mShowStartMillis = SystemClock.uptimeMillis();
         mShowing = showing;
         boolean inactive = !mEnabled || mExpansion <= 0f || mSwiping || !visible;
         boolean updatedAny = false;
@@ -269,6 +272,7 @@ final class MiuiNotificationShadeAnimator {
         final Runnable reveal = this::animate;
         boolean active;
         boolean delaying;
+        boolean awaitingPull;
         float distance;
         float target = Float.NaN;
         float appliedAlpha = 1f;
@@ -304,9 +308,13 @@ final class MiuiNotificationShadeAnimator {
                 target = next;
                 return changed;
             }
-            if (target == next) return false;
+            if (target == next) {
+                if (awaitingPull) revealWhenReached();
+                return false;
+            }
             mHost.removeCallbacks(reveal);
             delaying = false;
+            awaitingPull = false;
             if (computeDistance) {
                 distance = mReveal
                         ? MiuiQsMotion.revealDepth(bounds.centerY(), mOriginY, panelHeight)
@@ -315,14 +323,24 @@ final class MiuiNotificationShadeAnimator {
             }
             target = next;
             if (isAt(next)) return true;
-            if (next == 1f && isAt(0f)) {
+            if (mReveal && next == 1f && appearance.value.getValue() == 0f) {
+                animateGeometry();
+                revealWhenReached();
+            } else if (next == 1f && isAt(0f)) {
                 delaying = true;
-                if (mReveal) animateGeometry();
-                mHost.postDelayed(reveal, MiuiQsMotion.showDelayMillis(distance, mReveal));
+                mHost.postDelayed(reveal, MiuiQsMotion.showDelayMillis(distance));
             } else {
                 animate();
             }
             return true;
+        }
+
+        void revealWhenReached() {
+            awaitingPull = mExpansion < MiuiQsMotion.revealThreshold(distance);
+            if (awaitingPull) return;
+            delaying = true;
+            mHost.postDelayed(reveal, MiuiQsMotion.revealDelayMillis(
+                    distance, SystemClock.uptimeMillis() - mShowStartMillis));
         }
 
         void animate() {
@@ -340,6 +358,7 @@ final class MiuiNotificationShadeAnimator {
         void snap(float value) {
             mHost.removeCallbacks(reveal);
             delaying = false;
+            awaitingPull = false;
             appearance.snap(value);
             horizontal.snap(value);
             vertical.snap(value);
@@ -351,9 +370,15 @@ final class MiuiNotificationShadeAnimator {
         }
 
         boolean isRunning() {
-            return active && (delaying || appearance.animation.isRunning()
+            if (!active) return false;
+            if (mReveal) {
+                return horizontal.animation.isRunning() || vertical.animation.isRunning()
+                        || horizontal.value.getValue() != target
+                        || vertical.value.getValue() != target;
+            }
+            return delaying || appearance.animation.isRunning()
                     || horizontal.animation.isRunning() || vertical.animation.isRunning()
-                    || !isAt(target));
+                    || !isAt(target);
         }
     }
 

@@ -673,6 +673,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             });
             mJavaAdapter.alwaysCollectFlow(mAxQsShadePolicy.get().getQsAnimationStyle(), style -> {
                 updateMiuiShadeExpansion();
+                if (isQsFragmentCreated()) {
+                    updateQsFrameTranslation();
+                }
             });
         }
         mJavaAdapter.alwaysCollectFlow(
@@ -1369,6 +1372,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 mShadeExpandedFraction, enabled, mQsExpansionFromLeft, reveal);
     }
 
+    boolean isQsRevealAnimation() {
+        return isMistQsEnabled() && mBarState == StatusBarState.SHADE && !mDozing
+                && !isCustomizing()
+                && mTransitioningToFullShadeProgress == 0f
+                && mAxQsShadePolicy.get().getQsAnimationStyle().getValue()
+                        == LunarisQsAnimationStyle.REVEAL;
+    }
+
     private boolean useMiuiShadeAnimation() {
         return isMistQsEnabled() && mBarState == StatusBarState.SHADE && !mDozing
                 && !isCustomizing()
@@ -1664,7 +1675,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         float bounceTranslation = mBounceEnabled ? mShadeOverScrollAmount : 0f;
         if (mBounceEnabled && mBarState == StatusBarState.SHADE && !mDozing
-                && isMistSeparateShade() && (getExpanded() || isExpandImmediate())) {
+                && isMistSeparateShade() && (getExpanded() || isExpandImmediate())
+                && !isQsRevealAnimation()) {
             float targetHeight = mPanelViewControllerLazy.get().getMaxPanelTransitionDistance();
             bounceTranslation += ShadeExpansionSpring.offset(
                     Math.min(0f, mShadeExpandedFraction - 1f) * targetHeight,

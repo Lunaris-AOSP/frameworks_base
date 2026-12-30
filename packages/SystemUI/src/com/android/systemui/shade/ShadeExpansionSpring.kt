@@ -28,6 +28,7 @@ import com.android.app.animation.Interpolators
 import com.android.compose.animation.scene.willDecayFasterThanAnimating
 import com.android.compose.gesture.effect.OffsetOverscrollEffect
 import com.android.compose.gesture.effect.ProgressConverter
+import com.android.systemui.qs.MiuiQsMotion
 import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -35,6 +36,7 @@ internal object ShadeExpansionSpring {
     private val spatialSpec = MotionScheme.expressive().slowSpatialSpec<Float>() as SpringSpec<Float>
     private const val BOUNCE_STRENGTH = 0.8f
     private const val SPLIT_SHADE_BOUNCE_STRENGTH = 0.8f
+    private const val REVEAL_VELOCITY_DISTANCE_ATTENUATION = 0.35f
     private const val MAX_ANIMATION_DURATION_NANOS = 750_000_000L
     private val dampingRatio = maxOf(spatialSpec.dampingRatio, 0.9f)
     private val adjustedSpatialSpec =
@@ -49,6 +51,14 @@ internal object ShadeExpansionSpring {
             stiffness = spatialSpec.stiffness,
             visibilityThreshold = 1f,
         )
+    private val revealHeightSpring =
+        MiuiQsMotion.appearanceSpring(0f, true, true).let {
+            FloatSpringSpec(
+                dampingRatio = it.dampingRatio,
+                stiffness = it.stiffness,
+                visibilityThreshold = 1f,
+            )
+        }
 
     fun interface FrameListener {
         fun onFrame(height: Float, overscroll: Float)
@@ -75,7 +85,36 @@ internal object ShadeExpansionSpring {
         velocity: Float,
         density: Float,
         listener: FrameListener,
+    ): ValueAnimator =
+        createAnimator(
+            initialHeight = initialHeight,
+            targetHeight = targetHeight,
+            initialOverscroll = initialOverscroll,
+            velocity = velocity,
+            density = density,
+            immediateBounce = false,
+            listener = listener,
+        )
+
+    @JvmStatic
+    fun createAnimator(
+        initialHeight: Float,
+        targetHeight: Float,
+        initialOverscroll: Float,
+        velocity: Float,
+        density: Float,
+        immediateBounce: Boolean,
+        listener: FrameListener,
     ): ValueAnimator {
+        if (immediateBounce && initialHeight < targetHeight) {
+            return createImmediateBounceAnimator(
+                initialHeight = initialHeight,
+                targetHeight = targetHeight,
+                initialOverscroll = initialOverscroll,
+                velocity = velocity,
+                listener = listener,
+            )
+        }
         val initialValue = initialHeight + initialOverscroll
         val initialSpringVelocity =
             if (initialValue < targetHeight && velocity < 0f) 0f else velocity
@@ -148,6 +187,69 @@ internal object ShadeExpansionSpring {
                 } else {
                     listener.onFrame(value.coerceAtLeast(0f), 0f)
                 }
+            }
+        }
+    }
+
+    private fun createImmediateBounceAnimator(
+        initialHeight: Float,
+        targetHeight: Float,
+        initialOverscroll: Float,
+        velocity: Float,
+        listener: FrameListener,
+    ): ValueAnimator {
+        val positiveVelocity = maxOf(0f, velocity)
+        val remainingFraction =
+            if (targetHeight > 0f) {
+                ((targetHeight - initialHeight) / targetHeight).coerceIn(0f, 1f)
+            } else 0f
+        val bounceVelocity =
+            positiveVelocity * (1f - REVEAL_VELOCITY_DISTANCE_ATTENUATION * remainingFraction)
+        val heightDurationNanos =
+            revealHeightSpring.getDurationNanos(initialHeight, targetHeight, positiveVelocity)
+        val hasBounce = initialOverscroll != 0f || bounceVelocity > 0f
+        val bounceDurationNanos =
+            if (hasBounce) spring.getDurationNanos(initialOverscroll, 0f, bounceVelocity) else 0L
+        val physicsDurationNanos = maxOf(heightDurationNanos, bounceDurationNanos)
+        val animationDurationNanos = minOf(physicsDurationNanos, MAX_ANIMATION_DURATION_NANOS)
+        var reachedTarget = false
+        return ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ceil(animationDurationNanos / 1_000_000.0).toLong()
+            interpolator = Interpolators.LINEAR
+            addUpdateListener {
+                val fraction = it.animatedFraction
+                val playTimeNanos = (fraction.toDouble() * physicsDurationNanos).toLong()
+                val height =
+                    if (fraction >= 1f || reachedTarget || playTimeNanos >= heightDurationNanos) {
+                        reachedTarget = true
+                        targetHeight
+                    } else {
+                        val rawHeight =
+                            revealHeightSpring.getValueFromNanos(
+                                playTimeNanos,
+                                initialHeight,
+                                targetHeight,
+                                positiveVelocity,
+                            )
+                        if (rawHeight >= targetHeight) {
+                            reachedTarget = true
+                            targetHeight
+                        } else {
+                            rawHeight.coerceAtLeast(0f)
+                        }
+                    }
+                val overscroll =
+                    if (fraction >= 1f || !hasBounce || playTimeNanos >= bounceDurationNanos) {
+                        0f
+                    } else {
+                        spring.getValueFromNanos(
+                            playTimeNanos,
+                            initialOverscroll,
+                            0f,
+                            bounceVelocity,
+                        )
+                    }
+                listener.onFrame(height, overscroll)
             }
         }
     }

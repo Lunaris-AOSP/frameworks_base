@@ -1552,7 +1552,8 @@ public final class NotificationPanelViewController implements
         }
         ValueAnimator animator = useSpring
                 ? ShadeExpansionSpring.createAnimator(mExpandedHeight, target, mShadeOverscroll,
-                        vel, mResources.getDisplayMetrics().density, (height, amount) -> {
+                        vel, mResources.getDisplayMetrics().density,
+                        mQsController.isQsRevealAnimation(), (height, amount) -> {
                             if (height == target && !mIsSpringBackAnimation) {
                                 AxAmbientStateEx.setHideShelfForPanelAnimation(false);
                             }
@@ -3374,6 +3375,11 @@ public final class NotificationPanelViewController implements
         return mExpandedHeight;
     }
 
+    private float getExpandedHeightForTouch() {
+        return isFullyExpanded()
+                ? mExpandedHeight + Math.max(0f, mShadeOverscroll) : mExpandedHeight;
+    }
+
     float getExpandedFraction() {
         return mExpandedFraction;
     }
@@ -4328,7 +4334,7 @@ public final class NotificationPanelViewController implements
                         if ((h < -touchSlop
                                 || ((openShadeWithoutHun || mAnimatingOnDown) && hAbs > touchSlop))
                                 && hAbs > Math.abs(x - mInitialExpandX)) {
-                            float startHeight = mExpandedHeight + Math.max(0f, mShadeOverscroll);
+                            float startHeight = getExpandedHeightForTouch();
                             cancelHeightAnimatorForTouch();
                             startExpandMotion(x, y, true /* startTracking */,
                                     startHeight);
@@ -4594,7 +4600,7 @@ public final class NotificationPanelViewController implements
                     }
                     mShadeLog.logMotionEvent(event, "onTouch: down action");
                     startExpandMotion(x, y, false /* startTracking */,
-                            mExpandedHeight + Math.max(0f, mShadeOverscroll));
+                            getExpandedHeightForTouch());
                     mMinExpandHeight = 0.0f;
                     mPanelClosedOnDown = isFullyCollapsed();
                     mShadeLog.logPanelClosedOnDown("handle down touch", mPanelClosedOnDown,
@@ -4634,7 +4640,7 @@ public final class NotificationPanelViewController implements
                         mTrackingPointer = event.getPointerId(newIndex);
                         mHandlingPointerUp = true;
                         startExpandMotion(newX, newY, true /* startTracking */,
-                                mExpandedHeight + Math.max(0f, mShadeOverscroll));
+                                getExpandedHeightForTouch());
                         mHandlingPointerUp = false;
                     }
                     break;
@@ -4689,7 +4695,7 @@ public final class NotificationPanelViewController implements
                         ) {
                             if (mInitialOffsetOnTouch != 0f) {
                                 startExpandMotion(x, y, false /* startTracking */,
-                                        mExpandedHeight + Math.max(0f, mShadeOverscroll));
+                                        getExpandedHeightForTouch());
                                 h = 0;
                             }
                             cancelHeightAnimatorForTouch();
