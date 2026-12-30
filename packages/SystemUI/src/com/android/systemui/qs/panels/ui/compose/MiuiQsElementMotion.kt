@@ -116,6 +116,8 @@ internal class MiuiQsPanelMotion(
     var showStartMillis = 0L
     var fromLeft by mutableStateOf(gestureFromLeft())
     private var interactionResetSequence by mutableStateOf<Int?>(null)
+    var interactionCount by mutableIntStateOf(0)
+        private set
     val interacting: Boolean
         get() = interactionResetSequence == resetSequence()
     private val grids = mutableMapOf<MiuiQsGridGeometry, Pair<Int, Float>>()
@@ -128,6 +130,7 @@ internal class MiuiQsPanelMotion(
     fun beginInteraction() {
         if (interacting || !visible() || expansion() <= 0f || swiping()) return
         interactionResetSequence = resetSequence()
+        interactionCount++
         animations.values.forEach { it.pause() }
     }
 
@@ -483,7 +486,10 @@ private fun Modifier.miuiQsElementMotionLayer(
     }
 
     val holdAnimation = !reveal && motion.interacting
-    LaunchedEffect(motion, resetSequence, ready, target, resetNow, holdAnimation) {
+    val interactionCount = if (reveal) 0 else motion.interactionCount
+    LaunchedEffect(
+        motion, resetSequence, ready, target, resetNow, holdAnimation, interactionCount,
+    ) {
         jobs.animation = currentCoroutineContext().job
         val cycleChanged = lastResetSequence != resetSequence
         if (cycleChanged) {
