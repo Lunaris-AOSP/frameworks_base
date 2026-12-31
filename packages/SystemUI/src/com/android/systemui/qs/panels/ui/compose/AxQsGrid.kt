@@ -128,6 +128,7 @@ fun <T> AxQsGrid(
                                     rowTranslationX = {
                                         elementMotion.panelRowTranslation(rowIndex)
                                     },
+                                    rowStretch = { elementMotion.panelRowStretch(rowIndex) },
                                     rowTranslationY = {
                                         elementMotion.onePlusOverScroll?.rowOverScrollY(
                                             rowIndex,

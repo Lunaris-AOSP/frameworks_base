@@ -34,12 +34,26 @@ internal class LunarisQsElementMotion(
     val miuiAnimation: MiuiQsPanelMotion? = null,
     val onePlusAnimation: OnePlusQsPanelMotion? = null,
     val onePlusOverScroll: OnePlusQsOverScrollState? = null,
+    val swipeOverscroll: () -> Float = { 0f },
+    val swipeMidLag: () -> Float = { 0f },
+    val swipeTailLag: () -> Float = { 0f },
 ) {
+    private val totalMotionRows: Int
+        get() = (controlRows + tileRows).coerceAtLeast(1)
+
+    fun panelRowStretch(row: Int): Float =
+        LunarisQsMotion.panelJellyStretch(
+            swipeMidLag(), swipeTailLag(), swipeOverscroll(),
+            LunarisQsMotion.panelTileSwipeDepth(row, totalMotionRows),
+        )
+
     fun panelRowTranslation(row: Int): Float {
-        val swipe = swipeProgress()
-        if (swipe < 0f) return 0f
-        val depth = ((row + 1f) / (controlRows + tileRows + 1f)).coerceIn(0f, 1f)
-        return LunarisQsMotion.panelRowOffset(swipe, swipeFromQs(), depth, panelWidth())
+        val midLag = swipeMidLag()
+        val tailLag = swipeTailLag()
+        val overscroll = swipeOverscroll()
+        if (midLag == 0f && tailLag == 0f && overscroll == 0f) return 0f
+        val depth = LunarisQsMotion.panelTileSwipeDepth(row, totalMotionRows)
+        return LunarisQsMotion.panelTileLagOffset(midLag, tailLag, overscroll, depth, panelWidth())
     }
 }
 
@@ -147,12 +161,9 @@ internal fun Modifier.lunarisQsElementMotion(
                 LunarisQsMotion.entranceTranslation(expansion, 0f)).dp.toPx()
         val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
         translationY = entranceY + overScrollY
-        val swipe = motion.swipeProgress()
-        translationX =
-            if (swipe >= 0f) {
-                LunarisQsMotion.panelRowOffset(
-                    swipe, motion.swipeFromQs(), depth, motion.panelWidth()
-                )
-            } else 0f
+        translationX = motion.panelRowTranslation(row)
+        val stretch = motion.panelRowStretch(row)
+        scaleX = LunarisQsMotion.panelJellyScaleX(stretch)
+        scaleY = LunarisQsMotion.panelJellyScaleY(stretch)
     }
 }

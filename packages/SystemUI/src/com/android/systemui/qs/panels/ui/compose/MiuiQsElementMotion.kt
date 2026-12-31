@@ -362,12 +362,13 @@ internal fun Modifier.miuiQsElementMotion(
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float = { 0f },
+    rowStretch: () -> Float = { 0f },
     originY: Float = motion.headerY,
     fadeOnly: Boolean = false,
 ): Modifier {
     val resetSequence = motion.resetSequence()
     return miuiQsElementMotionLayer(
-        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY,
+        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY, rowStretch,
         if (motion.reveal) 0f else originY, fadeOnly, resetSequence,
     )
 }
@@ -380,6 +381,7 @@ private fun Modifier.miuiQsElementMotionLayer(
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float,
+    rowStretch: () -> Float,
     originY: Float,
     fadeOnly: Boolean,
     resetSequence: Int,
@@ -566,9 +568,11 @@ private fun Modifier.miuiQsElementMotionLayer(
             else if (holdExpanded) 1f
             else if (ready || initial == 1f) MiuiQsMotion.clamp(aValue)
             else 0f
-        scaleX =
+        val stretch = rowStretch()
+        val baseScale =
             if (holdGeometry) 1f else MiuiQsMotion.scale(if (reveal) vValue else aValue, reveal)
-        scaleY = scaleX
+        scaleX = baseScale * com.android.systemui.qs.LunarisQsMotion.panelJellyScaleX(stretch)
+        scaleY = baseScale * com.android.systemui.qs.LunarisQsMotion.panelJellyScaleY(stretch)
         transformOrigin = TransformOrigin.Center
         translationX =
             (if (holdGeometry) 0f

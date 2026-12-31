@@ -317,7 +317,11 @@ constructor(
     private var sharedLayoutActive by mutableStateOf(false)
     private var panelSwipeActive by mutableStateOf(false)
     private var currentPanelSwipeProgress by mutableFloatStateOf(-1f)
+    private var currentPanelSwipeOverscroll by mutableFloatStateOf(0f)
+    private var currentPanelSwipeMidLag by mutableFloatStateOf(0f)
+    private var currentPanelSwipeTailLag by mutableFloatStateOf(0f)
     private var panelSwipeFromQs by mutableStateOf(false)
+    private var panelSwipeSettledOnQs by mutableStateOf<Boolean?>(null)
     private var qsGestureFromLeft by mutableStateOf(false)
     private var miuiAnimationResetSequence by mutableIntStateOf(0)
     private var miuiQsSceneResetSequence by mutableIntStateOf(0)
@@ -876,8 +880,29 @@ constructor(
             }
         }
         currentPanelSwipeProgress = progress
+        if (swiping) panelSwipeSettledOnQs = progress >= 0.5f
+        if (!swiping) {
+            currentPanelSwipeOverscroll = 0f
+            currentPanelSwipeMidLag = 0f
+            currentPanelSwipeTailLag = 0f
+        }
         panelSwipeActive = swiping
         viewModel.setQsExpansionValue(if (swiping) progress else lastQsExpansion)
+    }
+
+    override fun setPanelSwipeOverscroll(overscroll: Float) {
+        if (currentPanelSwipeOverscroll != overscroll) {
+            currentPanelSwipeOverscroll = overscroll
+        }
+    }
+
+    override fun setPanelSwipeLag(midLag: Float, tailLag: Float) {
+        if (currentPanelSwipeMidLag != midLag) {
+            currentPanelSwipeMidLag = midLag
+        }
+        if (currentPanelSwipeTailLag != tailLag) {
+            currentPanelSwipeTailLag = tailLag
+        }
     }
 
     override fun setListening(listening: Boolean) {
@@ -917,6 +942,9 @@ constructor(
             miuiQsSceneResetSequence++
         }
         lastMiuiPanelExpansion = panelExpansionFraction
+        val settledPageStale =
+            !panelSwipeActive && panelSwipeSettledOnQs != (qsExpansionFraction > 0f)
+        if (panelExpansionFraction <= 0f || settledPageStale) panelSwipeSettledOnQs = null
         val collapsing =
             qsExpansionFraction < lastQsExpansion ||
                 panelExpansionFraction < viewModel.panelExpansionFraction
@@ -1259,6 +1287,9 @@ constructor(
         val bottomPadding = viewModel.qqsBottomPadding
         val navigationBarPadding = WindowInsets.navigationBars.getBottom(density)
         val panelSwipeProgressProvider = remember { { currentPanelSwipeProgress } }
+        val panelSwipeOverscrollProvider = remember { { currentPanelSwipeOverscroll } }
+        val panelSwipeMidLagProvider = remember { { currentPanelSwipeMidLag } }
+        val panelSwipeTailLagProvider = remember { { currentPanelSwipeTailLag } }
         val panelSwipeFromQsProvider = remember { { panelSwipeFromQs } }
         val expansionFromLeftProvider = remember { { qsGestureFromLeft } }
         val holdExpandedContentProvider =
@@ -1401,6 +1432,9 @@ constructor(
                                 listening = isListening,
                                 holdExpandedContent = holdExpandedContentProvider,
                                 panelSwipeProgress = panelSwipeProgressProvider,
+                                panelSwipeOverscroll = panelSwipeOverscrollProvider,
+                                panelSwipeMidLag = panelSwipeMidLagProvider,
+                                panelSwipeTailLag = panelSwipeTailLagProvider,
                                 panelSwipeFromQs = panelSwipeFromQsProvider,
                                 expansionFromLeft = expansionFromLeftProvider,
                                 animationResetSequence = remember { { miuiAnimationResetSequence } },
@@ -1433,6 +1467,9 @@ constructor(
                                 onCollapsedHeightChanged = onCollapsedHeightChanged,
                                 collapsedHeaderOffset = collapsedHeaderOffset,
                                 panelSwipeProgress = panelSwipeProgressProvider,
+                                panelSwipeOverscroll = panelSwipeOverscrollProvider,
+                                panelSwipeMidLag = panelSwipeMidLagProvider,
+                                panelSwipeTailLag = panelSwipeTailLagProvider,
                                 panelSwipeFromQs = panelSwipeFromQsProvider,
                                 expansionFromLeft = expansionFromLeftProvider,
                                 animationResetSequence = animationResetSequenceProvider,
@@ -1651,12 +1688,14 @@ constructor(
             }
             AxSeparatePanelHeader(
                 viewModel = headerViewModel,
-                showQuickSettings = { isQuickSettings },
+                showQuickSettings = { panelSwipeSettledOnQs ?: isQuickSettings },
                 isTransitioning = isTransitioning,
                 carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
                 toolbarViewModel = toolbarViewModel,
                 swipeProgress = { currentPanelSwipeProgress },
+                swipeOverscroll = { currentPanelSwipeOverscroll },
+                swipeMidLag = { currentPanelSwipeMidLag },
                 openSettings = { action ->
                     activityStarter.postStartActivityDismissingKeyguard(Intent(action), 0)
                 },

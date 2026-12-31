@@ -136,6 +136,9 @@ internal fun ContentScope.LunarisSplitQsPager(
     listening: () -> Boolean,
     holdExpandedContent: () -> Boolean,
     panelSwipeProgress: () -> Float,
+    panelSwipeOverscroll: () -> Float = { 0f },
+    panelSwipeMidLag: () -> Float = { 0f },
+    panelSwipeTailLag: () -> Float = { 0f },
     panelSwipeFromQs: () -> Boolean,
     expansionFromLeft: () -> Boolean,
     animationResetSequence: () -> Int,
@@ -296,6 +299,9 @@ internal fun ContentScope.LunarisSplitQsPager(
                             sharedLayout = false,
                             holdExpandedContent = holdExpandedContent,
                             panelSwipeProgress = panelSwipeProgress,
+                            panelSwipeOverscroll = panelSwipeOverscroll,
+                            panelSwipeMidLag = panelSwipeMidLag,
+                            panelSwipeTailLag = panelSwipeTailLag,
                             panelSwipeFromQs = panelSwipeFromQs,
                             expansionFromLeft = expansionFromLeft,
                             animationResetSequence = animationResetSequence,
@@ -344,20 +350,19 @@ internal fun ContentScope.LunarisSplitQsPager(
                                     val dismissAlpha =
                                         ((expansion - 0.2f) / 0.8f).coerceIn(0f, 1f)
                                     val swipe = panelSwipeProgress()
-                                    val swipeAlpha =
-                                        if (swipe >= 0f) {
-                                            ((swipe - 0.2f) / 0.8f).coerceIn(0f, 1f)
-                                        } else 1f
-                                    scaleX = pageScale * dismissScale
-                                    scaleY = pageScale * dismissScale
-                                    alpha = pageAlpha * dismissAlpha * swipeAlpha
+                                    val overscroll = panelSwipeOverscroll()
+                                    val midLag = panelSwipeMidLag()
+                                    val tailLag = panelSwipeTailLag()
+                                    val stretch = LunarisQsMotion.panelJellyStretch(midLag, tailLag, overscroll, 0.5f)
+                                    scaleX = pageScale * dismissScale *
+                                        LunarisQsMotion.panelJellyScaleX(stretch)
+                                    scaleY = pageScale * dismissScale *
+                                        LunarisQsMotion.panelJellyScaleY(stretch)
+                                    alpha = pageAlpha * dismissAlpha
                                     val swipeTranslationX =
-                                        if (swipe >= 0f) {
-                                            LunarisQsMotion.panelRowOffset(
-                                                swipe,
-                                                panelSwipeFromQs(),
-                                                0.5f,
-                                                size.width,
+                                        if (midLag != 0f || tailLag != 0f || overscroll != 0f) {
+                                            LunarisQsMotion.panelTileLagOffset(
+                                                midLag, tailLag, overscroll, 0.5f, size.width
                                             )
                                         } else 0f
                                     translationX =
@@ -410,6 +415,9 @@ internal fun ContentScope.LunarisSplitQsPager(
                             sharedLayout = false,
                             holdExpandedContent = holdExpandedContent,
                             panelSwipeProgress = panelSwipeProgress,
+                            panelSwipeOverscroll = panelSwipeOverscroll,
+                            panelSwipeMidLag = panelSwipeMidLag,
+                            panelSwipeTailLag = panelSwipeTailLag,
                             panelSwipeFromQs = panelSwipeFromQs,
                             expansionFromLeft = expansionFromLeft,
                             animationResetSequence = animationResetSequence,
@@ -449,6 +457,9 @@ internal fun ContentScope.LunarisSplitQsPager(
                             sharedLayout = false,
                             holdExpandedContent = holdExpandedContent,
                             panelSwipeProgress = panelSwipeProgress,
+                            panelSwipeOverscroll = panelSwipeOverscroll,
+                            panelSwipeMidLag = panelSwipeMidLag,
+                            panelSwipeTailLag = panelSwipeTailLag,
                             panelSwipeFromQs = panelSwipeFromQs,
                             expansionFromLeft = expansionFromLeft,
                             animationResetSequence = animationResetSequence,

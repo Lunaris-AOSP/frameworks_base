@@ -105,6 +105,9 @@ internal fun ContentScope.AxQsMixedGrid(
     onCollapsedHeightChanged: (Int) -> Unit = {},
     collapsedHeaderOffset: Int = 0,
     panelSwipeProgress: () -> Float = { -1f },
+    panelSwipeOverscroll: () -> Float = { 0f },
+    panelSwipeMidLag: () -> Float = { 0f },
+    panelSwipeTailLag: () -> Float = { 0f },
     panelSwipeFromQs: () -> Boolean = { false },
     expansionFromLeft: () -> Boolean = { false },
     animationResetSequence: () -> Int = { 0 },
@@ -547,7 +550,7 @@ internal fun ContentScope.AxQsMixedGrid(
         )
     val elementMotion = remember(
         viewModel, axQsViewModel, panelView, controlRowCount, rows.tiles,
-        panelSwipeProgress, panelSwipeFromQs, miuiMotion, onePlusMotion, onePlusOverScroll,
+        panelSwipeProgress, panelSwipeOverscroll, panelSwipeMidLag, panelSwipeTailLag, panelSwipeFromQs, miuiMotion, onePlusMotion, onePlusOverScroll,
     ) {
         LunarisQsElementMotion(
             expansion = {
@@ -559,6 +562,9 @@ internal fun ContentScope.AxQsMixedGrid(
             },
             swipeProgress = panelSwipeProgress,
             swipeFromQs = panelSwipeFromQs,
+            swipeOverscroll = panelSwipeOverscroll,
+            swipeMidLag = panelSwipeMidLag,
+            swipeTailLag = panelSwipeTailLag,
             panelWidth = { panelView.width.toFloat() },
             controlRows = controlRowCount,
             tileRows = rows.tiles,

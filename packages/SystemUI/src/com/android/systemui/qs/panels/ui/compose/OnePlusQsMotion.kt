@@ -522,8 +522,9 @@ internal fun Modifier.onePlusQsElementEntrance(
         val settle = onePlus.settleOvershoot
         alpha = OnePlusQsPhysics.entranceAlpha(raw, row, totalRows)
         val scale = OnePlusQsPhysics.entranceScale(raw + settle * 0.15f, row, totalRows)
-        scaleX = scale
-        scaleY = scale
+        val stretch = motion.panelRowStretch(row)
+        scaleX = scale * LunarisQsMotion.panelJellyScaleX(stretch)
+        scaleY = scale * LunarisQsMotion.panelJellyScaleY(stretch)
         transformOrigin = TransformOrigin(0.5f, 0f)
         val entranceY =
             OnePlusQsPhysics.entranceRelativeRowOffsetDp(
@@ -534,16 +535,7 @@ internal fun Modifier.onePlusQsElementEntrance(
             ).dp.toPx()
         val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
         translationY = entranceY + overScrollY
-        val swipe = motion.swipeProgress()
-        translationX =
-            if (swipe >= 0f) {
-                LunarisQsMotion.panelRowOffset(
-                    swipe,
-                    motion.swipeFromQs(),
-                    depth,
-                    motion.panelWidth(),
-                )
-            } else 0f
+        translationX = motion.panelRowTranslation(row)
     }
 }
 

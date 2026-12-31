@@ -314,6 +314,9 @@ public class NotificationStackScrollLayout
     private boolean mPanelTracking;
     private boolean mPanelSwipeInProgress;
     private float mPanelSwipeProgress = -1f;
+    private float mPanelSwipeOverscroll;
+    private float mPanelSwipeMidLag;
+    private float mPanelSwipeTailLag;
     private boolean mPanelSwipeFromQs;
     private int mPanelSwipeWidth;
     private float mAppliedPanelSwipeAlpha = 1f;
@@ -6428,16 +6431,34 @@ public class NotificationStackScrollLayout
             mTopPaddingNeedsAnimation = false;
         } else {
             mPanelSwipeProgress = -1f;
+            mPanelSwipeOverscroll = 0f;
+            mPanelSwipeMidLag = 0f;
+            mPanelSwipeTailLag = 0f;
             applyPanelSwipeAlpha(1f);
             invalidate();
         }
     }
 
     public void setPanelSwipeProgress(float progress, int width) {
+        setPanelSwipeProgress(progress, 0f, 0f, 0f, width);
+    }
+
+    public void setPanelSwipeProgress(
+            float progress, float overscroll, float midLag, float tailLag, int width) {
         if (mPanelSwipeProgress < 0f) {
             mPanelSwipeFromQs = progress >= 0.5f;
         }
+        if (mPanelSwipeProgress == progress
+                && mPanelSwipeOverscroll == overscroll
+                && mPanelSwipeMidLag == midLag
+                && mPanelSwipeTailLag == tailLag
+                && mPanelSwipeWidth == width) {
+            return;
+        }
         mPanelSwipeProgress = progress;
+        mPanelSwipeOverscroll = overscroll;
+        mPanelSwipeMidLag = midLag;
+        mPanelSwipeTailLag = tailLag;
         mPanelSwipeWidth = width;
         invalidate();
     }
@@ -8079,8 +8100,7 @@ public class NotificationStackScrollLayout
                         ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation : getHeight());
         if (mPanelSwipeInProgress && mPanelSwipeProgress >= 0f) {
             mCachedRootHeight = Math.max(1f, getRootView().getHeight());
-            float swipeAlpha = 1f - LunarisQsMotion.panelSwipeAlpha(mPanelSwipeProgress);
-            applyPanelSwipeAlpha(swipeAlpha);
+            applyPanelSwipeAlpha(1f);
         } else if (mAppliedPanelSwipeAlpha < 1f) {
             applyPanelSwipeAlpha(1f);
         }
@@ -8095,7 +8115,7 @@ public class NotificationStackScrollLayout
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
             // reuse the cached RenderNode to blur
-            int swipeOverflow = mPanelSwipeInProgress ? (int) Math.ceil(mPanelSwipeWidth * 0.25f) : 0;
+            int swipeOverflow = mPanelSwipeInProgress ? (int) Math.ceil(mPanelSwipeWidth * 0.42f) : 0;
             mBlurNode.setPosition(-swipeOverflow, 0,
                     canvas.getWidth() + swipeOverflow, canvas.getHeight());
             mBlurNode.setRenderEffect(mBlurEffect);
@@ -8193,11 +8213,21 @@ public class NotificationStackScrollLayout
 
     private int preparePanelSwipeCanvas(Canvas canvas, View child) {
         if (!mPanelSwipeInProgress || mPanelSwipeProgress < 0f) return -1;
-        float depth = (getTop() + child.getY()) / mCachedRootHeight;
-        float translation = LunarisQsMotion.panelRowOffset(
-                mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
+        float depth = Math.max(0f, Math.min(1f, (getTop() + child.getY()) / mCachedRootHeight));
+        float translation = LunarisQsMotion.panelTileLagOffset(
+                mPanelSwipeMidLag, mPanelSwipeTailLag, mPanelSwipeOverscroll,
+                depth, mPanelSwipeWidth);
         int saveCount = canvas.save();
         canvas.translate(translation, 0f);
+        float stretch = LunarisQsMotion.panelJellyStretch(
+                mPanelSwipeMidLag, mPanelSwipeTailLag, mPanelSwipeOverscroll, depth);
+        if (stretch > 0f) {
+            int height = child instanceof ExpandableView
+                    ? ((ExpandableView) child).getActualHeight() : child.getHeight();
+            canvas.scale(LunarisQsMotion.panelJellyScaleX(stretch),
+                    LunarisQsMotion.panelJellyScaleY(stretch),
+                    child.getX() + child.getWidth() * 0.5f, child.getY() + height * 0.5f);
+        }
         return saveCount;
     }
 

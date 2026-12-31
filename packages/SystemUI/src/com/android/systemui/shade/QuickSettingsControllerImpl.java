@@ -78,6 +78,7 @@ import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.qs.QS;
+import com.android.systemui.qs.LunarisQsMotion;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.qs.panels.shared.model.AxQsPanelMode;
 import com.android.systemui.qs.panels.shared.model.LunarisQsAnimationStyle;
@@ -488,15 +489,18 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         mPanelSwipeInProgress = true;
                         mNotificationStackScrollLayoutController.getView()
                                 .setPanelSwipeInProgress(true);
+                        int width = mQsFrame.getWidth();
                         mNotificationStackScrollLayoutController.getView()
-                                .setPanelSwipeProgress(progress, mQsFrame.getWidth());
+                                .setPanelSwipeProgress(progress, 0f, 0f, 0f, width);
                         mPanelViewControllerLazy.get().onPanelSwipeStarted();
                         if (mQsVelocityTracker != null) {
                             mQsVelocityTracker.recycle();
                             mQsVelocityTracker = null;
                         }
                         mNotificationStackScrollLayoutController.getView().setTranslationX(
-                                -mQsFrame.getWidth() * progress);
+                                -width * progress);
+                        mQs.setPanelSwipeOverscroll(0f);
+                        mQs.setPanelSwipeLag(0f, 0f);
                         mQs.setPanelSwipeProgress(progress);
                         mQs.setForceQsEvent(false);
                         setTracking(false);
@@ -521,16 +525,21 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     }
 
                     @Override
-                    public void onProgress(float progress) {
+                    public void onProgress(
+                            float progress, float overscroll, float midLag, float tailLag) {
                         if (!isPanelSwipeEnabled()) {
                             cancelPanelSwipe();
                             return;
                         }
+                        int width = mQsFrame.getWidth();
+                        mQs.setPanelSwipeOverscroll(overscroll);
+                        mQs.setPanelSwipeLag(midLag, tailLag);
                         mQs.setPanelSwipeProgress(progress);
                         mNotificationStackScrollLayoutController.getView().setTranslationX(
-                                -mQsFrame.getWidth() * progress);
+                                -width * (progress
+                                        + overscroll * LunarisQsMotion.PANEL_SWIPE_OVERSCROLL_SHIFT));
                         mNotificationStackScrollLayoutController.getView()
-                                .setPanelSwipeProgress(progress, mQsFrame.getWidth());
+                                .setPanelSwipeProgress(progress, overscroll, midLag, tailLag, width);
                     }
 
                     @Override
@@ -543,6 +552,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                             mNotificationStackScrollLayoutController.setShouldShowShelfOnly(showQs);
                             updateQsState();
                             updateExpansion();
+                            mQs.setPanelSwipeOverscroll(0f);
+                            mQs.setPanelSwipeLag(0f, 0f);
                             mQs.setPanelSwipeProgress(-1f);
                         }
                         mNotificationStackScrollLayoutController.getView().setTranslationX(0f);

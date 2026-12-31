@@ -345,11 +345,19 @@ internal fun AxSeparatePanelHeader(
     sidePadding: Dp,
     toolbarViewModel: ToolbarViewModel,
     swipeProgress: () -> Float,
+    swipeOverscroll: () -> Float = { 0f },
+    swipeMidLag: () -> Float = { 0f },
     openSettings: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tint = ShadeHeader.Colors.textColor
     val buttonColor = AxTileDefaults.backgroundColor()
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    fun pageOffset(progress: Float, qsPage: Boolean): Float {
+        if (progress < 0f) return 0f
+        val page = if (qsPage) 1f - progress else -progress
+        return (page + swipeMidLag() - swipeOverscroll()) * rootView.width
+    }
     Column(
         modifier
             .wrapContentHeight(align = Alignment.Top, unbounded = true)
@@ -426,16 +434,24 @@ internal fun AxSeparatePanelHeader(
             val height =
                 constraints.constrainHeight(maxOf(62.dp.roundToPx(), actions.height, clock.height))
             layout(maxOf(actions.width, clock.width), height) {
-                val topRow = if (showQuickSettings()) actions else clock
-                topRow.placeRelativeWithLayer(0, 0) {
-                    val progress = swipeProgress()
-                    alpha =
-                        if (progress < 0f) 1f
-                        else LunarisQsMotion.panelSwipeAlpha(kotlin.math.abs(2f * progress - 1f))
+                listOf(clock to false, actions to true).forEach { (item, qsPage) ->
+                    item.placeRelativeWithLayer(0, 0) {
+                        val progress = swipeProgress()
+                        val hidden = progress < 0f && qsPage != showQuickSettings()
+                        alpha = if (hidden) 0f else 1f
+                        translationX =
+                            if (hidden) rootView.width.toFloat()
+                            else pageOffset(progress, qsPage)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().lunarisTwoPageSlide(swipeProgress) { progress, qsPage ->
+                pageOffset(progress, qsPage)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (carrierText.isEmpty()) {
                 Spacer(Modifier.weight(1f))
             } else {

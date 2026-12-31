@@ -23,14 +23,66 @@ public final class LunarisQsMotion {
         return 1f - 0.06f * remaining * remaining;
     }
 
+    public static final float PANEL_SWIPE_MAX_OVERSCROLL = 0.5f;
+    public static final float PANEL_SWIPE_OVERSCROLL_SHIFT = 0f;
+
+    /** Touch height as a fraction of the screen, set when a panel swipe starts. */
+    public static volatile float sPanelSwipeTouchDepth = 0.5f;
+
     public static float panelSwipeAlpha(float progress) {
-        return smoothStep(progress);
+        return smoothStep(progress / 0.25f);
     }
 
     public static float panelRowOffset(float progress, boolean fromQs, float depth, float width) {
         float p = clamp(progress);
         float direction = fromQs ? 1f : -1f;
         return direction * Math.max(0f, width) * 0.22f * clamp(depth) * 4f * p * (1f - p);
+    }
+
+    public static float panelTileSwipeDepth(
+            int row, int totalRows) {
+        return clamp((row + 1f) / (Math.max(1, totalRows) + 1f));
+    }
+
+    public static float panelLagAtDepth(float midLag, float tailLag, float depth) {
+        float distance = clamp(Math.abs(depth - sPanelSwipeTouchDepth));
+        return midLag + (tailLag - midLag) * distance;
+    }
+
+    public static float panelTileLagOffset(
+            float midLag, float tailLag, float overscroll,
+            float depth, float width) {
+        float safeWidth = Math.max(0f, width);
+        return (panelLagAtDepth(midLag, tailLag, depth) - overscroll) * safeWidth;
+    }
+
+    /** 0 at rest, eases towards 1 as a row lags or overshoots. Smooth through zero. */
+    public static float panelJellyStretch(
+            float midLag, float tailLag, float overscroll, float depth) {
+        if (midLag == 0f && tailLag == 0f && overscroll == 0f) return 0f;
+        float d = panelLagAtDepth(midLag, tailLag, depth) - overscroll;
+        return d * d / (d * d + 0.008f);
+    }
+
+    public static float panelJellyScaleX(float stretch) {
+        return 1f + 0.05f * stretch;
+    }
+
+    public static float panelJellyScaleY(float stretch) {
+        return 1f - 0.035f * stretch;
+    }
+
+    public static float panelSwipeOverscrollDrag(float rawOverscroll) {
+        float x = Math.abs(rawOverscroll) * 0.55f / PANEL_SWIPE_MAX_OVERSCROLL;
+        return Math.copySign(PANEL_SWIPE_MAX_OVERSCROLL * (1f - 1f / (x + 1f)), rawOverscroll);
+    }
+
+    public static float panelSwipeUnresisted(float progress) {
+        float c = clamp(progress);
+        float over = Math.min(Math.abs(progress - c), PANEL_SWIPE_MAX_OVERSCROLL * 0.95f);
+        float raw = over * PANEL_SWIPE_MAX_OVERSCROLL
+                / (0.55f * (PANEL_SWIPE_MAX_OVERSCROLL - over));
+        return c + Math.copySign(raw, progress - c);
     }
 
     public static long settleDuration(float distance, float velocity) {
