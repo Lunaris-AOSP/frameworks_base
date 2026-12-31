@@ -684,6 +684,7 @@ public class StackScrollAlgorithm {
      */
     protected void updatePositionsForState(StackScrollAlgorithmState algorithmState,
             AmbientState ambientState) {
+        ambientState.setAlgorithmFooterEnd(0f);
         float scrimTopPadding = getScrimTopPaddingOrZero(ambientState);
         algorithmState.mCurrentYPosition += scrimTopPadding;
         algorithmState.mCurrentExpandedYPosition += scrimTopPadding;
@@ -854,8 +855,11 @@ public class StackScrollAlgorithm {
                 } else {
                     final float footerEnd = algorithmState.mCurrentExpandedYPosition
                             + view.getIntrinsicHeight();
-                    final boolean noSpaceForFooter =
-                            footerEnd > ambientState.getStackEndHeight();
+                    ambientState.setAlgorithmFooterEnd(footerEnd + algorithmState.scrollY);
+                    final float maxVisibleEnd = Math.max(
+                            ambientState.getStackEndHeight(),
+                            ambientState.getLayoutMaxHeight() - stackTop);
+                    final boolean noSpaceForFooter = footerEnd > maxVisibleEnd;
                     ((FooterView.FooterViewState) viewState).hideContent =
                             noSpaceForFooter || (ambientState.isClearAllInProgress()
                                     && !hasNonClearableNotifs(algorithmState));
