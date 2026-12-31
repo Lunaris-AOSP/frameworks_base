@@ -768,7 +768,7 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
     }
 
     private void applyNotTouchable(NotificationShadeWindowState state) {
-        if (state.windowNotTouchable || state.isUnlockRippleTouchPassThrough()) {
+        if (state.windowNotTouchable || state.isUnlockTouchPassThrough()) {
             mLpChanged.flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
         } else {
             mLpChanged.flags &= ~LayoutParams.FLAG_NOT_TOUCHABLE;

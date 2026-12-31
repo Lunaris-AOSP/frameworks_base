@@ -74,8 +74,8 @@ class NotificationShadeWindowState(
         return communalVisible && !keyguardOccluded
     }
 
-    fun isUnlockRippleTouchPassThrough(): Boolean {
-        if (!unlockRippleShowing || forceOpenTokens.size != 1) return false
+    fun isUnlockTouchPassThrough(): Boolean {
+        if (forceOpenTokens.size != (if (unlockRippleShowing) 1 else 0)) return false
         if (
             bouncerShowing ||
                 headsUpNotificationShowing ||
@@ -87,9 +87,16 @@ class NotificationShadeWindowState(
         ) {
             return false
         }
-        val keyguardLeaving =
-            statusBarState == StatusBarState.KEYGUARD && (keyguardGoingAway || keyguardFadingAway)
-        return keyguardLeaving || (!keyguardShowing && !shadeOrQsExpanded)
+        if (
+            keyguardFadingAway &&
+                (keyguardGoingAway || !keyguardShowing) &&
+                statusBarState != StatusBarState.SHADE_LOCKED
+        ) {
+            return true
+        }
+        if (!unlockRippleShowing) return false
+        return (statusBarState == StatusBarState.KEYGUARD && keyguardGoingAway) ||
+            (!keyguardShowing && !shadeOrQsExpanded)
     }
 
     /** List of [String] to be used as a [Row] with [DumpsysTableLogger]. */
