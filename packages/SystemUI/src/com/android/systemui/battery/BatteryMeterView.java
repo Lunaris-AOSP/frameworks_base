@@ -23,6 +23,7 @@ import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.animation.LayoutTransition;
 import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.Nullable;
@@ -41,6 +42,7 @@ import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -59,6 +61,7 @@ import com.android.systemui.plugins.DarkIconDispatcher;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.core.NewStatusBarIcons;
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoTransition;
 import com.android.systemui.statusbar.policy.BatteryController;
 
 import java.io.PrintWriter;
@@ -102,6 +105,8 @@ public class BatteryMeterView extends LinearLayout implements DarkReceiver {
 
     private boolean mIsReplaced;
     private int mRequestedVisibility;
+    private float mReplacedFraction;
+    @Nullable private ValueAnimator mReplacedAnimator;
 
     // for NewStatusBarIcons. The unified battery icon can show percent inside
     @Nullable private BatteryLayersDrawable mUnifiedBattery;
@@ -195,11 +200,55 @@ public class BatteryMeterView extends LinearLayout implements DarkReceiver {
 
     public void setReplaced(boolean isReplaced) {
         if (mIsReplaced == isReplaced) return;
+        final boolean animate = (isReplaced || mRequestedVisibility == VISIBLE)
+                && isLaidOut()
+                && getParent() instanceof View parent
+                && parent.isShown()
+                && ValueAnimator.areAnimatorsEnabled();
         if (isReplaced) {
             mRequestedVisibility = getVisibility();
+        } else {
+            super.setVisibility(mRequestedVisibility);
         }
         mIsReplaced = isReplaced;
-        super.setVisibility(isReplaced ? GONE : mRequestedVisibility);
+        if (mReplacedAnimator != null) {
+            mReplacedAnimator.cancel();
+            mReplacedAnimator = null;
+        }
+        final float target = isReplaced ? 1f : 0f;
+        if (!animate) {
+            setReplacedFraction(target);
+            return;
+        }
+        mReplacedAnimator = ValueAnimator.ofFloat(mReplacedFraction, target);
+        mReplacedAnimator.setDuration(DuoTransition.DURATION_MS);
+        mReplacedAnimator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
+        mReplacedAnimator.addUpdateListener(animation ->
+                setReplacedFraction(animation.getAnimatedFraction() == 1f
+                        ? target : (float) animation.getAnimatedValue()));
+        mReplacedAnimator.start();
+    }
+
+    private void setReplacedFraction(float fraction) {
+        mReplacedFraction = fraction;
+        final boolean isFullyReplaced = mIsReplaced && fraction == 1f;
+        if (isFullyReplaced) {
+            super.setVisibility(GONE);
+        }
+        final float alpha = isFullyReplaced ? 1f : 1f - fraction;
+        for (int i = 0; i < getChildCount(); i++) {
+            getChildAt(i).setTransitionAlpha(alpha);
+        }
+        requestLayout();
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (mReplacedFraction > 0f) {
+            setMeasuredDimension(Math.round(getMeasuredWidth() * (1f - mReplacedFraction)),
+                    getMeasuredHeight());
+        }
     }
 
     @Override

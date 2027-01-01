@@ -39,8 +39,10 @@ import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRe
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.ColorProfile
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStyle
 import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 
 @Composable
 fun BatteryWithPercent(
@@ -48,6 +50,25 @@ fun BatteryWithPercent(
     isDarkProvider: () -> IsAreaDark,
     modifier: Modifier = Modifier,
     showPercent: Boolean = true,
+    showEstimate: Boolean = false,
+) {
+    DuoStatusTransition(duo = viewModel.duoStatus, modifier = modifier) { duo ->
+        BatteryWithPercentContent(
+            viewModel = viewModel,
+            duo = duo,
+            isDarkProvider = isDarkProvider,
+            showPercent = showPercent,
+            showEstimate = showEstimate,
+        )
+    }
+}
+
+@Composable
+fun BatteryWithPercentContent(
+    viewModel: BatteryViewModel,
+    duo: DuoStatusModel?,
+    isDarkProvider: () -> IsAreaDark,
+    showPercent: Boolean,
     showEstimate: Boolean = false,
 ) {
     val batteryHeight =
@@ -62,7 +83,6 @@ fun BatteryWithPercent(
 
     var bounds by remember { mutableStateOf(Rect()) }
 
-    val duo = viewModel.duoStatus
     val colorProfile = viewModel.colorProfile
     val colorProducer = {
         if (isDarkProvider().isDarkTheme(bounds)) colorProfile.dark.fill
@@ -71,7 +91,7 @@ fun BatteryWithPercent(
 
     Row(
         modifier =
-            modifier.wrapContentWidth().onLayoutRectChanged { relativeLayoutBounds ->
+            Modifier.wrapContentWidth().onLayoutRectChanged { relativeLayoutBounds ->
                 bounds =
                     with(relativeLayoutBounds.boundsInScreen) { Rect(left, top, right, bottom) }
             },

@@ -41,8 +41,10 @@ import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryNextToPercentViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStyle
 import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 
 enum class ShowPercentMode {
     Always,
@@ -55,7 +57,6 @@ enum class ShowPercentMode {
  * Render the new [BatteryCanvas] icon, and optionally add a percentage or charging estimate text
  * alongside it.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BatteryWithChargeStatus(
     viewModelFactory: BatteryNextToPercentViewModel.Factory,
@@ -66,6 +67,24 @@ fun BatteryWithChargeStatus(
     val viewModel =
         rememberViewModel(traceName = "BatteryWithPercent") { viewModelFactory.create() }
 
+    DuoStatusTransition(duo = viewModel.duoStatus, modifier = modifier) { duo ->
+        BatteryWithChargeStatusContent(
+            viewModel = viewModel,
+            duo = duo,
+            isDarkProvider = isDarkProvider,
+            showPercentMode = showPercentMode,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BatteryWithChargeStatusContent(
+    viewModel: BatteryNextToPercentViewModel,
+    duo: DuoStatusModel?,
+    isDarkProvider: () -> IsAreaDark,
+    showPercentMode: ShowPercentMode,
+) {
     val ctx = LocalContext.current
     val themedIconHeightPx =
         ctx.resources.getDimensionPixelSize(
@@ -85,7 +104,7 @@ fun BatteryWithChargeStatus(
 
     Row(
         modifier =
-            modifier.onLayoutRectChanged { relativeLayoutBounds ->
+            Modifier.onLayoutRectChanged { relativeLayoutBounds ->
                 bounds =
                     with(relativeLayoutBounds.boundsInScreen) { Rect(left, top, right, bottom) }
             },
@@ -101,7 +120,6 @@ fun BatteryWithChargeStatus(
             }
         }
 
-        val duo = viewModel.duoStatus
         if (duo != null) {
             DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
         } else {
@@ -137,7 +155,7 @@ fun BatteryWithChargeStatus(
                 }
 
             textToShow?.let {
-                Spacer(modifier.width(4.dp))
+                Spacer(Modifier.width(4.dp))
                 BasicText(text = it, color = colorProducer, style = textStyle)
             }
         }

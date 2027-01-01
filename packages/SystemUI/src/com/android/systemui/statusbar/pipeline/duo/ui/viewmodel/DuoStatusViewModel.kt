@@ -7,6 +7,7 @@ package com.android.systemui.statusbar.pipeline.duo.ui.viewmodel
 
 import android.content.Context
 import android.text.Html
+import android.view.Display
 import com.android.settingslib.AccessibilityContentDescriptions
 import com.android.systemui.common.shared.model.ContentDescription.Companion.loadContentDescription
 import com.android.systemui.dagger.SysUISingleton
@@ -14,12 +15,14 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.res.R
 import com.android.systemui.shared.settings.data.repository.SystemSettingsRepository
+import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandStateRepository
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.battery.domain.interactor.BatteryInteractor
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoBatteryState
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoConnection
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStyle
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoTransition
 import com.android.systemui.statusbar.pipeline.ethernet.domain.EthernetInteractor
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
@@ -30,6 +33,7 @@ import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkMode
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,6 +59,7 @@ constructor(
     wifiInteractor: WifiInteractor,
     private val mobileIconsInteractor: MobileIconsInteractor,
     mobileIconsViewModel: MobileIconsViewModel,
+    dynamicIslandStateRepository: DynamicIslandStateRepository,
 ) {
     private val alwaysReplacedSlots: Set<String> =
         setOf(
@@ -67,6 +73,22 @@ constructor(
     private val airplaneSlot = context.getString(com.android.internal.R.string.status_bar_airplane)
     private val ethernetSlot = context.getString(com.android.internal.R.string.status_bar_ethernet)
 
+    private val isAllowedByLunarisBar: Flow<Boolean> =
+        settingsRepository.boolSetting(DuoStyle.SETTING_LUNARIS_BAR_ONLY, false).flatMapLatest {
+            isLunarisBarOnly ->
+            if (isLunarisBarOnly) {
+                dynamicIslandStateRepository.states
+                    .map { it[Display.DEFAULT_DISPLAY]?.isShown == true }
+                    .distinctUntilChanged()
+                    .mapLatest { isShown ->
+                        if (!isShown) delay(DuoTransition.HIDE_DELAY_MS)
+                        isShown
+                    }
+            } else {
+                flowOf(true)
+            }
+        }
+
     private val style: Flow<DuoStyle?> =
         combine(
                 settingsRepository.boolSetting(DuoStyle.SETTING_ENABLED, false),
@@ -74,8 +96,9 @@ constructor(
                     DuoStyle.SETTING_STYLE,
                     DuoStyle.Ring.settingValue,
                 ),
-            ) { isEnabled, style ->
-                if (isEnabled) DuoStyle.fromSetting(style) else null
+                isAllowedByLunarisBar,
+            ) { isEnabled, style, isAllowed ->
+                if (isEnabled && isAllowed) DuoStyle.fromSetting(style) else null
             }
             .distinctUntilChanged()
 

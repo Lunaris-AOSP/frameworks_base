@@ -20,6 +20,7 @@ import static com.android.systemui.statusbar.StatusBarIconView.STATE_DOT;
 import static com.android.systemui.statusbar.StatusBarIconView.STATE_HIDDEN;
 import static com.android.systemui.statusbar.StatusBarIconView.STATE_ICON;
 
+import android.animation.ValueAnimator;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
@@ -32,6 +33,7 @@ import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
 
+import com.android.app.animation.Interpolators;
 import com.android.keyguard.AlphaOptimizedLinearLayout;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.StatusIconDisplayable;
@@ -39,6 +41,7 @@ import com.android.systemui.statusbar.notification.stack.AnimationFilter;
 import com.android.systemui.statusbar.notification.stack.AnimationProperties;
 import com.android.systemui.statusbar.notification.stack.ViewState;
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController;
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoTransition;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -78,6 +81,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     // Any ignored icon will never be added as a child
     private ArrayList<String> mIgnoredSlots = new ArrayList<>();
     private Set<String> mReplacedSlots = Collections.emptySet();
+    private float mReplacedFraction;
+    private float mReplacedFractionTarget;
+    private boolean mReplacedFractionChanged;
+    @Nullable private ValueAnimator mReplacedAnimator;
 
     private Configuration mConfiguration;
 
@@ -182,17 +189,20 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             // Walking backwards
             View child = mMeasureViews.get(visibleCount - i - 1);
             measureChild(child, childWidthSpec, heightMeasureSpec);
+            float visibleFraction = getVisibleFraction(((StatusIconDisplayable) child).getSlot());
             int spacing = i == visibleCount - 1 ? 0 : mIconSpacing;
             if (mShouldRestrictIcons) {
                 if (i < maxVisible && trackWidth) {
-                    totalWidth += getViewTotalMeasuredWidth(child) + spacing;
+                    totalWidth += Math.round(
+                            (getViewTotalMeasuredWidth(child) + spacing) * visibleFraction);
                 } else if (trackWidth) {
                     // We've hit the icon limit; add space for dots
                     totalWidth += mUnderflowWidth;
                     trackWidth = false;
                 }
             } else {
-                totalWidth += getViewTotalMeasuredWidth(child) + spacing;
+                totalWidth += Math.round(
+                        (getViewTotalMeasuredWidth(child) + spacing) * visibleFraction);
             }
         }
         setMeasuredDimension(
@@ -320,14 +330,40 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     }
 
     public void setReplacedSlots(Set<String> slots) {
-        if (!mReplacedSlots.equals(slots)) {
+        if (!slots.isEmpty() && !mReplacedSlots.equals(slots)) {
             mReplacedSlots = slots;
             requestLayout();
         }
+        final float target = slots.isEmpty() ? 0f : 1f;
+        if (mReplacedFractionTarget == target) return;
+        mReplacedFractionTarget = target;
+        if (mReplacedAnimator != null) {
+            mReplacedAnimator.cancel();
+            mReplacedAnimator = null;
+        }
+        if (!isLaidOut() || !isShown() || !ValueAnimator.areAnimatorsEnabled()) {
+            mReplacedFraction = target;
+            requestLayout();
+            return;
+        }
+        mReplacedAnimator = ValueAnimator.ofFloat(mReplacedFraction, target);
+        mReplacedAnimator.setDuration(DuoTransition.DURATION_MS);
+        mReplacedAnimator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
+        mReplacedAnimator.addUpdateListener(animation -> {
+            mReplacedFraction = animation.getAnimatedFraction() == 1f
+                    ? target : (float) animation.getAnimatedValue();
+            mReplacedFractionChanged = true;
+            requestLayout();
+        });
+        mReplacedAnimator.start();
+    }
+
+    private float getVisibleFraction(String slot) {
+        return mReplacedSlots.contains(slot) ? 1f - mReplacedFraction : 1f;
     }
 
     private boolean isSlotHidden(String slot) {
-        return mIgnoredSlots.contains(slot) || mReplacedSlots.contains(slot);
+        return mIgnoredSlots.contains(slot) || getVisibleFraction(slot) == 0f;
     }
 
     /**
@@ -348,6 +384,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconDisplayable iconView = (StatusIconDisplayable) child;
             StatusIconState childState = getViewStateFromChild(child);
+            float visibleFraction = getVisibleFraction(iconView.getSlot());
+            if (visibleFraction < 1f) {
+                childState.setAlpha(visibleFraction * visibleFraction);
+            }
 
             if (!iconView.isIconVisible() || iconView.isIconBlocked()
                     || isSlotHidden(iconView.getSlot())) {
@@ -358,13 +398,13 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
 
             // Move translationX to the spot within StatusIconContainer's layout to add the view
             // without cutting off the child view.
-            translationX -= getViewTotalWidth(child);
+            translationX -= getViewTotalWidth(child) * visibleFraction;
             childState.visibleState = STATE_ICON;
             childState.setXTranslation(translationX);
             mLayoutStates.add(0, childState);
 
             // Shift translationX over by mIconSpacing for the next view.
-            translationX -= mIconSpacing;
+            translationX -= mIconSpacing * visibleFraction;
         }
 
         // Show either 1-MAX_ICONS icons, or (MAX_ICONS - 1) icons + overflow
@@ -423,10 +463,12 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconState vs = getViewStateFromChild(child);
             if (vs != null) {
+                vs.qsExpansionTransitioning |= mReplacedFractionChanged;
                 vs.applyToView(child);
                 vs.qsExpansionTransitioning = mQsExpansionTransitioning;
             }
         }
+        mReplacedFractionChanged = false;
     }
 
     private void resetViewStates() {

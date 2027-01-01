@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class DynamicIslandState(
+    val isShown: Boolean = false,
     val canShowCalls: Boolean = false,
     val canShowNotifications: Boolean = false,
     val callNotificationKeys: Set<String> = emptySet(),

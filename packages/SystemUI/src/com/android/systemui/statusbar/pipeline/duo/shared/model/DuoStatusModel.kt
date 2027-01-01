@@ -7,6 +7,11 @@ package com.android.systemui.statusbar.pipeline.duo.shared.model
 
 import kotlin.math.roundToInt
 
+object DuoTransition {
+    const val DURATION_MS = 250
+    const val HIDE_DELAY_MS = 300L
+}
+
 enum class DuoStyle(val settingValue: Int) {
     Ring(0),
     Pill(1);
@@ -14,6 +19,7 @@ enum class DuoStyle(val settingValue: Int) {
     companion object {
         const val SETTING_ENABLED = "status_bar_duo_icons"
         const val SETTING_STYLE = "status_bar_duo_style"
+        const val SETTING_LUNARIS_BAR_ONLY = "status_bar_duo_lunaris_bar_only"
 
         fun fromSetting(value: Int): DuoStyle =
             entries.firstOrNull { it.settingValue == value } ?: Ring

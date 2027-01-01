@@ -143,6 +143,7 @@ import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithEstimate
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos
 import com.android.systemui.statusbar.pipeline.mobile.ui.view.ModernStatusBarMobileView
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.QsMobileIconViewModelKairos
@@ -1341,29 +1342,35 @@ private fun AxBatteryInfo(
             modifier.miuiQsHeaderMotion()
         }
 
-    if (NewStatusBarIcons.isEnabled || viewModel.isDuoEnabled) {
-        val useDarkTheme = iconTint?.let { it.luminance() > 0.5f }
-        val staticAreaDark =
-            remember(useDarkTheme) {
-                useDarkTheme?.let { isDarkTheme -> IsAreaDark { isDarkTheme } }
-            }
-        BatteryWithEstimate(
-            viewModelFactory = viewModel.batteryViewModelFactory,
-            isDarkProvider = { staticAreaDark ?: viewModel.isShadeAreaDark },
-            showIcon = showIcon,
-            showEstimate = useExpandedFormat,
-            textColor = textColor,
-            modifier = batteryModifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
-        )
-    } else {
-        AxBatteryIconLegacy(
-            createBatteryMeterViewController = viewModel.createBatteryMeterViewController,
-            useExpandedFormat = useExpandedFormat,
-            modifier = batteryModifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
-            isHighlighted = isHighlighted,
-            foregroundColor = iconTint,
-            backgroundColor = iconBackgroundColor,
-        )
+    DuoStatusTransition(
+        duo = if (NewStatusBarIcons.isEnabled) null else viewModel.duoStatus,
+        modifier = batteryModifier,
+    ) { duo ->
+        if (NewStatusBarIcons.isEnabled || duo != null) {
+            val useDarkTheme = iconTint?.let { it.luminance() > 0.5f }
+            val staticAreaDark =
+                remember(useDarkTheme) {
+                    useDarkTheme?.let { isDarkTheme -> IsAreaDark { isDarkTheme } }
+                }
+            BatteryWithEstimate(
+                viewModelFactory = viewModel.batteryViewModelFactory,
+                isDarkProvider = { staticAreaDark ?: viewModel.isShadeAreaDark },
+                showIcon = showIcon,
+                showEstimate = useExpandedFormat,
+                textColor = textColor,
+                modifier = Modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
+                pinnedDuo = duo,
+            )
+        } else {
+            AxBatteryIconLegacy(
+                createBatteryMeterViewController = viewModel.createBatteryMeterViewController,
+                useExpandedFormat = useExpandedFormat,
+                modifier = Modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
+                isHighlighted = isHighlighted,
+                foregroundColor = iconTint,
+                backgroundColor = iconBackgroundColor,
+            )
+        }
     }
 }
 

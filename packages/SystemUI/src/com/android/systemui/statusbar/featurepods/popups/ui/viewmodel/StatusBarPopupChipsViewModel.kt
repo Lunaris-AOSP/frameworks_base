@@ -423,6 +423,7 @@ constructor(
     internal val dynamicIslandState: DynamicIslandState
         get() =
             DynamicIslandState(
+                isShown = availablePopupChips.isNotEmpty(),
                 canShowCalls =
                     isDynamicIslandEnabled &&
                         isCallsEnabled &&

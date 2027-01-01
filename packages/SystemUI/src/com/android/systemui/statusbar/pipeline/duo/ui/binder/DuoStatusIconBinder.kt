@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.isVisible
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.battery.BatteryMeterView
@@ -18,8 +17,9 @@ import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.statusbar.phone.StatusIconContainer
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
-import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithPercent
+import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithPercentContent
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import kotlinx.coroutines.flow.Flow
 
@@ -51,30 +51,29 @@ object DuoStatusIconBinder {
         isAreaDark: @Composable () -> IsAreaDark,
     ): View {
         val duoView = ComposeView(battery.context)
-        duoView.isVisible = false
         duoView.setContent {
-            val isEnabled by viewModel.isEnabled.collectAsStateWithLifecycle(false)
-            if (isEnabled) {
-                PlatformTheme {
-                    val batteryViewModel =
-                        rememberViewModel(traceName = "DuoStatusIcon") {
-                            batteryViewModelFactory.create()
-                        }
-                    val isDark = isAreaDark()
-                    BatteryWithPercent(
-                        viewModel = batteryViewModel,
-                        isDarkProvider = { isDark },
-                        showPercent = batteryViewModel.isBatteryPercentSettingEnabled,
-                    )
+            val status by viewModel.status.collectAsStateWithLifecycle()
+            DuoStatusTransition(duo = status) { duo ->
+                if (duo != null) {
+                    PlatformTheme {
+                        val batteryViewModel =
+                            rememberViewModel(traceName = "DuoStatusIcon") {
+                                batteryViewModelFactory.create()
+                            }
+                        val isDark = isAreaDark()
+                        BatteryWithPercentContent(
+                            viewModel = batteryViewModel,
+                            duo = duo,
+                            isDarkProvider = { isDark },
+                            showPercent = batteryViewModel.isBatteryPercentSettingEnabled,
+                        )
+                    }
                 }
             }
         }
         (battery.parent as ViewGroup).apply { addView(duoView, indexOfChild(battery) + 1) }
         duoView.repeatWhenAttached {
-            viewModel.isEnabled.collect { isEnabled ->
-                duoView.isVisible = isEnabled
-                battery.setReplaced(isEnabled)
-            }
+            viewModel.isEnabled.collect { isEnabled -> battery.setReplaced(isEnabled) }
         }
         return duoView
     }

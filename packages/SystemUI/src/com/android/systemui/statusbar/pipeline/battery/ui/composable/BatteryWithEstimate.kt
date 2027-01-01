@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
 import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 
 @Composable
 fun BatteryWithEstimate(
@@ -41,6 +43,7 @@ fun BatteryWithEstimate(
     showEstimate: Boolean,
     modifier: Modifier = Modifier,
     showIcon: Boolean = true,
+    pinnedDuo: DuoStatusModel? = null,
 ) {
     val viewModel =
         rememberViewModel(traceName = "BatteryWithEstimate") { viewModelFactory.create() }
@@ -56,15 +59,16 @@ fun BatteryWithEstimate(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showIcon) {
-            val duo = viewModel.duoStatus
-            if (duo != null) {
-                DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
-            } else {
-                UnifiedBattery(
-                    viewModel = viewModel,
-                    isDarkProvider = isDarkProvider,
-                    modifier = Modifier.height(batteryHeight).align(Alignment.CenterVertically),
-                )
+            DuoStatusTransition(duo = pinnedDuo ?: viewModel.duoStatus) { duo ->
+                if (duo != null) {
+                    DuoStatusIcon(viewModel = viewModel, duo = duo, isDarkProvider = isDarkProvider)
+                } else {
+                    UnifiedBattery(
+                        viewModel = viewModel,
+                        isDarkProvider = isDarkProvider,
+                        modifier = Modifier.height(batteryHeight),
+                    )
+                }
             }
         }
         if (showEstimate) {

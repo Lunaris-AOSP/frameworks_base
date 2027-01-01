@@ -97,6 +97,7 @@ import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithEstimate
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos
 import com.android.systemui.statusbar.pipeline.mobile.ui.view.ModernShadeCarrierGroupMobileView
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModelKairosComposeWrapper
@@ -587,22 +588,28 @@ private fun BatteryInfo(
     isHighlighted: Boolean = false,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    if (NewStatusBarIcons.isEnabled || viewModel.isDuoEnabled) {
-        BatteryWithEstimate(
-            viewModelFactory = viewModel.batteryViewModelFactory,
-            isDarkProvider = { viewModel.isShadeAreaDark },
-            showIcon = showIcon,
-            showEstimate = useExpandedFormat,
-            textColor = textColor,
-            modifier = modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
-        )
-    } else {
-        BatteryIconLegacy(
-            createBatteryMeterViewController = viewModel.createBatteryMeterViewController,
-            useExpandedFormat = useExpandedFormat,
-            modifier = modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTagLegacy),
-            isHighlighted = isHighlighted,
-        )
+    DuoStatusTransition(
+        duo = if (NewStatusBarIcons.isEnabled) null else viewModel.duoStatus,
+        modifier = modifier,
+    ) { duo ->
+        if (NewStatusBarIcons.isEnabled || duo != null) {
+            BatteryWithEstimate(
+                viewModelFactory = viewModel.batteryViewModelFactory,
+                isDarkProvider = { viewModel.isShadeAreaDark },
+                showIcon = showIcon,
+                showEstimate = useExpandedFormat,
+                textColor = textColor,
+                modifier = Modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTag),
+                pinnedDuo = duo,
+            )
+        } else {
+            BatteryIconLegacy(
+                createBatteryMeterViewController = viewModel.createBatteryMeterViewController,
+                useExpandedFormat = useExpandedFormat,
+                modifier = Modifier.sysuiResTag(ShadeHeader.TestTags.BatteryTestTagLegacy),
+                isHighlighted = isHighlighted,
+            )
+        }
     }
 }
 

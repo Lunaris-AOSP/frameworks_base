@@ -50,6 +50,7 @@ import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.phone.domain.interactor.ShadeDarkIconInteractor
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
 import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModel
@@ -92,12 +93,8 @@ constructor(
 
     private val hydrator = Hydrator("ShadeHeaderViewModel.hydrator")
 
-    val isDuoEnabled: Boolean by
-        hydrator.hydratedStateOf(
-            traceName = "isDuoEnabled",
-            initialValue = duoStatusViewModel.status.value != null,
-            source = duoStatusViewModel.isEnabled,
-        )
+    val duoStatus: DuoStatusModel? by
+        hydrator.hydratedStateOf(traceName = "duoStatus", source = duoStatusViewModel.status)
 
     val duoReplacedSlots: Set<String> by
         hydrator.hydratedStateOf(
