@@ -123,6 +123,8 @@ internal object IosColors {
     val Pink = Color(0xFFFF375F)
     val Purple = Color(0xFFBF5AF2)
     val Yellow = Color(0xFFFFD60A)
+    val GlassElevated = Color(0x991C1C1E)
+    val GlassNeutral = Color(0xA62C2C2E)
 }
 
 @Composable
@@ -131,18 +133,21 @@ internal fun iosPrimaryText(): Color = LocalLunarisBarColors.current.content
 @Composable
 internal fun iosSecondaryText(): Color {
     val colors = LocalLunarisBarColors.current
+    if (colors.glass) return colors.content.copy(alpha = 0.8f)
     return if (colors.dark) IosColors.SecondaryText else colors.content.copy(alpha = 0.62f)
 }
 
 @Composable
 internal fun iosNeutralContainer(): Color {
     val colors = LocalLunarisBarColors.current
+    if (colors.glass) return IosColors.GlassNeutral
     return if (colors.dark) IosColors.NeutralCircle else colors.content.copy(alpha = 0.10f)
 }
 
 @Composable
 internal fun iosElevatedContainer(): Color {
     val colors = LocalLunarisBarColors.current
+    if (colors.glass) return IosColors.GlassElevated
     return if (colors.dark) IosColors.SurfaceElevated else colors.content.copy(alpha = 0.08f)
 }
 

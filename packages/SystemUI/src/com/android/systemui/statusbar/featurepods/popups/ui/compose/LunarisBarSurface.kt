@@ -44,7 +44,10 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentMo
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import kotlin.math.min
 
-internal data class LunarisBarSquircle(val radius: Dp) : Shape {
+internal data class LunarisBarSquircle(val radius: Dp) : LunarisBarGlassShape {
+    override fun glassRadius(size: Size, density: Density): Float =
+        lunarisBarGlassRadius(with(density) { radius.toPx() }, 0f)
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
@@ -188,6 +191,7 @@ internal fun LunarisBarSurface(
         if (resting) colors.miniSurface.copy(alpha = settings.collapsedOpacity)
         else if (mini) colors.miniSurface else colors.surface
     val foreground = if (mini) colors.miniContent else colors.content
+    val glass = !mini && settings.isDepthGlass
     val blur = !mini && settings.isCapsuleBlur
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
     val restBlend = restingProgress?.coerceIn(0f, 1f)?.takeIf { resting && mini }
@@ -200,7 +204,7 @@ internal fun LunarisBarSurface(
         modifier = modifier,
         shape = shape,
         color =
-            if (background != null || blur) Color.Transparent
+            if (background != null || blur || glass) Color.Transparent
             else if (restBlend != null)
                 lerp(
                     colors.miniSurface,
@@ -210,10 +214,12 @@ internal fun LunarisBarSurface(
             else if (resting && settings.collapsedBorder > 0) Color.Transparent else surfaceColor,
         contentColor = foreground,
         shadowElevation =
-            if (restBlend != null) minOf(elevation, 4.dp) * (1f - restBlend)
+            if (glass) 0.dp
+            else if (restBlend != null) minOf(elevation, 4.dp) * (1f - restBlend)
             else if (resting) 0.dp else if (mini) minOf(elevation, 4.dp) else elevation,
         border =
-            if (blendedBorder != null && blendedBorder > 0f)
+            if (glass) null
+            else if (blendedBorder != null && blendedBorder > 0f)
                 BorderStroke(blendedBorder.dp, lerp(colors.outline, surfaceColor, restBlend!!))
             else if (restBlend != null) null
             else if (resting && settings.collapsedBorder > 0)
@@ -223,7 +229,12 @@ internal fun LunarisBarSurface(
             else null,
     ) {
         Box(propagateMinConstraints = true) {
-            if (background != null) {
+            if (glass) {
+                Box(
+                    Modifier.matchParentSize()
+                        .lunarisBarDepthGlass({ lunarisBarGlassRadius(shape) })
+                )
+            } else if (background != null) {
                 background()
             } else if (blur) {
                 PopupBlurBackground(

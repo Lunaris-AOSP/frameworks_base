@@ -69,6 +69,7 @@ internal data class LunarisBarColors(
     val accent: Color = Color(0xFFD0BCFF),
     val outline: Color = content.copy(alpha = 0.2f),
     val dark: Boolean = true,
+    val glass: Boolean = false,
 )
 
 internal data class LunarisBarDynamicSchemes(val light: ColorScheme, val dark: ColorScheme)

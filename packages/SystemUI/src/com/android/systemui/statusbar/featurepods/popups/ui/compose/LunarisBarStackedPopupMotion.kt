@@ -418,7 +418,11 @@ internal fun LunarisBarStackedPopupMotion(
                             ) {
                                 lunarisBarExpandedShape(settings, chip.popupContent, chip.chipId)
                             }
-                        LunarisBarContentTheme(chip.popupContent, chip.chipId) {
+                        LunarisBarContentTheme(
+                            chip.popupContent,
+                            chip.chipId,
+                            isExpandedCard = true,
+                        ) {
                             StackedCard(
                                 motion = card,
                                 originInColumn = originInColumn,

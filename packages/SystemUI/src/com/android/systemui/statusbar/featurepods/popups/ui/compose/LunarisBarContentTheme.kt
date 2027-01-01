@@ -50,6 +50,7 @@ private data class ResolvedContentTheme(
 internal fun LunarisBarContentTheme(
     model: PopupContentModel,
     chipId: PopupChipId? = null,
+    isExpandedCard: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val state = LocalLunarisBarState.current
@@ -101,8 +102,11 @@ internal fun LunarisBarContentTheme(
             artworkColor,
             baseColorScheme,
             dynamicSchemes,
+            isExpandedCard,
         ) {
             val baseSettings = state.settings
+            val glass = isExpandedCard && baseSettings.isDepthGlass
+            val darkSurface = glass || inherited.dark
             val suffix = if (inherited.dark) "night" else "day"
             val overrides = HashMap<String, Any>()
             if (hasMedia) {
@@ -357,7 +361,10 @@ internal fun LunarisBarContentTheme(
                         if (surface.luminance() > 0.45f) Color(0xFF191919) else Color(0xFFF5F5F5)
                 }
             val expanded =
-                if (hasMedia && settings.enabled("media_artwork_colors", false) && cover != null)
+                if (glass) Color.Black to Color.White
+                else if (
+                    hasMedia && settings.enabled("media_artwork_colors", false) && cover != null
+                )
                     cover
                 else if (palette >= 0) selected else inherited.surface to inherited.content
             val mini =
@@ -371,7 +378,8 @@ internal fun LunarisBarContentTheme(
                 else inherited.miniSurface to inherited.miniContent
             val colors =
                 inherited.copy(
-                    surface = expanded.first.copy(alpha = inherited.surface.alpha),
+                    surface =
+                        expanded.first.copy(alpha = if (glass) 1f else inherited.surface.alpha),
                     content = expanded.second,
                     miniSurface = mini.first.copy(alpha = inherited.miniSurface.alpha),
                     miniContent = mini.second,
@@ -383,7 +391,7 @@ internal fun LunarisBarContentTheme(
                         )
                             lerp(
                                 artworkColor!!,
-                                if (inherited.dark) Color.White else Color.Black,
+                                if (darkSurface) Color.White else Color.Black,
                                 0.35f,
                             )
                         else if (hasMedia && settings.integer("media_palette", 4, 0, 20) == 6)
@@ -395,8 +403,14 @@ internal fun LunarisBarContentTheme(
                                     Int.MAX_VALUE,
                                 )
                             )
-                        else if (palette >= 0) selected.second else inherited.accent,
-                    outline = expanded.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
+                        else if (
+                            palette >= 0 && (!glass || selected.second.luminance() > 0.45f)
+                        )
+                            selected.second
+                        else if (glass) dynamicSchemes.dark.primary
+                        else inherited.accent,
+                    outline = expanded.second.copy(alpha = if (darkSurface) 0.22f else 0.14f),
+                    glass = glass,
                 )
             val scheme =
                 baseColorScheme.copy(

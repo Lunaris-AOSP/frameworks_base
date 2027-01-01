@@ -135,6 +135,7 @@ internal fun LunarisBarCompactMediaPopup(
     val morphGlow =
         morph && settings.morphMediaStyle == LunarisBarSettings.MORPH_MEDIA_STYLE_GLOW
     val styled = !morph && !state.alternativeMedia
+    val mediaBackground = if (settings.isDepthGlass) 0 else settings.mediaBackground
     val artShape =
         if (styled) lunarisBarIconShape(settings.artworkShape)
         else RoundedCornerShape(12.dp)
@@ -155,13 +156,13 @@ internal fun LunarisBarCompactMediaPopup(
                 fallbackColor = if (darkSurface) Color.White else colors.accent,
                 modifier = Modifier.matchParentSize(),
             )
-        } else if (styled && artwork != null && settings.mediaBackground in 1..2) {
+        } else if (styled && artwork != null && mediaBackground in 1..2) {
             AndroidView(
                 factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
                 update = { it.setImageDrawable(artwork) },
                 modifier =
                     Modifier.matchParentSize()
-                        .then(if (settings.mediaBackground == 2) Modifier.blur(20.dp) else Modifier),
+                        .then(if (mediaBackground == 2) Modifier.blur(20.dp) else Modifier),
             )
             Box(
                 Modifier.matchParentSize()
@@ -174,7 +175,7 @@ internal fun LunarisBarCompactMediaPopup(
                         )
                     )
             )
-        } else if (styled && settings.mediaBackground in 3..4) {
+        } else if (styled && mediaBackground in 3..4) {
             Box(
                 Modifier.matchParentSize()
                     .background(

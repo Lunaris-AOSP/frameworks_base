@@ -182,7 +182,10 @@ internal val LocalLunarisBarOriginalPopupState = compositionLocalOf {
 }
 
 internal data class LunarisBarOriginalShape(private val radius: Dp, private val roundness: Float) :
-    Shape {
+    LunarisBarGlassShape {
+    override fun glassRadius(size: Size, density: Density): Float =
+        lunarisBarGlassRadius(with(density) { radius.toPx() }, roundness)
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,

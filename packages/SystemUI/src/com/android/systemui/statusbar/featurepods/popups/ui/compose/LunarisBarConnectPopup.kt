@@ -288,6 +288,7 @@ internal fun LunarisBarConnectPopup(
         secondaryBounds = Rect.Zero,
     )
 
+    val glass = LocalLunarisBarState.current.settings.isDepthGlass
     val description =
         listOf(content.title, content.text).filter { it.isNotBlank() }.distinct().joinToString(": ")
     Box(
@@ -322,9 +323,17 @@ internal fun LunarisBarConnectPopup(
                         alpha = motion.surfaceAlpha.value
                         shape = ConnectSurfaceShape(motion.frame(geometry), ExpandedRadius.toPx())
                         clip = true
-                        shadowElevation = 10.dp.toPx() * motion.height.value.coerceIn(0f, 1f)
+                        shadowElevation =
+                            if (glass) 0f
+                            else 10.dp.toPx() * motion.height.value.coerceIn(0f, 1f)
                     }
-                    .background(Color.Black),
+                    .then(
+                        if (glass)
+                            Modifier.lunarisBarDepthGlass({ ExpandedRadius.toPx() }) {
+                                motion.geometry?.let { motion.frame(it) } ?: Rect.Zero
+                            }
+                        else Modifier.background(Color.Black)
+                    ),
         ) {
             if (artwork != null) {
                 Image(

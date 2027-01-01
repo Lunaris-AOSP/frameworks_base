@@ -74,6 +74,8 @@ import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
 import com.android.systemui.media.controls.ui.view.WaveformSeekBar
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.media.shared.model.MediaControlChipModel
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.LocalLunarisBarColors
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.iosNeutralContainer
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.islandPopupRow
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.PopupSurface
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.pressScale
@@ -166,6 +168,9 @@ fun MediaControlPopup(
                 )
             }
 
+            val buttonContainer =
+                if (LocalLunarisBarColors.current.glass) iosNeutralContainer()
+                else LocalContentColor.current.copy(alpha = 0.11f)
             Row(
                 modifier = Modifier.islandPopupRow(2).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
@@ -174,7 +179,7 @@ fun MediaControlPopup(
                 MediaActionButton(
                     action = model.previousAction,
                     iconOverrideId = R.drawable.ic_skip_previous_filled,
-                    containerColor = LocalContentColor.current.copy(alpha = 0.11f),
+                    containerColor = buttonContainer,
                     iconTint = LocalContentColor.current,
                     buttonSize = 52.dp,
                 )
@@ -189,7 +194,7 @@ fun MediaControlPopup(
                 MediaActionButton(
                     action = model.nextAction,
                     iconOverrideId = R.drawable.ic_skip_next_filled,
-                    containerColor = LocalContentColor.current.copy(alpha = 0.11f),
+                    containerColor = buttonContainer,
                     iconTint = LocalContentColor.current,
                     buttonSize = 52.dp,
                 )

@@ -95,7 +95,7 @@ fun StatusBarPopup(
     isInterrupted: Boolean = false,
     mainSlotBounds: () -> Rect? = { chipBoundsInScreen },
 ) {
-    LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
+    LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId, isExpandedCard = true) {
         LunarisBarPopupWindow(
             viewModel,
             isVisible,

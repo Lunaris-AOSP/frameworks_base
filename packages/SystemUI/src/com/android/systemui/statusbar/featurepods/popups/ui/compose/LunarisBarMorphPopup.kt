@@ -495,22 +495,33 @@ private data class LunarisBarMorphShape(
     private val targetRadius: Float,
     private val originRoundness: Float,
     private val targetRoundness: Float,
-) : Shape {
+) : LunarisBarGlassShape {
+    private fun fraction(size: Size): Float {
+        val distance = targetHeight - originHeight
+        return if (abs(distance) < 1f) 1f
+        else ((size.height - originHeight) / distance).coerceIn(0f, 1f)
+    }
+
+    private fun radius(size: Size, fraction: Float): Float =
+        (originRadius + (targetRadius - originRadius) * fraction)
+            .coerceIn(0f, size.minDimension / 2f)
+
+    private fun roundness(fraction: Float): Float =
+        originRoundness + (targetRoundness - originRoundness) * (fraction * 4f).coerceAtMost(1f)
+
+    override fun glassRadius(size: Size, density: Density): Float {
+        val fraction = fraction(size)
+        return lunarisBarGlassRadius(radius(size, fraction), roundness(fraction))
+    }
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
-        val distance = targetHeight - originHeight
-        val fraction =
-            if (abs(distance) < 1f) 1f
-            else ((size.height - originHeight) / distance).coerceIn(0f, 1f)
-        val radius =
-            (originRadius + (targetRadius - originRadius) * fraction)
-                .coerceIn(0f, size.minDimension / 2f)
-        val roundness =
-            originRoundness +
-                (targetRoundness - originRoundness) * (fraction * 4f).coerceAtMost(1f)
+        val fraction = fraction(size)
+        val radius = radius(size, fraction)
+        val roundness = roundness(fraction)
         if (roundness >= 0.999f) {
             return Outline.Rounded(
                 RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius))

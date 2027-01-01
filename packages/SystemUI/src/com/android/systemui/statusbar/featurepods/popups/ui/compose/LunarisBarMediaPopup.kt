@@ -112,9 +112,10 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
             delay(200)
         } while (true)
     }
+    val mediaBackground = if (settings.isDepthGlass) 0 else settings.mediaBackground
     var wavePhase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(settings.mediaBackground, settings.isReducedMotion, model.isPlaying) {
-        if (settings.mediaBackground != 3 || settings.isReducedMotion || !model.isPlaying)
+    LaunchedEffect(mediaBackground, settings.isReducedMotion, model.isPlaying) {
+        if (mediaBackground != 3 || settings.isReducedMotion || !model.isPlaying)
             return@LaunchedEffect
         var previous = 0L
         while (true) withFrameNanos { now ->
@@ -138,7 +139,7 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
                 origin = DpOffset(48.dp, 48.dp),
             )
     ) {
-        when (settings.mediaBackground) {
+        when (mediaBackground) {
             1,
             2 ->
                 if (artwork != null) {
@@ -150,7 +151,7 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
                         modifier =
                             Modifier.matchParentSize()
                                 .then(
-                                    if (settings.mediaBackground == 2) Modifier.blur(24.dp)
+                                    if (mediaBackground == 2) Modifier.blur(24.dp)
                                     else Modifier
                                 ),
                     )
@@ -172,7 +173,7 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
                 val secondary = MaterialTheme.colorScheme.tertiaryContainer
                 Canvas(Modifier.matchParentSize()) {
                     drawRect(Brush.linearGradient(listOf(primary, secondary)))
-                    if (settings.mediaBackground == 3) {
+                    if (mediaBackground == 3) {
                         for (layer in 0..2) {
                             val path =
                                 Path().apply {
