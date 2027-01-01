@@ -27,6 +27,7 @@ import com.android.systemui.screencapture.common.shared.model.ScreenCaptureUiPar
 import com.android.systemui.screencapture.common.ui.viewmodel.DrawableLoaderViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.DrawableLoaderViewModelImpl
 import com.android.systemui.screencapture.domain.interactor.ScreenCaptureUiInteractor
+import com.android.systemui.screenrecord.RecordingEditIntent
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -50,22 +51,13 @@ constructor(
     }
 
     fun edit() {
-        startVideoActivity(
-            action = Intent.ACTION_EDIT,
-            label = context.getString(R.string.screen_record_edit),
-        )
+        activityStarter.startActivity(RecordingEditIntent.create(context, videoUri), true)
     }
 
     fun share() {
-        startVideoActivity(
-            action = Intent.ACTION_SEND,
-            label = context.getString(R.string.screenrecord_share_label),
-        )
-    }
-
-    private fun startVideoActivity(action: String, label: String) {
+        val label = context.getString(R.string.screenrecord_share_label)
         val intent =
-            Intent(action)
+            Intent(Intent.ACTION_SEND)
                 .setDataAndType(videoUri, MIME_TYPE)
                 .putExtra(Intent.EXTRA_STREAM, videoUri)
 

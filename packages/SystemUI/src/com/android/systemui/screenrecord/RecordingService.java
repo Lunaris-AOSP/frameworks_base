@@ -732,8 +732,18 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                 .build();
 
+        Notification.Action editAction = null;
         Notification.Action deleteAction = null;
         if (uri != null) {
+            editAction = new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_screenrecord),
+                    getResources().getString(R.string.screen_record_edit),
+                    PendingIntent.getActivity(
+                            this,
+                            mNotificationId,
+                            RecordingEditIntent.create(this, uri),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                    .build();
             deleteAction = new Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_screenrecord),
                     getResources().getString(R.string.screenrecord_delete_label),
@@ -758,8 +768,8 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
                         viewIntent,
                         PendingIntent.FLAG_IMMUTABLE))
                 .addAction(shareAction);
-        if (deleteAction != null) {
-            builder.addAction(deleteAction);
+        if (uri != null) {
+            builder.addAction(editAction).addAction(deleteAction);
         }
         builder.setAutoCancel(true)
                 .setGroup(GROUP_KEY_SAVED)
