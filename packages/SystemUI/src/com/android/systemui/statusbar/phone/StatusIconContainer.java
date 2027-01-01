@@ -31,6 +31,7 @@ import android.graphics.Paint;
 import android.graphics.Paint.Style;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.util.MathUtils;
 import android.view.View;
 
 import com.android.app.animation.Interpolators;
@@ -85,6 +86,11 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     private float mReplacedFractionTarget;
     private boolean mReplacedFractionChanged;
     @Nullable private ValueAnimator mReplacedAnimator;
+    private int mAvailableWidth = Integer.MAX_VALUE;
+    private int mDefaultWidth;
+    private int mReplacedWidth;
+    private boolean mDefaultNeedsUnderflow;
+    private boolean mReplacedNeedsUnderflow;
 
     private Configuration mConfiguration;
 
@@ -141,7 +147,12 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         }
 
         resetViewStates();
-        calculateIconTranslations();
+        if (isReplacing()) {
+            calculateReplacingTranslations();
+        } else {
+            calculateIconTranslations(getWidth(), true);
+        }
+        mirrorIconTranslations();
         applyIconStates();
     }
 
@@ -177,37 +188,69 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             }
         }
 
-        int visibleCount = mMeasureViews.size();
+        // Measure all children so that they report the correct width
+        int childWidthSpec = MeasureSpec.makeMeasureSpec(specWidth, MeasureSpec.UNSPECIFIED);
+        for (int i = 0; i < mMeasureViews.size(); i++) {
+            measureChild(mMeasureViews.get(i), childWidthSpec, heightMeasureSpec);
+        }
+        if (widthMode != MeasureSpec.EXACTLY) {
+            mAvailableWidth = widthMode == MeasureSpec.AT_MOST ? specWidth : Integer.MAX_VALUE;
+        }
+        setMeasuredDimension(
+                isReplacing()
+                        ? getReplacingMeasuredWidth(widthMode, specWidth)
+                        : getMeasuredWidth(widthMode, specWidth, getTotalWidth(true)),
+                getMeasuredHeight(heightMeasureSpec, mMeasureViews));
+    }
+
+    private int getTotalWidth(boolean includeReplaced) {
+        int visibleCount = 0;
+        for (int i = 0; i < mMeasureViews.size(); i++) {
+            if (includeReplaced || !isSlotReplaced(mMeasureViews.get(i))) visibleCount++;
+        }
         int maxVisible = visibleCount <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
         int totalWidth = mPaddingLeft + mPaddingRight;
         boolean trackWidth = true;
 
-        // Measure all children so that they report the correct width
-        int childWidthSpec = MeasureSpec.makeMeasureSpec(specWidth, MeasureSpec.UNSPECIFIED);
         mNeedsUnderflow = mShouldRestrictIcons && visibleCount > MAX_ICONS;
-        for (int i = 0; i < visibleCount; i++) {
+        int i = 0;
+        for (int index = mMeasureViews.size() - 1; index >= 0; index--) {
             // Walking backwards
-            View child = mMeasureViews.get(visibleCount - i - 1);
-            measureChild(child, childWidthSpec, heightMeasureSpec);
-            float visibleFraction = getVisibleFraction(((StatusIconDisplayable) child).getSlot());
+            View child = mMeasureViews.get(index);
+            if (!includeReplaced && isSlotReplaced(child)) continue;
             int spacing = i == visibleCount - 1 ? 0 : mIconSpacing;
             if (mShouldRestrictIcons) {
                 if (i < maxVisible && trackWidth) {
-                    totalWidth += Math.round(
-                            (getViewTotalMeasuredWidth(child) + spacing) * visibleFraction);
+                    totalWidth += getViewTotalMeasuredWidth(child) + spacing;
                 } else if (trackWidth) {
                     // We've hit the icon limit; add space for dots
                     totalWidth += mUnderflowWidth;
                     trackWidth = false;
                 }
             } else {
-                totalWidth += Math.round(
-                        (getViewTotalMeasuredWidth(child) + spacing) * visibleFraction);
+                totalWidth += getViewTotalMeasuredWidth(child) + spacing;
             }
+            i++;
         }
-        setMeasuredDimension(
-                getMeasuredWidth(widthMode, specWidth, totalWidth),
-                getMeasuredHeight(heightMeasureSpec, mMeasureViews));
+        return totalWidth;
+    }
+
+    private int getReplacingMeasuredWidth(int widthMode, int specWidth) {
+        final int defaultTotalWidth = getTotalWidth(true);
+        mDefaultNeedsUnderflow = mNeedsUnderflow;
+        final int replacedTotalWidth = getTotalWidth(false);
+        mReplacedNeedsUnderflow = mNeedsUnderflow;
+        mDefaultWidth = Math.min(defaultTotalWidth, mAvailableWidth);
+        mReplacedWidth = Math.min(replacedTotalWidth, mAvailableWidth);
+        int width = Math.round(MathUtils.lerp(mDefaultWidth, mReplacedWidth, mReplacedFraction));
+        if (widthMode == MeasureSpec.EXACTLY) {
+            mDefaultWidth += specWidth - width;
+            mReplacedWidth += specWidth - width;
+            width = specWidth;
+        }
+        mDefaultNeedsUnderflow |= mDefaultWidth < defaultTotalWidth;
+        mReplacedNeedsUnderflow |= mReplacedWidth < replacedTotalWidth;
+        return width;
     }
 
     private int getMeasuredHeight(int heightMeasureSpec, List<View> measuredChildren) {
@@ -358,20 +401,24 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         mReplacedAnimator.start();
     }
 
-    private float getVisibleFraction(String slot) {
-        return mReplacedSlots.contains(slot) ? 1f - mReplacedFraction : 1f;
+    private boolean isReplacing() {
+        return mReplacedFraction > 0f && mReplacedFraction < 1f;
+    }
+
+    private boolean isSlotReplaced(View child) {
+        return mReplacedSlots.contains(((StatusIconDisplayable) child).getSlot());
     }
 
     private boolean isSlotHidden(String slot) {
-        return mIgnoredSlots.contains(slot) || getVisibleFraction(slot) == 0f;
+        return mIgnoredSlots.contains(slot)
+                || (mReplacedFraction == 1f && mReplacedSlots.contains(slot));
     }
 
     /**
      * Layout is happening from end -> start
      */
-    private void calculateIconTranslations() {
+    private void calculateIconTranslations(float width, boolean includeReplaced) {
         mLayoutStates.clear();
-        float width = getWidth();
         float translationX = width - getPaddingEnd();
         float contentStart = getPaddingStart();
         int childCount = getChildCount();
@@ -384,9 +431,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconDisplayable iconView = (StatusIconDisplayable) child;
             StatusIconState childState = getViewStateFromChild(child);
-            float visibleFraction = getVisibleFraction(iconView.getSlot());
-            if (visibleFraction < 1f) {
-                childState.setAlpha(visibleFraction * visibleFraction);
+            if (mReplacedFraction == 1f && isSlotReplaced(child)) {
+                childState.setAlpha(0f);
             }
 
             if (!iconView.isIconVisible() || iconView.isIconBlocked()
@@ -395,16 +441,21 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                 if (DEBUG) Log.d(TAG, "skipping child (" + iconView.getSlot() + ") not visible");
                 continue;
             }
+            if (!includeReplaced && isSlotReplaced(child)) {
+                childState.visibleState = STATE_HIDDEN;
+                childState.setXTranslation(translationX);
+                continue;
+            }
 
             // Move translationX to the spot within StatusIconContainer's layout to add the view
             // without cutting off the child view.
-            translationX -= getViewTotalWidth(child) * visibleFraction;
+            translationX -= getViewTotalWidth(child);
             childState.visibleState = STATE_ICON;
             childState.setXTranslation(translationX);
             mLayoutStates.add(0, childState);
 
             // Shift translationX over by mIconSpacing for the next view.
-            translationX -= mIconSpacing * visibleFraction;
+            translationX -= mIconSpacing;
         }
 
         // Show either 1-MAX_ICONS icons, or (MAX_ICONS - 1) icons + overflow
@@ -447,10 +498,58 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                 }
             }
         }
+    }
 
+    private float getDotEndOffset(float width) {
+        return width - (mUnderflowStart + mUnderflowWidth - mIconDotFrameWidth);
+    }
+
+    private void calculateReplacingTranslations() {
+        final int childCount = getChildCount();
+        mNeedsUnderflow = mDefaultNeedsUnderflow;
+        calculateIconTranslations(mDefaultWidth, true);
+        final float defaultDotEndOffset = getDotEndOffset(mDefaultWidth);
+        for (int i = 0; i < childCount; i++) {
+            StatusIconState state = getViewStateFromChild(getChildAt(i));
+            state.defaultVisibleState = state.visibleState;
+            state.defaultEndOffset = mDefaultWidth - state.getXTranslation();
+        }
+
+        mNeedsUnderflow = mReplacedNeedsUnderflow;
+        calculateIconTranslations(mReplacedWidth, false);
+        final float replacedDotEndOffset = getDotEndOffset(mReplacedWidth);
+        final float visibleFraction = 1f - mReplacedFraction;
+        for (int i = 0; i < childCount; i++) {
+            View child = getChildAt(i);
+            StatusIconState state = getViewStateFromChild(child);
+            final int defaultState = state.defaultVisibleState;
+            final int replacedState = state.visibleState;
+            if (defaultState == STATE_HIDDEN && replacedState == STATE_HIDDEN) continue;
+
+            final float defaultEndOffset =
+                    defaultState == STATE_HIDDEN ? defaultDotEndOffset : state.defaultEndOffset;
+            final float replacedEndOffset =
+                    replacedState == STATE_HIDDEN && !isSlotReplaced(child)
+                            ? replacedDotEndOffset : mReplacedWidth - state.getXTranslation();
+            state.setXTranslation(getWidth()
+                    - MathUtils.lerp(defaultEndOffset, replacedEndOffset, mReplacedFraction));
+            if (replacedState == STATE_HIDDEN) {
+                state.visibleState = defaultState;
+                state.setAlpha(visibleFraction * visibleFraction);
+            } else if (defaultState == STATE_HIDDEN) {
+                state.setAlpha(mReplacedFraction * mReplacedFraction);
+            } else if (defaultState != replacedState) {
+                state.visibleState = mReplacedFraction < 0.5f ? defaultState : replacedState;
+                state.setAlpha(Math.abs(visibleFraction - mReplacedFraction));
+            }
+        }
+    }
+
+    private void mirrorIconTranslations() {
         // Stole this from NotificationIconContainer. Not optimal but keeps the layout logic clean
         if (isLayoutRtl()) {
-            for (int i = 0; i < childCount; i++) {
+            final float width = getWidth();
+            for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);
                 StatusIconState state = getViewStateFromChild(child);
                 state.setXTranslation(width - state.getXTranslation() - child.getWidth());
@@ -463,7 +562,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconState vs = getViewStateFromChild(child);
             if (vs != null) {
-                vs.qsExpansionTransitioning |= mReplacedFractionChanged;
+                vs.qsExpansionTransitioning |= mReplacedFractionChanged || isReplacing();
                 vs.applyToView(child);
                 vs.qsExpansionTransitioning = mQsExpansionTransitioning;
             }
@@ -507,6 +606,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         public int visibleState = STATE_ICON;
         public boolean justAdded = true;
         public boolean qsExpansionTransitioning = false;
+        int defaultVisibleState = STATE_ICON;
+        float defaultEndOffset;
 
         // How far we are from the end of the view actually is the most relevant for animation
         float distanceToViewEnd = -1;

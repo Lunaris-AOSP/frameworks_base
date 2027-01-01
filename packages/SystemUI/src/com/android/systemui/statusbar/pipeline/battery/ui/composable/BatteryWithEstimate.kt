@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.duo.shared.model.DuoStatusModel
@@ -37,7 +36,7 @@ import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransi
 
 @Composable
 fun BatteryWithEstimate(
-    viewModelFactory: BatteryViewModel.Factory,
+    viewModel: BatteryViewModel,
     isDarkProvider: () -> IsAreaDark,
     textColor: Color,
     showEstimate: Boolean,
@@ -45,9 +44,6 @@ fun BatteryWithEstimate(
     showIcon: Boolean = true,
     pinnedDuo: DuoStatusModel? = null,
 ) {
-    val viewModel =
-        rememberViewModel(traceName = "BatteryWithEstimate") { viewModelFactory.create() }
-
     val batteryHeight =
         with(LocalDensity.current) {
             BatteryViewModel.getStatusBarBatteryHeight(LocalContext.current).toDp()

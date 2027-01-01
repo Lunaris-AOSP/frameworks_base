@@ -87,6 +87,7 @@ import com.android.systemui.common.ui.compose.windowinsets.LocalScreenCornerRadi
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.kairos.ExperimentalKairosApi
 import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.privacy.OngoingPrivacyChip
 import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.res.R
@@ -588,13 +589,16 @@ private fun BatteryInfo(
     isHighlighted: Boolean = false,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val batteryViewModel =
+        rememberViewModel(traceName = "BatteryInfo") { viewModel.batteryViewModelFactory.create() }
+
     DuoStatusTransition(
         duo = if (NewStatusBarIcons.isEnabled) null else viewModel.duoStatus,
         modifier = modifier,
     ) { duo ->
         if (NewStatusBarIcons.isEnabled || duo != null) {
             BatteryWithEstimate(
-                viewModelFactory = viewModel.batteryViewModelFactory,
+                viewModel = batteryViewModel,
                 isDarkProvider = { viewModel.isShadeAreaDark },
                 showIcon = showIcon,
                 showEstimate = useExpandedFormat,

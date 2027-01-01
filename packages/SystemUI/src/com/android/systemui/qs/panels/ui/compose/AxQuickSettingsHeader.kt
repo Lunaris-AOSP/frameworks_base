@@ -128,6 +128,7 @@ import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.kairos.ExperimentalKairosApi
 import com.android.systemui.kairos.buildSpec
 import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.privacy.OngoingPrivacyChip
 import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.privacy.PrivacyType
@@ -1341,6 +1342,10 @@ private fun AxBatteryInfo(
         } else {
             modifier.miuiQsHeaderMotion()
         }
+    val batteryViewModel =
+        rememberViewModel(traceName = "AxBatteryInfo") {
+            viewModel.batteryViewModelFactory.create()
+        }
 
     DuoStatusTransition(
         duo = if (NewStatusBarIcons.isEnabled) null else viewModel.duoStatus,
@@ -1353,7 +1358,7 @@ private fun AxBatteryInfo(
                     useDarkTheme?.let { isDarkTheme -> IsAreaDark { isDarkTheme } }
                 }
             BatteryWithEstimate(
-                viewModelFactory = viewModel.batteryViewModelFactory,
+                viewModel = batteryViewModel,
                 isDarkProvider = { staticAreaDark ?: viewModel.isShadeAreaDark },
                 showIcon = showIcon,
                 showEstimate = useExpandedFormat,

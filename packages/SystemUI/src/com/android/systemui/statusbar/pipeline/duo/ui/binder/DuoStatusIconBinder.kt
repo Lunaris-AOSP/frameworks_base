@@ -53,13 +53,11 @@ object DuoStatusIconBinder {
         val duoView = ComposeView(battery.context)
         duoView.setContent {
             val status by viewModel.status.collectAsStateWithLifecycle()
+            val batteryViewModel =
+                rememberViewModel(traceName = "DuoStatusIcon") { batteryViewModelFactory.create() }
             DuoStatusTransition(duo = status, isDefaultVisible = false) { duo ->
                 if (duo != null) {
                     PlatformTheme {
-                        val batteryViewModel =
-                            rememberViewModel(traceName = "DuoStatusIcon") {
-                                batteryViewModelFactory.create()
-                            }
                         val isDark = isAreaDark()
                         BatteryWithPercentContent(
                             viewModel = batteryViewModel,
