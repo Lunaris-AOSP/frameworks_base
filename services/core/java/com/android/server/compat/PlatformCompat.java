@@ -185,10 +185,35 @@ public class PlatformCompat extends IPlatformCompat.Stub {
         CompatChange c = mCompatConfig.getCompatChange(changeId);
 
         if (changeId == 143937733L && appInfo != null) {
-            final int userId = UserHandle.getUserId(appInfo.uid);
-            if (AxSandboxService.get().isPackageSandboxed(appInfo.packageName, userId)
-                    || AxSandboxService.get().hasAppListRule(appInfo.packageName, userId)) {
-                return true;
+            final AxSandboxService sandbox = AxSandboxService.get();
+            if (sandbox != null
+                    && UserHandle.getAppId(appInfo.uid) >= Process.FIRST_APPLICATION_UID
+                    && (sandbox.hasSandboxedPackages() || sandbox.hasAppListRules())) {
+                final int userId = UserHandle.getUserId(appInfo.uid);
+                if (sandbox.isPackageSandboxed(appInfo.packageName, userId)
+                        || sandbox.hasAppListRule(appInfo.packageName, userId)) {
+                    return true;
+                }
+                final PackageManager pm = mContext.getPackageManager();
+                if (pm != null) {
+                    final long identity = Binder.clearCallingIdentity();
+                    try {
+                        final String[] packages = pm.getPackagesForUid(appInfo.uid);
+                        if (packages != null && packages.length > 1) {
+                            for (String pkg : packages) {
+                                if (pkg.equals(appInfo.packageName)) {
+                                    continue;
+                                }
+                                if (sandbox.isPackageSandboxed(pkg, userId)
+                                        || sandbox.hasAppListRule(pkg, userId)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    } finally {
+                        Binder.restoreCallingIdentity(identity);
+                    }
+                }
             }
         }
 

@@ -458,6 +458,11 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         if (Process.isSdkSandboxUid(callingUid)) {
             return !isQueryableBySdkSandbox(callingUid, targetUid);
         }
+        if (callingSetting == null) {
+            final Pair<PackageStateInternal, SharedUserApi> p =
+                    snapshot.getPackageOrSharedUser(UserHandle.getAppId(callingUid));
+            callingSetting = p == null ? null : (p.first != null ? p.first : p.second);
+        }
         SharedUserApi sharedUser = null;
         if (callingSetting instanceof PackageStateInternal) {
             final PackageStateInternal ps = (PackageStateInternal) callingSetting;
@@ -489,6 +494,9 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         }
         if (Process.isSdkSandboxUid(callingUid)) {
             callingUid = Process.getAppUidForSdkSandboxUid(callingUid);
+            callingSetting = null;
+        }
+        if (callingSetting == null) {
             final Pair<PackageStateInternal, SharedUserApi> p =
                     snapshot.getPackageOrSharedUser(UserHandle.getAppId(callingUid));
             callingSetting = p == null ? null : (p.first != null ? p.first : p.second);
@@ -567,6 +575,9 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                 return false;
             }
             final Computer computer = (Computer) snapshot;
+            if (isHiddenByAppListRule(computer, callingUid, callingSetting, targetPkgSetting)) {
+                return true;
+            }
             final int hiddenTargetUid = UserHandle.getUid(userId, targetAppId);
             // Allow access the target granted explicitly, e.g. via URI grants
             if (isHiddenPackage(targetPkgSetting.getPackageName())
@@ -579,12 +590,7 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                 return false;
             }
             if (isHiddenFromAllApps(computer, callingUid, callingSetting, targetPkgSetting,
-                    hiddenTargetUid)
-                    && !isImplicitlyQueryable(callingUid, hiddenTargetUid)
-                    && !isRetainedImplicitlyQueryable(callingUid, hiddenTargetUid)) {
-                return true;
-            }
-            if (isHiddenByAppListRule(computer, callingUid, callingSetting, targetPkgSetting)) {
+                    hiddenTargetUid)) {
                 return true;
             }
             if (Process.isSdkSandboxUid(callingAppId)) {

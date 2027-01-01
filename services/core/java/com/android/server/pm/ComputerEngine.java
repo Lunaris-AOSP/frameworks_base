@@ -5462,13 +5462,13 @@ public class ComputerEngine implements Computer {
     @Override
     public String getInstallerPackageName(@NonNull String packageName, @UserIdInt int userId) {
         final int callingUid = Binder.getCallingUid();
-        int spoofResult = shouldSpoofInstallSource(callingUid, packageName, userId);
-        if (spoofResult == SPOOF_INSTALL_USER) return VENDING_PACKAGE;
-        if (spoofResult == SPOOF_INSTALL_SYSTEM) return null;
         final InstallSource installSource = getInstallSource(packageName, callingUid, userId);
         if (installSource == null) {
             throw new IllegalArgumentException("Unknown package: " + packageName);
         }
+        int spoofResult = shouldSpoofInstallSource(callingUid, packageName, userId);
+        if (spoofResult == SPOOF_INSTALL_USER) return VENDING_PACKAGE;
+        if (spoofResult == SPOOF_INSTALL_SYSTEM) return null;
         String installerPackageName = installSource.mInstallerPackageName;
         if (installerPackageName != null) {
             final PackageStateInternal ps = mSettings.getPackage(installerPackageName);
@@ -5522,6 +5522,11 @@ public class ComputerEngine implements Computer {
         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
                 false /* checkShell */, "getInstallSourceInfo");
 
+        final InstallSource installSource = getInstallSource(packageName, callingUid, userId);
+        if (installSource == null) {
+            return null;
+        }
+
         int spoofResult = shouldSpoofInstallSource(callingUid, packageName, userId);
         if (spoofResult == SPOOF_INSTALL_USER) {
             return new InstallSourceInfo(
@@ -5540,11 +5545,6 @@ public class ComputerEngine implements Computer {
         String initiatingPackageName;
         String originatingPackageName;
         String updateOwnerPackageName;
-
-        final InstallSource installSource = getInstallSource(packageName, callingUid, userId);
-        if (installSource == null) {
-            return null;
-        }
 
         installerPackageName = installSource.mInstallerPackageName;
         if (installerPackageName != null) {
