@@ -210,6 +210,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Predicate;
 
 
 final class InstallPackageHelper {
@@ -1870,7 +1871,8 @@ final class InstallPackageHelper {
 
                     if ((replace || !parsedPackage.getPackageName().equals(sourcePackageName))
                             && !doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
-                            scanFlags)) {
+                            scanFlags, oldPkg -> declaresPermissionGroup(
+                                    oldPkg, group.getName()))) {
                         EventLog.writeEvent(0x534e4554, "146211400", -1,
                                 parsedPackage.getPackageName());
 
@@ -1905,7 +1907,7 @@ final class InstallPackageHelper {
                     final String sourcePackageName = bp.getPackageName();
 
                     if (!doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
-                            scanFlags)) {
+                            scanFlags, oldPkg -> declaresPermission(oldPkg, perm.getName()))) {
                         // If the owning package is the system itself, we log but allow
                         // install to proceed; we fail the install on all other permission
                         // redefinitions.
@@ -1973,7 +1975,9 @@ final class InstallPackageHelper {
 
                             if (!PLATFORM_PACKAGE_NAME.equals(groupSourcePackageName)
                                     && !doesSignatureMatchForPermissions(groupSourcePackageName,
-                                    parsedPackage, scanFlags)) {
+                                    parsedPackage, scanFlags,
+                                    oldPkg -> declaresPermissionInGroup(
+                                            oldPkg, perm.getName(), perm.getGroup()))) {
                                 EventLog.writeEvent(0x534e4554, "146211400", -1,
                                         parsedPackage.getPackageName());
 
@@ -2431,8 +2435,49 @@ final class InstallPackageHelper {
         return parsedPackage.getTargetSdkVersion() >= Build.VERSION_CODES.S;
     }
 
+    private static boolean declaresPermissionGroup(@NonNull AndroidPackage pkg,
+            @NonNull String groupName) {
+        final List<ParsedPermissionGroup> groups = pkg.getPermissionGroups();
+        for (int i = ArrayUtils.size(groups) - 1; i >= 0; i--) {
+            if (groupName.equals(groups.get(i).getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean declaresPermission(@NonNull AndroidPackage pkg,
+            @NonNull String permissionName) {
+        final List<ParsedPermission> permissions = pkg.getPermissions();
+        for (int i = ArrayUtils.size(permissions) - 1; i >= 0; i--) {
+            if (permissionName.equals(permissions.get(i).getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean declaresPermissionInGroup(@NonNull AndroidPackage pkg,
+            @NonNull String permissionName, @NonNull String groupName) {
+        final List<ParsedPermission> permissions = pkg.getPermissions();
+        for (int i = ArrayUtils.size(permissions) - 1; i >= 0; i--) {
+            final ParsedPermission permission = permissions.get(i);
+            if (permissionName.equals(permission.getName())
+                    && groupName.equals(permission.getGroup())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param alreadyDeclared whether the installed version already has the declaration being
+     *                        checked. With the digest bypass enabled, an update may keep it even
+     *                        if an earlier update changed the signature away from the owner's.
+     */
     private boolean doesSignatureMatchForPermissions(@NonNull String sourcePackageName,
-            @NonNull ParsedPackage parsedPackage, int scanFlags) {
+            @NonNull ParsedPackage parsedPackage, int scanFlags,
+            @NonNull Predicate<AndroidPackage> alreadyDeclared) {
         if (doesSignatureMatchForPermissionsInternal(sourcePackageName, parsedPackage, scanFlags)) {
             return true;
         }
@@ -2445,6 +2490,10 @@ final class InstallPackageHelper {
                 final PackageStateInternal oldPs =
                         mPm.snapshotComputer().getPackageStateInternal(packageName);
                 final AndroidPackage oldPkg = oldPs != null ? oldPs.getAndroidPackage() : null;
+                if (oldPkg != null && !PLATFORM_PACKAGE_NAME.equals(sourcePackageName)
+                        && alreadyDeclared.test(oldPkg)) {
+                    return true;
+                }
                 if (oldPkg instanceof ParsedPackage) {
                     return doesSignatureMatchForPermissionsInternal(
                             sourcePackageName, (ParsedPackage) oldPkg, scanFlags);
