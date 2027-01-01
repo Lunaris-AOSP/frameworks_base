@@ -47,6 +47,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,10 +65,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -81,11 +85,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon as IconModel
@@ -515,6 +521,18 @@ private fun LunarisBarChipContent(
             rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
         else null
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
+    val isNotificationPill =
+        event?.kind == SystemEventKind.Notification &&
+            event.progress == null &&
+            !event.indeterminate
+    val showCompactNotificationBadge =
+        isNotificationPill ||
+            (viewModel.popupContent == PopupContentModel.None &&
+                viewModel.notificationCount != null)
+    val notificationAppIcon =
+        event?.appIcon ?: viewModel.icons.firstOrNull()?.icon
+    val notificationCount =
+        (viewModel.notificationCount ?: event?.notificationCount ?: 1).coerceAtLeast(1)
     val dimensions =
         (if (resting) settings.integer("camera_height", 24, 8, 64).dp else 32.dp) *
             heightScale *
@@ -548,6 +566,19 @@ private fun LunarisBarChipContent(
                                     .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
                                     .clip(shape),
                                 tint = colors.miniContent,
+                            )
+                        } else if (showCompactNotificationBadge) {
+                            NotificationChipAppIconWithBadge(
+                                appIcon = notificationAppIcon,
+                                count = notificationCount,
+                                iconSize = 18.dp * heightScale * scale,
+                                shape = shape,
+                                badgeBg = IosColors.Red,
+                                badgeFg = Color.White,
+                                borderColor = colors.miniSurface.copy(alpha = 1f),
+                                ownRight = false,
+                                rightBg = colors.miniSurface,
+                                rightFg = colors.miniContent,
                             )
                         } else if (
                             !IosMinimalChipGlyph(
@@ -786,7 +817,21 @@ private fun LunarisBarChipContent(
                             tint = colors.miniContent,
                         )
                     } else if (companion) {
-                        if (
+                        if (showCompactNotificationBadge) {
+                            NotificationChipAppIconWithBadge(
+                                appIcon = notificationAppIcon,
+                                count = notificationCount,
+                                iconSize = iconSize,
+                                shape = shape,
+                                badgeBg = IosColors.Red,
+                                badgeFg = Color.White,
+                                borderColor = colors.miniSurface.copy(alpha = 1f),
+                                ownRight = false,
+                                rightBg = colors.miniSurface,
+                                rightFg = colors.miniContent,
+                                modifier = modifier,
+                            )
+                        } else if (
                             !IosMinimalChipGlyph(
                                 viewModel = viewModel,
                                 size = iconSize,
@@ -829,6 +874,52 @@ private fun LunarisBarChipContent(
                                             .padding(horizontal = 4.dp)
                                     else modifier,
                             )
+                            return
+                        }
+                        if (isNotificationPill) {
+                            val senderIcon = event?.icon
+                            if (senderIcon != null) {
+                                Icon(
+                                    senderIcon,
+                                    modifier =
+                                        modifier
+                                            .size(iconSize)
+                                            .clip(CircleShape)
+                                            .then(
+                                                if (ownLeft)
+                                                    Modifier.background(
+                                                        leftPalette.first,
+                                                        CircleShape,
+                                                    )
+                                                else Modifier
+                                            ),
+                                    tint =
+                                        if (senderIcon is IconModel.Loaded) Color.Unspecified
+                                        else if (ownLeft) leftPalette.second
+                                        else colors.miniContent,
+                                )
+                            } else {
+                                Box(
+                                    modifier =
+                                        modifier
+                                            .size(iconSize)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (ownLeft) leftPalette.first
+                                                else colors.miniContent.copy(alpha = 0.16f)
+                                            ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = null,
+                                        tint =
+                                            if (ownLeft) leftPalette.second
+                                            else colors.miniContent,
+                                        modifier = Modifier.size(iconSize * 0.66f),
+                                    )
+                                }
+                            }
                             return
                         }
                         val handledIosGlyph =
@@ -941,6 +1032,24 @@ private fun LunarisBarChipContent(
                                 it.setTextColor(colors.miniContent.toArgb())
                                 it.textSize = 12f
                             },
+                        )
+                    } else if (
+                        !companion &&
+                            isNotificationPill &&
+                            (!styledFeature || settings.integer("right_content", 0, 0, 3) != 3)
+                    ) {
+                        NotificationChipAppIconWithBadge(
+                            appIcon = notificationAppIcon,
+                            count = notificationCount,
+                            iconSize = iconSize,
+                            shape = rightShape,
+                            badgeBg = IosColors.Red,
+                            badgeFg = Color.White,
+                            borderColor = colors.miniSurface.copy(alpha = 1f),
+                            ownRight = ownRight,
+                            rightBg = rightPalette.first,
+                            rightFg = rightPalette.second,
+                            modifier = modifier,
                         )
                     } else if (
                         !companion &&
@@ -1118,6 +1227,70 @@ private fun LunarisBarChipContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NotificationChipAppIconWithBadge(
+    appIcon: IconModel?,
+    count: Int,
+    iconSize: Dp,
+    shape: Shape,
+    badgeBg: Color,
+    badgeFg: Color,
+    borderColor: Color,
+    ownRight: Boolean,
+    rightBg: Color,
+    rightFg: Color,
+    modifier: Modifier = Modifier,
+) {
+    val badgeText = if (count > 99) "99+" else count.coerceAtLeast(1).toString()
+    val badgeMinSize = (iconSize * 0.56f).coerceIn(10.dp, 14.dp)
+    val badgeFontSp = (iconSize.value * 0.36f).coerceIn(6.5f, 9f)
+    Box(
+        modifier = modifier.size(width = iconSize * 1.18f, height = iconSize * 1.14f),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        if (appIcon != null) {
+            Icon(
+                appIcon,
+                modifier =
+                    Modifier.align(Alignment.TopStart)
+                        .size(iconSize * 0.88f)
+                        .clip(shape)
+                        .then(if (ownRight) Modifier.background(rightBg, shape) else Modifier),
+                tint =
+                    if (appIcon is IconModel.Loaded) Color.Unspecified
+                    else if (ownRight) rightFg else badgeFg,
+            )
+        } else {
+            androidx.compose.material3.Icon(
+                imageVector = Icons.Filled.Notifications,
+                contentDescription = null,
+                tint = if (ownRight) rightFg else badgeFg,
+                modifier = Modifier.align(Alignment.TopStart).size(iconSize * 0.84f),
+            )
+        }
+        Box(
+            modifier =
+                Modifier.align(Alignment.BottomEnd)
+                    .defaultMinSize(minWidth = badgeMinSize, minHeight = badgeMinSize)
+                    .background(badgeBg, CircleShape)
+                    .border(1.dp, borderColor, CircleShape)
+                    .padding(horizontal = if (badgeText.length > 1) 2.5.dp else 1.5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = badgeText,
+                color = badgeFg,
+                fontSize = badgeFontSp.sp,
+                lineHeight = (badgeFontSp + 1f).sp,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

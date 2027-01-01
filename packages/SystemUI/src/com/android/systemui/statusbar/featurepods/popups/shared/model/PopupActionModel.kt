@@ -40,4 +40,5 @@ enum class PopupActionRole {
     ResumeTimer,
     AddMinuteTimer,
     StopTimer,
+    MarkAsRead,
 }

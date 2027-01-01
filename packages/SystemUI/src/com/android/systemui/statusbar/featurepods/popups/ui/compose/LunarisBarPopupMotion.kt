@@ -86,7 +86,9 @@ internal fun LunarisBarPopupMotion(
     chipId: PopupChipId? = notificationChipId,
     popupContent: PopupContentModel? = null,
     compactOrigin: Boolean = false,
+    notificationCompactStage: Boolean = false,
     onNotificationSwipeDismiss: () -> Unit = {},
+    onNotificationSwipeCollapse: (() -> Unit)? = null,
     onCardSwipeDismiss: () -> Unit = {},
     onNotificationTouchChanged: (Boolean) -> Unit = {},
     secondaryContent: @Composable () -> Unit = {},
@@ -123,6 +125,7 @@ internal fun LunarisBarPopupMotion(
             isVisible,
             onNotificationSwipeDismiss,
             onNotificationTouchChanged,
+            onCollapse = onNotificationSwipeCollapse,
         )
     if (state.alternativeAnimation && !state.settings.isReducedMotion) {
         IslandPopupMorph(
@@ -136,6 +139,7 @@ internal fun LunarisBarPopupMotion(
             allowOutsideInteraction,
             popupContent = popupContent,
             chipId = chipId,
+            notificationCompactStage = notificationCompactStage,
             secondaryContent = secondaryContent,
             swipe = swipe,
             cardSwipe = cardSwipe,
@@ -161,6 +165,7 @@ internal fun LunarisBarPopupMotion(
             allowOutsideInteraction = allowOutsideInteraction,
             popupContent = popupContent,
             chipId = chipId,
+            notificationCompactStage = notificationCompactStage,
             secondaryContent = secondaryContent,
             swipe = swipe,
             cardSwipe = cardSwipe,
@@ -207,7 +212,13 @@ internal fun LunarisBarPopupMotion(
             contentSize.width > 0 &&
             contentSize.height > 0 &&
             (!notification || (chipBoundsInScreen != null && !chipBoundsInScreen.isEmpty))
-    val targetRadiusDp = lunarisBarExpandedRadiusDp(settings, popupContent, chipId)
+    val targetRadiusDp =
+        lunarisBarExpandedRadiusDp(
+            settings,
+            popupContent,
+            chipId,
+            notificationCompactStage = notificationCompactStage,
+        )
     val originRadius =
         if (original && compactOrigin) origin.height / 2f
         else with(density) { minOf(targetRadiusDp.toPx(), origin.height / 2f) }

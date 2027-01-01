@@ -148,6 +148,9 @@ sealed interface PopupContentModel {
         val callAudioMuted: Boolean? = null,
         val isConnectAnimation: Boolean = false,
         val recentApps: List<RecentAppModel> = emptyList(),
+        val notificationCount: Int = 1,
+        val otpCode: String? = null,
+        val onCopyOtp: (() -> Boolean)? = null,
     ) : PopupContentModel
 
     data object None : PopupContentModel
@@ -298,10 +301,12 @@ sealed class PopupChipModel {
         val sourcePackageName: String? = null,
         val sourceUserId: Int? = null,
         val sourceNotificationKey: String? = null,
+        val sourceNotificationGroupKey: String? = null,
         val dismissNotification: (() -> Unit)? = null,
         val notificationCount: Int? = null,
         val onNotificationPopupReplyChanged: (Boolean) -> Unit = {},
         val onNotificationPopupTouchChanged: (Boolean) -> Unit = {},
+        val onNotificationPopupExpandedChanged: (Boolean) -> Unit = {},
         val requiresFullIsland: Boolean = false,
     ) : PopupChipModel() {
         override val logName = "Shown(id=$chipId, toggled=$isPopupShown)"

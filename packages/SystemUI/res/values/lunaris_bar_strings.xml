@@ -56,4 +56,10 @@
     <string name="lunaris_bar_live_distance">Distance</string>
     <string name="lunaris_bar_live_arrival">Arrival</string>
     <string name="lunaris_bar_live_pin">PIN</string>
+    <string name="lunaris_bar_otp_label">One-time code</string>
+    <string name="lunaris_bar_copy_otp">Copy</string>
+    <string name="lunaris_bar_otp_copied">Copied</string>
+    <string name="lunaris_bar_dismiss">Dismiss</string>
+    <string name="lunaris_bar_expand_notification">Expand notification</string>
+    <string name="lunaris_bar_collapse_notification">Collapse notification</string>
 </resources>

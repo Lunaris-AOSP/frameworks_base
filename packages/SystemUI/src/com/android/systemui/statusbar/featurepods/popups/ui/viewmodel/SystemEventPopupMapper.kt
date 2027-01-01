@@ -30,6 +30,7 @@ import com.android.systemui.islandevents.shared.LiveActivityType
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
+import com.android.systemui.statusbar.featurepods.popups.shared.NotificationOtpExtractor
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
 import com.android.systemui.statusbar.featurepods.popups.shared.toActivityLaunchAction
@@ -234,6 +235,8 @@ constructor(
         var callRecordingActive = false
         var callAudioRoute: Int? = null
         var callAudioMuted: Boolean? = null
+        var otpCode: String? = null
+        var onCopyOtp: (() -> Boolean)? = null
         val isFingerprintUnlock =
             event is IslandEvent.BiometricUnlock &&
                 event.sourceType == BiometricSourceType.FINGERPRINT.ordinal
@@ -241,9 +244,23 @@ constructor(
         fun send(intent: PendingIntent?, authenticationRequired: Boolean = false): (() -> Unit)? =
             intent.toSendAction(context, activityStarter, authenticationRequired)
 
-        fun notificationActions(items: List<IslandEvent.NotificationAction>) {
+        fun notificationActions(
+            items: List<IslandEvent.NotificationAction>,
+            skipCopyOtpActions: Boolean = false,
+        ) {
             items.forEach { item ->
+                val labelText = item.label.toString()
+                if (skipCopyOtpActions && NotificationOtpExtractor.isCopyOtpActionLabel(labelText)) {
+                    return@forEach
+                }
                 send(item.action.actionIntent, item.action.isAuthenticationRequired)?.let {
+                    val lower = labelText.trim().lowercase()
+                    val isMarkAsRead =
+                        item.action.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ ||
+                            lower == "mark as read" ||
+                            lower == "mark read" ||
+                            lower == "read" ||
+                            lower.contains("mark as read")
                     val role =
                         when {
                             item.recordingControl == IslandEvent.RecordingControl.PAUSE ->
@@ -260,9 +277,10 @@ constructor(
                                 PopupActionRole.AddMinuteTimer
                             item.timerControl == IslandEvent.TimerControl.STOP ->
                                 PopupActionRole.StopTimer
+                            isMarkAsRead -> PopupActionRole.MarkAsRead
                             else -> PopupActionRole.Default
                         }
-                    actions += PopupActionModel(item.label.toString(), it, role = role)
+                    actions += PopupActionModel(labelText, it, role = role)
                 }
             }
         }
@@ -652,12 +670,24 @@ constructor(
                 }
                 is IslandEvent.Notification -> {
                     appName = event.appName
-                    chipDrawable = loadAppIcon(event.sbn)?.drawable ?: event.appIcon
+                    val loadedAppIcon = loadAppIcon(event.sbn)
+                    appIcon =
+                        loadedAppIcon
+                            ?: event.appIcon?.let {
+                                Icon.Loaded(it, ContentDescription.Loaded(event.appName))
+                            }
+                    chipDrawable = loadedAppIcon?.drawable ?: event.appIcon
                     iconRes = R.drawable.dynamic_island_notification
                     image = event.notificationImage?.let { Icon.Loaded(it, null) }
                     indeterminate = event.isProgressIndeterminate
-                    icon = event.senderIcon ?: event.appIcon
-                    notificationActions(event.actions)
+                    icon = event.senderIcon
+                    otpCode = NotificationOtpExtractor.extract(event.title, event.text)
+                    onCopyOtp =
+                        otpCode?.let { code ->
+                            val clipLabel = context.getString(R.string.lunaris_bar_otp_label)
+                            ({ NotificationOtpExtractor.copyToClipboard(context, clipLabel, code) })
+                        }
+                    notificationActions(event.actions, skipCopyOtpActions = otpCode != null)
                     open(event.sbn.notification.contentIntent)
                     if (event.progress >= 0 && event.progressMax > 0)
                         progress = event.progress.toFloat() / event.progressMax
@@ -766,7 +796,6 @@ constructor(
                 when (event) {
                     is IslandEvent.Call -> event.callType == "Phone:incoming"
                     is IslandEvent.Alarm -> event.isRinging
-                    is IslandEvent.Notification -> true
                     else -> false
                 },
             sourceNotificationKey =
@@ -776,6 +805,7 @@ constructor(
                     is IslandEvent.PromotedOngoing -> event.sbn.key
                     else -> null
                 },
+            sourceNotificationGroupKey = (event as? IslandEvent.Notification)?.groupKey,
             sourcePackageName = event.owner?.packageName,
             sourceUserId = event.owner?.userId,
             icons = listOf(ChipIcon(icon = compactIcon, tint = compactIcon is Icon.Resource)),
@@ -815,7 +845,7 @@ constructor(
             autoPopupDurationMs =
                 when (event) {
                     is IslandEvent.BiometricUnlock -> 2_000L
-                    is IslandEvent.Notification -> 4_500L
+                    is IslandEvent.Notification -> 3_000L
                     is IslandEvent.Bluetooth -> 1_600L
                     else -> 0L
                 },
@@ -876,6 +906,9 @@ constructor(
                                 )
                             }
                             .orEmpty(),
+                    notificationCount = notificationCount.coerceAtLeast(1),
+                    otpCode = otpCode,
+                    onCopyOtp = onCopyOtp,
                 ),
         )
     }

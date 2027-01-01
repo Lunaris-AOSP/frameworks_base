@@ -69,12 +69,17 @@ private fun PopupChipModel.Shown.redactedEvent(
                         title = appName,
                         text = hiddenText,
                         actions = content.actions.filter { it.role == PopupActionRole.OpenApp },
-                        icon = icons.firstOrNull()?.icon,
+                        icon =
+                            if (content.kind == SystemEventKind.Notification) null
+                            else icons.firstOrNull()?.icon,
+                        appIcon = content.appIcon ?: icons.firstOrNull()?.icon,
                         hasTransferIcon = false,
                         prominentText = null,
                         image = null,
                         reply = null,
                         live = null,
+                        otpCode = null,
+                        onCopyOtp = null,
                     ),
             )
         SystemEventKind.Call ->

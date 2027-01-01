@@ -73,6 +73,8 @@ internal fun LunarisBarCompactPopupContent(
     viewModel: PopupChipModel.Shown,
     onDismiss: () -> Unit,
     onReplyInputExpanded: (Boolean) -> Unit = {},
+    notificationExpanded: Boolean = false,
+    onNotificationExpandedChange: (Boolean) -> Unit = {},
 ) {
     when (val popupContent = viewModel.popupContent) {
         is PopupContentModel.Utility ->
@@ -105,6 +107,8 @@ internal fun LunarisBarCompactPopupContent(
                     viewModel.dismissNotification?.invoke()
                 },
                 onReplyInputExpanded = onReplyInputExpanded,
+                notificationExpanded = notificationExpanded,
+                onNotificationExpandedChange = onNotificationExpandedChange,
             )
         PopupContentModel.None ->
             LunarisBarPrivacyPopup(model = viewModel, compact = true, onDismiss = onDismiss)

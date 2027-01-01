@@ -61,11 +61,18 @@ internal fun LunarisBarPopupHost(
     popupPositionProvider: PopupPositionProvider,
     windowFlags: Int,
     dismissible: Boolean,
+    dismissOnOutsideTouch: Boolean = dismissible,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     if (detached) {
-        LunarisBarDetachedPopup(windowFlags, dismissible, onDismissRequest, content)
+        LunarisBarDetachedPopup(
+            windowFlags = windowFlags,
+            dismissible = dismissible,
+            dismissOnOutsideTouch = dismissOnOutsideTouch,
+            onDismissRequest = onDismissRequest,
+            content = content,
+        )
     } else {
         Popup(
             popupPositionProvider = popupPositionProvider,
@@ -73,7 +80,7 @@ internal fun LunarisBarPopupHost(
                 PopupProperties(
                     flags = windowFlags,
                     dismissOnBackPress = dismissible,
-                    dismissOnClickOutside = dismissible,
+                    dismissOnClickOutside = dismissOnOutsideTouch,
                 ),
             onDismissRequest = onDismissRequest,
             content = content,
@@ -85,6 +92,7 @@ internal fun LunarisBarPopupHost(
 private fun LunarisBarDetachedPopup(
     windowFlags: Int,
     dismissible: Boolean,
+    dismissOnOutsideTouch: Boolean,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -92,6 +100,7 @@ private fun LunarisBarDetachedPopup(
     val compositionContext = rememberCompositionContext()
     val currentContent by rememberUpdatedState(content)
     val currentDismissible by rememberUpdatedState(dismissible)
+    val currentDismissOnOutsideTouch by rememberUpdatedState(dismissOnOutsideTouch)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val flags = windowFlags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     val windowManager =
@@ -109,7 +118,7 @@ private fun LunarisBarDetachedPopup(
                 setParentCompositionContext(compositionContext)
                 setOnTouchListener { _, event ->
                     val outside = event.actionMasked == MotionEvent.ACTION_OUTSIDE
-                    if (outside && currentDismissible) currentDismiss()
+                    if (outside && currentDismissOnOutsideTouch) currentDismiss()
                     outside
                 }
                 setContent {

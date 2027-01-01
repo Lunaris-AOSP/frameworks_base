@@ -268,6 +268,7 @@ constructor(
         if (currentShownPopupChipId != id) {
             replyingNotificationPopupId = null
             touchedNotificationPopupId = null
+            expandedNotificationPopupId = null
             systemEventChips.chips
                 .firstOrNull { it.chipId == currentShownPopupChipId }
                 ?.onPopupHidden
@@ -343,6 +344,7 @@ constructor(
 
     private var replyingNotificationPopupId by mutableStateOf<PopupChipId?>(null)
     private var touchedNotificationPopupId by mutableStateOf<PopupChipId?>(null)
+    private var expandedNotificationPopupId by mutableStateOf<PopupChipId?>(null)
 
     private val incomingPopupChipBundle: PopupChipBundle by derivedStateOf {
         PopupChipBundle(
@@ -421,8 +423,17 @@ constructor(
         get() = if (isOnLockscreen) availablePopupChips else emptyList()
 
     internal val dynamicIslandState: DynamicIslandState
-        get() =
-            DynamicIslandState(
+        get() {
+            val pillNotifications =
+                if (isOnLockscreen) emptyList()
+                else
+                    visiblePopupChips.filter { chip ->
+                        chip.popupContent.isNotificationPopup ||
+                            (chip.chipId as? PopupChipId.SystemEvent)
+                                ?.eventId
+                                ?.startsWith("notification_") == true
+                    }
+            return DynamicIslandState(
                 isShown = availablePopupChips.isNotEmpty(),
                 canShowCalls =
                     isDynamicIslandEnabled &&
@@ -445,6 +456,10 @@ constructor(
                 isScreenRecordingShown =
                     visiblePopupChips.any { it.chipId == PopupChipId.ScreenRecord },
                 notificationKeys = visiblePopupChips.mapNotNull { it.sourceNotificationKey }.toSet(),
+                pillNotificationKeys =
+                    pillNotifications.mapNotNull { it.sourceNotificationKey }.toSet(),
+                pillNotificationGroupKeys =
+                    pillNotifications.mapNotNull { it.sourceNotificationGroupKey }.toSet(),
                 isScreenRecordingDismissed =
                     isDynamicIslandEnabled &&
                         (screenRecordChip.chip as? PopupChipModel.Shown)?.let(::isDismissed) ==
@@ -457,6 +472,7 @@ constructor(
                             .mapNotNull { it.sourceNotificationKey }
                             .toSet(),
             )
+        }
 
     private fun hiddenByForeground(chip: PopupChipModel.Shown): Boolean {
         if (isOnLockscreen || chip.isUrgent) return false
@@ -626,6 +642,13 @@ constructor(
                         touchedNotificationPopupId = null
                     }
                 },
+                onNotificationPopupExpandedChanged = { expanded ->
+                    if (expanded && currentShownPopupChipId == chip.chipId) {
+                        expandedNotificationPopupId = chip.chipId
+                    } else if (!expanded && expandedNotificationPopupId == chip.chipId) {
+                        expandedNotificationPopupId = null
+                    }
+                },
             )
             protect(shownChip)
         }
@@ -768,8 +791,10 @@ constructor(
                                     Triple(
                                         chip,
                                         hiddenByForeground(chip),
-                                        replyingNotificationPopupId == null ||
+                                        (replyingNotificationPopupId == null &&
+                                            expandedNotificationPopupId == null) ||
                                             chip.chipId == replyingNotificationPopupId ||
+                                            chip.chipId == expandedNotificationPopupId ||
                                             !chip.popupContent.isNotificationPopup,
                                     )
                                 },
@@ -871,6 +896,7 @@ constructor(
                                 it.chipId == currentShownPopupChipId &&
                                     it.chipId != replyingNotificationPopupId &&
                                     it.chipId != touchedNotificationPopupId &&
+                                    it.chipId != expandedNotificationPopupId &&
                                     it.popupContent.isNotificationPopup
                             }
                             ?.let { Triple(it.chipId, it.autoPopupRequest, it.autoPopupDurationMs) }
@@ -881,7 +907,8 @@ constructor(
                             if (
                                 currentShownPopupChipId == popup.first &&
                                     replyingNotificationPopupId != popup.first &&
-                                    touchedNotificationPopupId != popup.first
+                                    touchedNotificationPopupId != popup.first &&
+                                    expandedNotificationPopupId != popup.first
                             ) {
                                 showPopup(null)
                             }

@@ -75,6 +75,7 @@ internal fun lunarisBarExpandedRadiusDp(
     settings: LunarisBarSettings,
     content: PopupContentModel? = null,
     chipId: PopupChipId? = null,
+    notificationCompactStage: Boolean = false,
 ): Dp {
     if (settings.isCustomRadius) {
         return settings.cornerRadius.dp
@@ -111,7 +112,8 @@ internal fun lunarisBarExpandedRadiusDp(
                     if (content.live == null && (content.progress != null || content.indeterminate))
                         44.dp
                     else 38.dp
-                SystemEventKind.Notification,
+                SystemEventKind.Notification ->
+                    if (notificationCompactStage) 44.dp else 34.dp
                 SystemEventKind.RecentApps -> 38.dp
             }
         PopupContentModel.None -> 38.dp
@@ -123,8 +125,15 @@ internal fun lunarisBarExpandedShape(
     settings: LunarisBarSettings,
     content: PopupContentModel? = null,
     chipId: PopupChipId? = null,
+    notificationCompactStage: Boolean = false,
 ): Shape {
-    val radius = lunarisBarExpandedRadiusDp(settings, content, chipId)
+    val radius =
+        lunarisBarExpandedRadiusDp(
+            settings,
+            content,
+            chipId,
+            notificationCompactStage = notificationCompactStage,
+        )
     if (!settings.isCustomRadius) {
         return RoundedCornerShape(radius)
     }

@@ -271,13 +271,20 @@ constructor(
     edgeAuroraRepository: EdgeAuroraRepository = EdgeAuroraRepository(),
     dynamicIslandStateRepository: DynamicIslandStateRepository? = null,
 ) {
-    private val suppressedNotificationKeys: Flow<Set<String>> =
+    private val suppressedNotifications: Flow<Pair<Set<String>, Set<String>>> =
         combine(
-            edgeAuroraRepository.suppressedStatusBarNotificationKeys,
-            dynamicIslandStateRepository?.states ?: flowOf(emptyMap()),
-        ) { hiddenKeys, states ->
-            hiddenKeys + states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty()
-        }
+                edgeAuroraRepository.suppressedStatusBarNotificationKeys,
+                dynamicIslandStateRepository?.states ?: flowOf(emptyMap()),
+            ) { hiddenKeys, states ->
+                val island = states[Display.DEFAULT_DISPLAY]
+                val keys =
+                    hiddenKeys +
+                        island?.callNotificationKeys.orEmpty() +
+                        island?.pillNotificationKeys.orEmpty()
+                val groupKeys = island?.pillNotificationGroupKeys.orEmpty()
+                keys to groupKeys
+            }
+            .distinctUntilChanged()
 
     val statusBarNotifs: Flow<Set<ActiveNotificationIconModel>> =
         settingsRepository.showSilentStatusIcons
@@ -290,9 +297,13 @@ constructor(
                     showRepliedMessages = false,
                 )
             }
-            .combine(suppressedNotificationKeys) { notifs, hiddenKeys ->
+            .combine(suppressedNotifications) { notifs, (hiddenKeys, hiddenGroupKeys) ->
                 notifs
-                    .filter { it.statusBarIcon != null && it.notifKey !in hiddenKeys }
+                    .filter {
+                        it.statusBarIcon != null &&
+                            it.notifKey !in hiddenKeys &&
+                            it.groupKey !in hiddenGroupKeys
+                    }
                     .distinctBy { it.statusBarIcon!!.toString() }
                     .toSet()
             }

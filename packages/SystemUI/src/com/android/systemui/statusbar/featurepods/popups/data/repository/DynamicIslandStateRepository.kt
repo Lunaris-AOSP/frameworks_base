@@ -39,6 +39,8 @@ data class DynamicIslandState(
     val callNotificationKeys: Set<String> = emptySet(),
     val isScreenRecordingShown: Boolean = false,
     val notificationKeys: Set<String> = emptySet(),
+    val pillNotificationKeys: Set<String> = emptySet(),
+    val pillNotificationGroupKeys: Set<String> = emptySet(),
     val isScreenRecordingDismissed: Boolean = false,
     val dismissedNotificationKeys: Set<String> = emptySet(),
 )

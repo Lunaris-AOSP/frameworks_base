@@ -72,6 +72,7 @@ internal fun ColorOsPopupMotion(
     allowOutsideInteraction: Boolean,
     popupContent: PopupContentModel? = null,
     chipId: PopupChipId? = null,
+    notificationCompactStage: Boolean = false,
     secondaryContent: @Composable () -> Unit,
     swipe: NotificationPopupSwipe? = null,
     cardSwipe: ExpandedCardSwipeDismiss? = null,
@@ -181,8 +182,20 @@ internal fun ColorOsPopupMotion(
     }
 
     val popupShape =
-        remember(settings.isCustomRadius, settings.expandedShape, settings.cornerRadius, popupContent, chipId) {
-            lunarisBarExpandedShape(settings, popupContent, chipId)
+        remember(
+            settings.isCustomRadius,
+            settings.expandedShape,
+            settings.cornerRadius,
+            popupContent,
+            chipId,
+            notificationCompactStage,
+        ) {
+            lunarisBarExpandedShape(
+                settings,
+                popupContent,
+                chipId,
+                notificationCompactStage = notificationCompactStage,
+            )
         }
     val contentBounds = Size(contentSize.width.toFloat(), contentSize.height.toFloat())
     val startScale =
@@ -244,7 +257,13 @@ internal fun ColorOsPopupMotion(
         modifier =
             Modifier.fillMaxSize()
                 .lunarisBarDepth(
-                    radius = lunarisBarExpandedRadiusDp(settings, popupContent, chipId) * cardScale,
+                    radius =
+                        lunarisBarExpandedRadiusDp(
+                            settings,
+                            popupContent,
+                            chipId,
+                            notificationCompactStage = notificationCompactStage,
+                        ) * cardScale,
                     alpha = { surfaceAlpha * revealFraction * (cardSwipe?.alpha ?: 1f) },
                 ) {
                     frame.applyCardSwipe(cardSwipe)

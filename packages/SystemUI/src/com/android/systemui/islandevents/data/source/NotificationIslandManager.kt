@@ -696,7 +696,7 @@ constructor(
         val actions =
             allNotifActions
                 .filter { a -> a.remoteInputs.isNullOrEmpty() && a.actionIntent != null }
-                .take(2)
+                .take(3)
                 .mapNotNull { a ->
                     a.title?.let { IslandEvent.NotificationAction(label = it, action = a) }
                 }
@@ -763,6 +763,21 @@ constructor(
                         null
                     }
             }
+        } else {
+            val people =
+                runCatching {
+                        extras.getParcelableArrayList(
+                            Notification.EXTRA_PEOPLE_LIST,
+                            Person::class.java,
+                        )
+                    }
+                    .getOrNull()
+            senderIcon =
+                people
+                    ?.firstNotNullOfOrNull { person ->
+                        runCatching { person.icon?.loadDrawable(context) }.getOrNull()
+                    }
+                    ?: runCatching { notif.getLargeIcon()?.loadDrawable(context) }.getOrNull()
         }
 
         val notificationImage = extractNotificationImage(extras, sbn)

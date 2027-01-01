@@ -166,6 +166,7 @@ internal fun IslandPopupMorph(
     allowOutsideInteraction: Boolean = false,
     popupContent: PopupContentModel? = null,
     chipId: PopupChipId? = null,
+    notificationCompactStage: Boolean = false,
     secondaryContent: @Composable () -> Unit = {},
     swipe: NotificationPopupSwipe? = null,
     cardSwipe: ExpandedCardSwipeDismiss? = null,
@@ -180,8 +181,14 @@ internal fun IslandPopupMorph(
             settings.cornerRadius,
             popupContent,
             chipId,
+            notificationCompactStage,
         ) {
-            lunarisBarExpandedShape(settings, popupContent, chipId)
+            lunarisBarExpandedShape(
+                settings,
+                popupContent,
+                chipId,
+                notificationCompactStage = notificationCompactStage,
+            )
         }
     val density = LocalDensity.current
     val view = LocalView.current
@@ -472,7 +479,13 @@ internal fun IslandPopupMorph(
                     screenOffset = Offset(screenLocation[0].toFloat(), screenLocation[1].toFloat())
                 }
                 .lunarisBarDepth(
-                    radius = lunarisBarExpandedRadiusDp(settings, popupContent, chipId),
+                    radius =
+                        lunarisBarExpandedRadiusDp(
+                            settings,
+                            popupContent,
+                            chipId,
+                            notificationCompactStage = notificationCompactStage,
+                        ),
                     alpha = {
                         if (geometry != null) {
                             surfaceFade.value * expansion * (cardSwipe?.alpha ?: 1f)

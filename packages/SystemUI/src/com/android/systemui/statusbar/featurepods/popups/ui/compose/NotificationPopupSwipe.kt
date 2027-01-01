@@ -56,6 +56,7 @@ internal class NotificationPopupSwipe(
     private val sideTravel: Float,
     private val upTravel: Float,
     val dismiss: () -> Unit,
+    val collapse: (() -> Unit)? = null,
     val onTouchChanged: (Boolean) -> Unit,
 ) {
     var offset by mutableStateOf(Offset.Zero)
@@ -99,12 +100,14 @@ internal fun rememberNotificationPopupSwipe(
     visible: Boolean,
     onDismiss: () -> Unit,
     onTouchChanged: (Boolean) -> Unit,
+    onCollapse: (() -> Unit)? = null,
 ): NotificationPopupSwipe? {
     if (chipId == null) return null
     val settings = LocalLunarisBarState.current.settings
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentDismiss by rememberUpdatedState(onDismiss)
+    val currentCollapse by rememberUpdatedState(onCollapse)
     val currentTouchChanged by rememberUpdatedState(onTouchChanged)
     val swipe = remember(chipId, density, settings.isReducedMotion, settings.animationSpeed) {
         NotificationPopupSwipe(
@@ -114,6 +117,7 @@ internal fun rememberNotificationPopupSwipe(
             with(density) { 100.dp.toPx() },
             with(density) { 80.dp.toPx() },
             dismiss = { currentDismiss() },
+            collapse = { (currentCollapse ?: currentDismiss).invoke() },
             onTouchChanged = { currentTouchChanged(it) },
         )
     }
@@ -208,7 +212,8 @@ internal fun Modifier.notificationPopupSwipe(
                     else -velocity.y >= flickSpeed
                 } else false
             if (change != null && (distance >= threshold || flick)) {
-                swipe.dismiss()
+                if (!horizontal && swipe.collapse != null) swipe.collapse.invoke()
+                else swipe.dismiss()
             } else {
                 swipe.reset()
             }

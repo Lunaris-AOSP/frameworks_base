@@ -193,7 +193,7 @@ constructor(
                 notifications.coalesceNotification(update)
             }
             if (event.progress < 0 && !event.isProgressIndeterminate) {
-                expire(event, 8_000L) { notifications.dismissNotification(event) }
+                expire(event, 35_000L) { notifications.dismissNotification(event) }
             } else {
                 launch { expiryJobs.remove(event.id)?.cancel() }
             }
@@ -275,8 +275,10 @@ constructor(
                     .collect { (events, details) ->
                         val notificationCounts =
                             events.filterIsInstance<IslandEvent.Notification>()
-                                .groupingBy { it.sbn.packageName to it.sbn.userId }
-                                .eachCount()
+                                .groupBy { it.sbn.packageName to it.sbn.userId }
+                                .mapValues { (_, list) ->
+                                    list.sumOf { it.sbn.notification.number.coerceAtLeast(1) }
+                                }
                         send(
                             events.mapNotNull { event ->
                                 mapper
@@ -307,7 +309,7 @@ constructor(
                                                     event.progress < 0 &&
                                                     !event.isProgressIndeterminate
                                             ) {
-                                                expire(event, 5_000L) {
+                                                expire(event, 30_000L) {
                                                     if (
                                                         notifications.notificationEvents.value.any {
                                                             it.id == event.id &&

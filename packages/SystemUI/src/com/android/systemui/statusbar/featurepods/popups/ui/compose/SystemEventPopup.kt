@@ -17,6 +17,16 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.media.AudioManager
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +52,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -50,7 +62,12 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreTime
@@ -89,6 +106,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -96,12 +114,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.featurepods.popups.shared.NotificationOtpExtractor
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
 import com.android.systemui.statusbar.featurepods.popups.ui.model.BluetoothBatteryComponent
@@ -118,6 +138,8 @@ fun SystemEventPopup(
     modifier: Modifier = Modifier,
     onDismissNotification: () -> Unit = {},
     onReplyInputExpanded: (Boolean) -> Unit = {},
+    notificationExpanded: Boolean = false,
+    onNotificationExpandedChange: (Boolean) -> Unit = {},
     compact: Boolean = false,
     onDismiss: () -> Unit = {},
 ) {
@@ -154,7 +176,10 @@ fun SystemEventPopup(
             IosNotificationPopup(
                 model = model,
                 compact = compact,
+                expanded = notificationExpanded,
+                onExpandedChange = onNotificationExpandedChange,
                 onDismiss = onDismiss,
+                onDismissNotification = onDismissNotification,
                 onReplyInputExpanded = onReplyInputExpanded,
                 modifier = modifier,
             )
@@ -1306,26 +1331,128 @@ private fun IosOngoingPopup(
     IosNotificationPopup(
         model = model,
         compact = compact,
+        expanded = true,
+        onExpandedChange = {},
         onDismiss = onDismiss,
+        onDismissNotification = onDismiss,
         onReplyInputExpanded = {},
         modifier = modifier,
     )
 }
 
 @Composable
+private fun IosNotificationAvatar(
+    model: PopupContentModel.SystemEvent,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val primary = iosPrimaryText()
+    val neutral = iosNeutralContainer()
+    val surface = LocalLunarisBarColors.current.surface.copy(alpha = 1f)
+    val senderIcon = model.icon
+    val appIcon = model.appIcon
+    val badgeSize = (size * 0.41f).coerceIn(15.dp, 19.dp)
+
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().clip(CircleShape).background(neutral),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                senderIcon != null ->
+                    StatusBarIcon(
+                        icon = senderIcon,
+                        tint = if (senderIcon is IconModel.Loaded) Color.Unspecified else primary,
+                        modifier =
+                            if (senderIcon is IconModel.Loaded) Modifier.fillMaxSize()
+                            else Modifier.size(size * 0.52f),
+                    )
+                appIcon != null ->
+                    StatusBarIcon(
+                        icon = appIcon,
+                        tint = if (appIcon is IconModel.Loaded) Color.Unspecified else primary,
+                        modifier =
+                            if (appIcon is IconModel.Loaded) Modifier.fillMaxSize()
+                            else Modifier.size(size * 0.52f),
+                    )
+                else ->
+                    Icon(
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(size * 0.52f),
+                    )
+            }
+        }
+        if (senderIcon != null && appIcon != null) {
+            Box(
+                modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                        .size(badgeSize)
+                        .clip(CircleShape)
+                        .background(surface)
+                        .border(1.5.dp, surface, CircleShape)
+                        .padding(1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                StatusBarIcon(
+                    icon = appIcon,
+                    tint = if (appIcon is IconModel.Loaded) Color.Unspecified else primary,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun IosNotificationPopup(
     model: PopupContentModel.SystemEvent,
     compact: Boolean,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onDismissNotification: () -> Unit,
     onReplyInputExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val settings = LocalLunarisBarState.current.settings
+    val view = LocalView.current
     val primary = iosPrimaryText()
     val secondary = iosSecondaryText()
     val elevated = iosElevatedContainer()
     val neutral = iosNeutralContainer()
-    val openAction = model.actions.firstOrNull { it.role == PopupActionRole.OpenApp }
-    val visibleActions = model.actions.filter { it.role != PopupActionRole.OpenApp }
+    val openAction = remember(model.actions) {
+        model.actions.firstOrNull { it.role == PopupActionRole.OpenApp }
+    }
+    val markAsReadAction = remember(model.actions) {
+        model.actions.firstOrNull { it.role == PopupActionRole.MarkAsRead }
+    }
+    val otherActions = remember(model.actions) {
+        model.actions.filter {
+            it.role != PopupActionRole.OpenApp && it.role != PopupActionRole.MarkAsRead
+        }
+    }
+    val otpCode = model.otpCode
+    val onCopyOtp = model.onCopyOtp
+    var otpCopied by remember(otpCode) { mutableStateOf(false) }
+
+    LaunchedEffect(otpCopied) {
+        if (otpCopied) {
+            delay(1_400L)
+            otpCopied = false
+        }
+    }
+
+    fun copyOtp() {
+        val copy = onCopyOtp ?: return
+        if (settings.isHapticsEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
+        if (copy()) {
+            otpCopied = true
+        }
+    }
 
     val reply = model.reply?.takeIf { it.isAvailable() }
     var replyExpanded by remember { mutableStateOf(false) }
@@ -1337,6 +1464,14 @@ private fun IosNotificationPopup(
         onDispose {
             currentReplyInputExpanded(false)
             if (replyExpanded) keyboardController?.hide()
+        }
+    }
+    LaunchedEffect(expanded) {
+        if (!expanded && replyExpanded) {
+            replyExpanded = false
+            replyText = ""
+            currentReplyInputExpanded(false)
+            keyboardController?.hide()
         }
     }
     LaunchedEffect(replyExpanded, reply != null) {
@@ -1352,216 +1487,511 @@ private fun IosNotificationPopup(
         }
     }
 
-    Column(
-        modifier =
-            modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .clickable(enabled = openAction != null && !replyExpanded) {
-                    onDismiss()
-                    openAction?.onClick?.invoke()
-                }
-                .padding(
-                    horizontal = if (compact) 14.dp else 18.dp,
-                    vertical = if (compact) 12.dp else 16.dp,
-                ),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier.size(if (compact) 40.dp else 44.dp)
-                        .clip(CircleShape)
-                        .background(neutral),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (model.icon != null) {
-                    StatusBarIcon(
-                        icon = model.icon,
-                        tint = if (model.icon is IconModel.Loaded) Color.Unspecified else primary,
-                        modifier =
-                            if (model.icon is IconModel.Loaded) Modifier.fillMaxSize()
-                            else Modifier.size(22.dp),
+    AnimatedContent(
+        targetState = expanded,
+        transitionSpec = {
+            val fadeSpec =
+                if (settings.isReducedMotion) snap<Float>()
+                else tween<Float>((180 / settings.animationSpeed).roundToInt().coerceAtLeast(60))
+            val sizeSpec =
+                if (settings.isReducedMotion) snap<androidx.compose.ui.unit.IntSize>()
+                else
+                    spring<androidx.compose.ui.unit.IntSize>(
+                        dampingRatio = 0.86f,
+                        stiffness = 500f * settings.animationSpeed * settings.animationSpeed,
                     )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (!model.appName.isNullOrBlank() && model.appName != model.title) {
-                    Text(
-                        text = model.appName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = model.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (model.text.isNotBlank() && compact) {
-                    Text(
-                        text = model.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        if (model.text.isNotBlank() && !compact) {
-            val scrollState = rememberScrollState()
-            SelectionContainer {
-                Text(
-                    text = model.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = primary.copy(alpha = 0.88f),
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .heightIn(max = 150.dp)
-                            .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
-                )
-            }
-        }
-
-        if (replyExpanded && reply != null) {
-            val replyLabel = stringResource(R.string.lunaris_bar_reply)
-            val textStyle = MaterialTheme.typography.bodyMedium
-            val canSend = replyText.isNotBlank()
+            (fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec)).using(
+                SizeTransform(clip = false) { _, _ -> sizeSpec }
+            )
+        },
+        modifier = modifier.widthIn(max = 420.dp).fillMaxWidth(),
+        label = "lunarisbar_notification_stage",
+    ) { isExpanded ->
+        if (!isExpanded) {
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(elevated)
-                        .padding(end = 4.dp),
+                        .clickable {
+                            if (settings.isHapticsEnabled) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            }
+                            onExpandedChange(true)
+                        }
+                        .padding(
+                            horizontal = if (compact) 12.dp else 14.dp,
+                            vertical = if (compact) 10.dp else 11.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
-                BasicTextField(
-                    value = replyText,
-                    onValueChange = { replyText = it },
-                    modifier =
-                        Modifier.weight(1f)
-                            .focusRequester(focusRequester)
-                            .semantics { contentDescription = replyLabel },
-                    textStyle = textStyle.copy(color = primary),
-                    cursorBrush = SolidColor(IosColors.Blue),
-                    singleLine = true,
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .heightIn(min = 42.dp)
-                                    .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (replyText.isEmpty()) {
+                IosNotificationAvatar(
+                    model = model,
+                    size = if (compact) 38.dp else 42.dp,
+                    modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = model.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (model.notificationCount > 1) {
+                            Box(
+                                modifier =
+                                    Modifier.clip(CircleShape)
+                                        .background(elevated)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    text = replyLabel,
-                                    modifier = Modifier.clearAndSetSemantics {},
-                                    style = textStyle,
+                                    text =
+                                        if (model.notificationCount > 99) "99+"
+                                        else model.notificationCount.toString(),
+                                    style =
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                    fontWeight = FontWeight.SemiBold,
                                     color = secondary,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            innerTextField()
                         }
-                    },
-                )
-                IconButton(
-                    onClick = {
-                        if (reply.submit(replyText)) {
-                            replyText = ""
-                            replyExpanded = false
-                            onReplyInputExpanded(false)
-                            keyboardController?.hide()
-                        }
-                    },
-                    enabled = canSend,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = stringResource(R.string.lunaris_bar_send_reply),
-                        modifier = Modifier.size(18.dp),
-                        tint = if (canSend) IosColors.Blue else secondary.copy(alpha = 0.45f),
-                    )
-                }
-            }
-        }
-
-        val actionList =
-            buildList {
-                if (reply != null) {
-                    if (replyExpanded) {
-                        add(
-                            PopupActionModel(
-                                label = stringResource(android.R.string.cancel),
-                                onClick = {
-                                    replyExpanded = false
-                                    onReplyInputExpanded(false)
-                                    replyText = ""
-                                    keyboardController?.hide()
-                                },
-                            )
-                        )
-                    } else {
-                        add(
-                            PopupActionModel(
-                                label = reply.label,
-                                onClick = {
-                                    replyExpanded = true
-                                    onReplyInputExpanded(true)
-                                },
-                                emphasized = true,
-                            )
+                    }
+                    val preview = model.text.ifBlank { model.appName.orEmpty() }
+                    if (preview.isNotBlank()) {
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                addAll(visibleActions.take(2))
-            }
-
-        if (actionList.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                actionList.forEach { action ->
-                    val isBlue = action.emphasized
-                    IosPillButton(
-                        label = action.label,
-                        containerColor = if (isBlue) IosColors.BlueSoftBg else neutral,
-                        contentColor = if (isBlue) IosColors.Blue else primary,
-                        height = if (compact) 38.dp else 42.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = action.onClick,
+                if (otpCode != null && onCopyOtp != null) {
+                    val otpBg by
+                        animateColorAsState(
+                            if (otpCopied) IosColors.GreenSoftBg else IosColors.BlueSoftBg,
+                            tween(180),
+                            label = "stage1_otp_bg",
+                        )
+                    val otpFg by
+                        animateColorAsState(
+                            if (otpCopied) IosColors.Green else IosColors.Blue,
+                            tween(180),
+                            label = "stage1_otp_fg",
+                        )
+                    Row(
+                        modifier =
+                            Modifier.height(34.dp)
+                                .clip(CircleShape)
+                                .background(otpBg)
+                                .clickable { copyOtp() }
+                                .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector =
+                                if (otpCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription =
+                                stringResource(
+                                    if (otpCopied) R.string.lunaris_bar_otp_copied
+                                    else R.string.lunaris_bar_copy_otp
+                                ),
+                            tint = otpFg,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text =
+                                if (otpCopied) stringResource(R.string.lunaris_bar_otp_copied)
+                                else otpCode,
+                            style =
+                                MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = otpFg,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    IosCircleButton(
+                        icon = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.lunaris_bar_expand_notification),
+                        containerColor = neutral,
+                        contentColor = secondary,
+                        size = 34.dp,
+                        iconSize = 18.dp,
+                        onClick = { onExpandedChange(true) },
                     )
+                }
+            }
+        } else {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            horizontal = if (compact) 14.dp else 18.dp,
+                            vertical = if (compact) 14.dp else 16.dp,
+                        ),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = openAction != null && !replyExpanded) {
+                                onDismiss()
+                                openAction?.onClick?.invoke()
+                            },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IosNotificationAvatar(
+                        model = model,
+                        size = if (compact) 40.dp else 44.dp,
+                        modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        val headerSub =
+                            remember(model.appName, model.title, model.notificationCount) {
+                                buildString {
+                                    if (
+                                        !model.appName.isNullOrBlank() &&
+                                            model.appName != model.title
+                                    ) {
+                                        append(model.appName)
+                                    }
+                                    if (model.notificationCount > 1) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(model.notificationCount)
+                                    }
+                                }
+                            }
+                        if (headerSub.isNotBlank()) {
+                            Text(
+                                text = headerSub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = model.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (openAction != null) {
+                            IosCircleButton(
+                                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = openAction.label,
+                                containerColor = neutral,
+                                contentColor = primary,
+                                size = 34.dp,
+                                iconSize = 16.dp,
+                                onClick = {
+                                    onDismiss()
+                                    openAction.onClick()
+                                },
+                            )
+                        }
+                        IosCircleButton(
+                            icon = Icons.Filled.KeyboardArrowUp,
+                            contentDescription =
+                                stringResource(R.string.lunaris_bar_collapse_notification),
+                            containerColor = neutral,
+                            contentColor = secondary,
+                            size = 34.dp,
+                            iconSize = 18.dp,
+                            onClick = onDismiss,
+                        )
+                    }
+                }
+
+                if (model.text.isNotBlank()) {
+                    val scrollState = rememberScrollState()
+                    SelectionContainer {
+                        Text(
+                            text = model.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = primary.copy(alpha = 0.90f),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = 150.dp)
+                                    .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
+                        )
+                    }
+                }
+
+                (model.image as? IconModel.Loaded)?.drawable?.let { drawable ->
+                    Image(
+                        painter = rememberDrawablePainter(drawable),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+
+                if (otpCode != null && onCopyOtp != null) {
+                    val formattedOtp = remember(otpCode) {
+                        NotificationOtpExtractor.formatForDisplay(otpCode)
+                    }
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(elevated)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.lunaris_bar_otp_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = formattedOtp,
+                                style =
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontFeatureSettings = "tnum",
+                                        letterSpacing = 1.4.sp,
+                                    ),
+                                fontWeight = FontWeight.Bold,
+                                color = primary,
+                                maxLines = 1,
+                            )
+                        }
+                        IosPillButton(
+                            label =
+                                stringResource(
+                                    if (otpCopied) R.string.lunaris_bar_otp_copied
+                                    else R.string.lunaris_bar_copy_otp
+                                ),
+                            icon =
+                                if (otpCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            containerColor =
+                                if (otpCopied) IosColors.GreenSoftBg else IosColors.BlueSoftBg,
+                            contentColor = if (otpCopied) IosColors.Green else IosColors.Blue,
+                            height = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            onClick = { copyOtp() },
+                        )
+                    }
+                }
+
+                if (replyExpanded && reply != null) {
+                    val replyLabel = stringResource(R.string.lunaris_bar_reply)
+                    val textStyle = MaterialTheme.typography.bodyMedium
+                    val canSend = replyText.isNotBlank()
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(elevated)
+                                .padding(end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = replyText,
+                            onValueChange = { replyText = it },
+                            modifier =
+                                Modifier.weight(1f)
+                                    .focusRequester(focusRequester)
+                                    .semantics { contentDescription = replyLabel },
+                            textStyle = textStyle.copy(color = primary),
+                            cursorBrush = SolidColor(IosColors.Blue),
+                            singleLine = true,
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .padding(
+                                                start = 16.dp,
+                                                end = 4.dp,
+                                                top = 10.dp,
+                                                bottom = 10.dp,
+                                            ),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (replyText.isEmpty()) {
+                                        Text(
+                                            text = replyLabel,
+                                            modifier = Modifier.clearAndSetSemantics {},
+                                            style = textStyle,
+                                            color = secondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                        )
+                        IconButton(
+                            onClick = {
+                                if (reply.submit(replyText)) {
+                                    replyText = ""
+                                    replyExpanded = false
+                                    onReplyInputExpanded(false)
+                                    keyboardController?.hide()
+                                    onDismiss()
+                                }
+                            },
+                            enabled = canSend,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = stringResource(R.string.lunaris_bar_send_reply),
+                                modifier = Modifier.size(18.dp),
+                                tint =
+                                    if (canSend) IosColors.Blue else secondary.copy(alpha = 0.45f),
+                            )
+                        }
+                    }
+                }
+
+                val buttonSpecs =
+                    buildList {
+                        if (reply != null) {
+                            if (replyExpanded) {
+                                add(
+                                    NotificationButtonSpec(
+                                        label = stringResource(android.R.string.cancel),
+                                        onClick = {
+                                            replyExpanded = false
+                                            onReplyInputExpanded(false)
+                                            replyText = ""
+                                            keyboardController?.hide()
+                                        },
+                                    )
+                                )
+                            } else {
+                                add(
+                                    NotificationButtonSpec(
+                                        label = reply.label,
+                                        icon = Icons.AutoMirrored.Filled.Reply,
+                                        emphasized = true,
+                                        onClick = {
+                                            replyExpanded = true
+                                            onReplyInputExpanded(true)
+                                        },
+                                    )
+                                )
+                            }
+                        }
+                        if (markAsReadAction != null) {
+                            add(
+                                NotificationButtonSpec(
+                                    label = markAsReadAction.label,
+                                    icon = Icons.Filled.DoneAll,
+                                    onClick = {
+                                        markAsReadAction.onClick()
+                                        onDismiss()
+                                    },
+                                )
+                            )
+                        }
+                        val remainingSlots = (3 - size).coerceAtLeast(0)
+                        otherActions.take(remainingSlots).forEach { action ->
+                            add(
+                                NotificationButtonSpec(
+                                    label = action.label,
+                                    onClick = {
+                                        action.onClick()
+                                        onDismiss()
+                                    },
+                                )
+                            )
+                        }
+                        if (isEmpty() && otpCode == null) {
+                            if (openAction != null) {
+                                add(
+                                    NotificationButtonSpec(
+                                        label = openAction.label,
+                                        emphasized = true,
+                                        onClick = {
+                                            onDismiss()
+                                            openAction.onClick()
+                                        },
+                                    )
+                                )
+                            }
+                            add(
+                                NotificationButtonSpec(
+                                    label = stringResource(R.string.lunaris_bar_dismiss),
+                                    onClick = onDismissNotification,
+                                )
+                            )
+                        }
+                    }
+
+                if (buttonSpecs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        buttonSpecs.forEach { button ->
+                            IosPillButton(
+                                label = button.label,
+                                icon = button.icon,
+                                containerColor =
+                                    if (button.emphasized) IosColors.BlueSoftBg else neutral,
+                                contentColor =
+                                    if (button.emphasized) IosColors.Blue else primary,
+                                height = if (compact) 38.dp else 42.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f),
+                                onClick = button.onClick,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private data class NotificationButtonSpec(
+    val label: String,
+    val icon: ImageVector? = null,
+    val emphasized: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 internal val SystemEventKind.glyph: ImageVector
     get() =

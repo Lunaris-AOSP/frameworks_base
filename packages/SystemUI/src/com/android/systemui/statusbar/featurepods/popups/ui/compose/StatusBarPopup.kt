@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -139,8 +140,22 @@ private fun LunarisBarPopupWindow(
     val passive = banner || connect
     val stackedMode = stacked && !passive && !unlock && stackedChips.isNotEmpty()
     var notificationReplyExpanded by remember(viewModel.chipId, stackedMode) { mutableStateOf(false) }
+    var notificationStageExpanded by
+        remember(viewModel.chipId, stackedMode) {
+            mutableStateOf(false)
+        }
     val currentPassive by rememberUpdatedState(passive)
     val currentChipId by rememberUpdatedState(viewModel.chipId)
+    val currentOnExpandedChanged by rememberUpdatedState(viewModel.onNotificationPopupExpandedChanged)
+    LaunchedEffect(isVisible, viewModel.chipId) {
+        if (!isVisible && notificationStageExpanded) {
+            notificationStageExpanded = false
+            currentOnExpandedChanged(false)
+        }
+    }
+    DisposableEffect(viewModel.chipId) {
+        onDispose { currentOnExpandedChanged(false) }
+    }
     val topInsetPx =
         with(density) {
             dimensionResource(R.dimen.status_bar_height).roundToPx() + 8.dp.roundToPx()
@@ -154,6 +169,7 @@ private fun LunarisBarPopupWindow(
                     viewModel.popupContent !is PopupContentModel.SystemEvent,
             isMediaShown = viewModel.chipId == PopupChipId.MediaControl,
         )
+    val watchOutsideForNotification = notification && isVisible && !notificationReplyExpanded
     LunarisBarPopupHost(
         detached = detached,
         popupPositionProvider =
@@ -172,6 +188,9 @@ private fun LunarisBarPopupWindow(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 if (passive) {
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        (if (watchOutsideForNotification)
+                            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                        else 0) or
                         if (notificationReplyExpanded) 0
                         else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 } else {
@@ -179,7 +198,8 @@ private fun LunarisBarPopupWindow(
                         if (notificationReplyExpanded) 0
                         else WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
                 },
-        dismissible = !passive,
+        dismissible = !passive || notificationReplyExpanded,
+        dismissOnOutsideTouch = !passive || watchOutsideForNotification,
         onDismissRequest = { currentHidePopup() },
     ) {
         val popupView = LocalView.current
@@ -275,7 +295,9 @@ private fun LunarisBarPopupWindow(
             chipId = viewModel.chipId,
             popupContent = viewModel.popupContent,
             compactOrigin = chipIsCompanion,
+            notificationCompactStage = notification && !notificationStageExpanded,
             onNotificationSwipeDismiss = dismissBanner,
+            onNotificationSwipeCollapse = if (notification) ({ currentHidePopup() }) else null,
             onCardSwipeDismiss = { currentDismissChip() },
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
             fastEnter = unlock,
@@ -440,11 +462,22 @@ private fun LunarisBarPopupWindow(
                             CompositionLocalProvider(
                                 LocalLunarisBarMorphChipId provides chip.chipId
                             ) {
-                                IslandPopupContent(chip) { expanded ->
-                                    if (chip.chipId == currentChipId)
-                                        notificationReplyExpanded = expanded
-                                    chip.onNotificationPopupReplyChanged(expanded)
-                                }
+                                IslandPopupContent(
+                                    viewModel = chip,
+                                    notificationExpanded =
+                                        chip.chipId == currentChipId && notificationStageExpanded,
+                                    onNotificationExpandedChange = { expanded ->
+                                        if (chip.chipId == currentChipId) {
+                                            notificationStageExpanded = expanded
+                                        }
+                                        chip.onNotificationPopupExpandedChanged(expanded)
+                                    },
+                                    onReplyInputExpanded = { expanded ->
+                                        if (chip.chipId == currentChipId)
+                                            notificationReplyExpanded = expanded
+                                        chip.onNotificationPopupReplyChanged(expanded)
+                                    },
+                                )
                             }
                         }
                     }
@@ -458,6 +491,8 @@ private fun LunarisBarPopupWindow(
 @Composable
 private fun IslandPopupContent(
     viewModel: PopupChipModel.Shown,
+    notificationExpanded: Boolean = false,
+    onNotificationExpandedChange: (Boolean) -> Unit = {},
     onReplyInputExpanded: (Boolean) -> Unit = {},
 ) {
     if (isLunarisBarStacked) {
@@ -465,6 +500,8 @@ private fun IslandPopupContent(
             viewModel = viewModel,
             onDismiss = viewModel.hidePopup,
             onReplyInputExpanded = onReplyInputExpanded,
+            notificationExpanded = notificationExpanded,
+            onNotificationExpandedChange = onNotificationExpandedChange,
         )
         return
     }
@@ -513,6 +550,8 @@ private fun IslandPopupContent(
                 model = popupContent,
                 onDismiss = viewModel.hidePopup,
                 onReplyInputExpanded = onReplyInputExpanded,
+                notificationExpanded = notificationExpanded,
+                onNotificationExpandedChange = onNotificationExpandedChange,
                 onDismissNotification = {
                     viewModel.hidePopup()
                     viewModel.dismissNotification?.invoke()
