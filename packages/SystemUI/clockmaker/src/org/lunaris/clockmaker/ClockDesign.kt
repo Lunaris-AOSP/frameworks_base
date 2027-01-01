@@ -33,6 +33,8 @@ data class ClockElement(
     val italic: Boolean = false,
     val letterSpacing: Int = 0,
     val rotation: Int = 0,
+    val tiltX: Int = 0,
+    val tiltY: Int = 0,
     val color: Int? = null,
     val opacity: Int = 100,
     val visible: Boolean = true,
@@ -112,7 +114,8 @@ data class ClockElement(
         .put("x", x.toDouble()).put("y", y.toDouble()).put("size", size).put("font", font)
         .put("stretchX", stretchX).put("stretchY", stretchY).put("stretchFromTop", stretchFromTop)
         .put("weight", weight).put("italic", italic).put("letterSpacing", letterSpacing)
-        .put("rotation", rotation).put("color", color ?: JSONObject.NULL).put("opacity", opacity)
+        .put("rotation", rotation).put("tiltX", tiltX).put("tiltY", tiltY)
+        .put("color", color ?: JSONObject.NULL).put("opacity", opacity)
         .put("visible", visible)
         .put("gradient", gradient).put("gradientStart", gradientStart)
         .put("gradientEnd", gradientEnd).put("shadow", shadow).put("shadowColor", shadowColor)
@@ -136,6 +139,7 @@ data class ClockElement(
         const val MAX_TEXT_SIZE = 400
         const val MIN_TEXT_STRETCH = 25
         const val MAX_TEXT_STRETCH = 400
+        const val MAX_TILT = 75
         const val MIN_POSITION = -4f
         const val MAX_POSITION = 4f
 
@@ -181,6 +185,8 @@ data class ClockElement(
                 weight = j.optInt("weight", 400).coerceIn(100, 900),
                 italic = j.optBoolean("italic"), letterSpacing = j.optInt("letterSpacing").coerceIn(-10, 50),
                 rotation = j.optInt("rotation").coerceIn(-180, 180),
+                tiltX = j.optInt("tiltX").coerceIn(-MAX_TILT, MAX_TILT),
+                tiltY = j.optInt("tiltY").coerceIn(-MAX_TILT, MAX_TILT),
                 color = if (j.isNull("color")) null else j.optInt("color", Color.WHITE),
                 opacity = j.optInt("opacity", 100).coerceIn(0, 100), visible = j.optBoolean("visible", true),
                 gradient = j.optBoolean("gradient"), gradientStart = j.optInt("gradientStart", d.gradientStart),

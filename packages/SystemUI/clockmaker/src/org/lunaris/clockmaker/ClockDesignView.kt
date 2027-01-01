@@ -356,6 +356,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
         val sizeScale = frame.size / baseSize
         child.scaleX = frame.stretchX * sizeScale
         child.scaleY = frame.stretchY * sizeScale
+        ClockViewTransform.applyElementTilt(child, frame, w)
         val scaledHeight = child.measuredHeight * sizeScale
         val targetX = frame.x * w - child.measuredWidth / 2f + frame.textOffsetX(scaledHeight)
         val targetY = frame.y * w - child.measuredHeight / 2f + frame.textOffsetY(scaledHeight)
@@ -661,7 +662,14 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             aod.stretchX != 100 || aod.stretchY != 100 ||
             target != null && (target.stretchX != 100 || target.stretchY != 100))
         val offset = if (stretched) frame.textOffsetY(effectiveHeight) else 0f
-        val halfHeight = if (stretched) {
+        val tilted = element.tiltX != 0 || element.tiltY != 0 || aod.tiltX != 0 || aod.tiltY != 0 ||
+            target != null && (target.tiltX != 0 || target.tiltY != 0)
+        val halfHeight = if (tilted) {
+            val text = child is TextView
+            ClockViewTransform.tiltedHalfHeight(frame, w,
+                effectiveWidth * (if (text) frame.stretchX else 1f) / 2f,
+                effectiveHeight * (if (text) frame.stretchY else 1f) / 2f)
+        } else if (stretched) {
             val radians = Math.toRadians(frame.rotation.toDouble())
             (abs(sin(radians)) * effectiveWidth * frame.stretchX +
                 abs(cos(radians)) * effectiveHeight * frame.stretchY).toFloat() / 2f
@@ -828,6 +836,7 @@ class ClockDesignView @JvmOverloads constructor(context: Context, attrs: Attribu
             child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
             child.translationX = targetX - x
             child.translationY = targetY - y
+            ClockViewTransform.applyElementTilt(child, frame, width)
             if (child !is TextView) {
                 child.setRenderEffect(if (element.shadow && progress < 1f) ClockEffects.shadow(
                     element.shadowColor, (element.shadowOpacity * (1f - progress)).roundToInt(),

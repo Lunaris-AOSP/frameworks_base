@@ -13,6 +13,7 @@ object ClockDesignTransition {
                 from == to.copy(id = from.id, x = from.x, y = from.y, size = from.size,
                     stretchX = from.stretchX, stretchY = from.stretchY, stretchFromTop = from.stretchFromTop,
                     letterSpacing = from.letterSpacing, rotation = from.rotation,
+                    tiltX = from.tiltX, tiltY = from.tiltY,
                     color = from.color, opacity = from.opacity, visible = from.visible,
                     imageWidth = from.imageWidth, imageHeight = from.imageHeight,
                     aod = from.aod, aodLayoutConfigured = from.aodLayoutConfigured)
@@ -62,6 +63,7 @@ object ClockDesignTransition {
                         stretchX = element.stretchX, stretchY = element.stretchY,
                         stretchFromTop = element.stretchFromTop,
                         letterSpacing = element.letterSpacing, rotation = element.rotation,
+                        tiltX = element.tiltX, tiltY = element.tiltY,
                         imageWidth = element.imageWidth, imageHeight = element.imageHeight,
                         visible = false,
                     ).configureAod(match.aodStyle)

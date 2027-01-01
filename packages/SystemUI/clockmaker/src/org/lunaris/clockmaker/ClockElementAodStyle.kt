@@ -17,6 +17,8 @@ data class ClockElementAodStyle(
     val stretchFromTop: Boolean = true,
     val letterSpacing: Int = 0,
     val rotation: Int = 0,
+    val tiltX: Int = 0,
+    val tiltY: Int = 0,
     val opacity: Int = 100,
     val visible: Boolean = true,
     val outline: Boolean = false,
@@ -36,6 +38,7 @@ data class ClockElementAodStyle(
 ) {
     fun applyTo(element: ClockElement): ClockElement = element.copy(
         x = x, y = y, size = size, letterSpacing = letterSpacing, rotation = rotation,
+        tiltX = tiltX, tiltY = tiltY,
         stretchX = stretchX, stretchY = stretchY, stretchFromTop = stretchFromTop,
         opacity = opacity, visible = visible, color = Color.WHITE,
         gradient = false, shadow = false, glass = false,
@@ -50,6 +53,7 @@ data class ClockElementAodStyle(
         .put("x", x.toDouble()).put("y", y.toDouble()).put("size", size)
         .put("stretchX", stretchX).put("stretchY", stretchY).put("stretchFromTop", stretchFromTop)
         .put("letterSpacing", letterSpacing).put("rotation", rotation)
+        .put("tiltX", tiltX).put("tiltY", tiltY)
         .put("opacity", opacity).put("visible", visible)
         .put("outline", outline).put("outlineWidth", outlineWidth).put("animateOutline", animateOutline)
         .put("textStroke", textStroke).put("textStrokeWidth", textStrokeWidth).put("textStrokeColor", textStrokeColor)
@@ -63,6 +67,7 @@ data class ClockElementAodStyle(
             x = element.x, y = element.y, size = element.size,
             stretchX = element.stretchX, stretchY = element.stretchY, stretchFromTop = element.stretchFromTop,
             letterSpacing = element.letterSpacing, rotation = element.rotation,
+            tiltX = element.tiltX, tiltY = element.tiltY,
             opacity = element.opacity, visible = element.visible,
             outline = element.lockscreenOutline, outlineWidth = element.lockscreenOutlineWidth,
             textStroke = element.textStroke, textStrokeWidth = element.textStrokeWidth,
@@ -92,6 +97,8 @@ data class ClockElementAodStyle(
                 stretchFromTop = j.optBoolean("stretchFromTop", fallback.stretchFromTop),
                 letterSpacing = j.optInt("letterSpacing", fallback.letterSpacing).coerceIn(-10, 50),
                 rotation = j.optInt("rotation", fallback.rotation).coerceIn(-180, 180),
+                tiltX = j.optInt("tiltX", fallback.tiltX).coerceIn(-ClockElement.MAX_TILT, ClockElement.MAX_TILT),
+                tiltY = j.optInt("tiltY", fallback.tiltY).coerceIn(-ClockElement.MAX_TILT, ClockElement.MAX_TILT),
                 opacity = j.optInt("opacity", fallback.opacity).coerceIn(0, 100),
                 visible = j.optBoolean("visible", fallback.visible),
                 outline = j.optBoolean("outline", fallback.outline),

@@ -19,6 +19,8 @@ data class ClockElementFrame(
     val stretchFromTop: Float,
     val letterSpacing: Float,
     val rotation: Float,
+    val tiltX: Float,
+    val tiltY: Float,
     val visibility: Float,
     val alpha: Float,
     val color: Int,
@@ -30,6 +32,8 @@ data class ClockElementFrame(
     val textStrokeWidth: Float,
     val textStrokeColor: Int,
 ) {
+    val tilted: Boolean get() = tiltX != 0f || tiltY != 0f
+
     private fun textOffset(height: Float): Float = height * (stretchY - 1f) * stretchFromTop / 2f
 
     fun textOffsetX(height: Int): Float = textOffsetX(height.toFloat())
@@ -73,6 +77,7 @@ object ClockElementAnimation {
             letterSpacing = lerp(from.letterSpacing, to.letterSpacing, p),
             rotation = from.rotation +
                 ((to.rotation - from.rotation + 540f) % 360f - 180f) * p,
+            tiltX = lerp(from.tiltX, to.tiltX, p), tiltY = lerp(from.tiltY, to.tiltY, p),
             visibility = lerp(from.visibility, to.visibility, p),
             alpha = lerp(from.alpha, to.alpha, p), color = color(from.color, to.color, p),
             imageWidth = lerp(from.imageWidth, to.imageWidth, p),
@@ -97,7 +102,10 @@ object ClockElementAnimation {
             stretchY = lerp(element.stretchY / 100f, aod.stretchY / 100f, p),
             stretchFromTop = lerp(amount(element.stretchFromTop), amount(aod.stretchFromTop), p),
             letterSpacing = lerp(element.letterSpacing / 100f, aod.letterSpacing / 100f, p),
-            rotation = rotation, visibility = visibility,
+            rotation = rotation,
+            tiltX = lerp(element.tiltX.toFloat(), aod.tiltX.toFloat(), p),
+            tiltY = lerp(element.tiltY.toFloat(), aod.tiltY.toFloat(), p),
+            visibility = visibility,
             alpha = lerp(if (element.visible) element.opacity / 100f else 0f,
                 if (aod.visible) aod.opacity / 100f else 0f, p),
             color = color(element.color ?: baseColor, Color.WHITE, p),
