@@ -41,7 +41,6 @@ fun TransitionBuilder.axQsPanelSwipe() {
     translate(SceneKeys.QuickQuickSettings.rootElementKey, Edge.Left)
     translate(SceneKeys.QuickSettings.rootElementKey, Edge.Right)
     fractionRange(easing = Easing { LunarisQsMotion.panelSwipeAlpha(it) }) {
-        fade(SceneKeys.QuickQuickSettings.rootElementKey)
         fade(SceneKeys.QuickSettings.rootElementKey)
     }
     disableAxQsSharedElements()

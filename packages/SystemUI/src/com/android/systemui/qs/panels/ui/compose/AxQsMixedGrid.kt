@@ -42,6 +42,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
@@ -328,12 +330,21 @@ internal fun ContentScope.AxQsMixedGrid(
         qqs && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
     val qqsHideBypass = separateQqs && axQsViewModel.isQsBypassingShade
     val contentVisible by
-        remember(viewModel, qqs, splitShade, qqsHideBypass, sharedLayout, holdExpandedContent) {
+        remember(
+            viewModel,
+            qqs,
+            splitShade,
+            qqsHideBypass,
+            sharedLayout,
+            holdExpandedContent,
+            panelSwipeProgress,
+        ) {
             derivedStateOf {
+                val swiping = panelSwipeProgress() >= 0f
                 viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing &&
-                    if (qqs) !qqsHideBypass && !viewModel.isQsFullyExpanded
+                    if (qqs) swiping || (!qqsHideBypass && !viewModel.isQsFullyExpanded)
                     else sharedLayout || splitShade || holdExpandedContent() ||
-                        !viewModel.isQsFullyCollapsed
+                        swiping || !viewModel.isQsFullyCollapsed
             }
         }
     val contentPlaying by remember(viewModel, axQsViewModel, scrollState, layout, contentVisible, sharedLayout) {
@@ -677,7 +688,7 @@ internal fun ContentScope.AxQsMixedGrid(
                     qqs ->
                         Column(
                             Modifier.fillMaxWidth().graphicsLayer {
-                                alpha = if (qqsHideBypass) 0f else 1f
+                                alpha = if (qqsHideBypass && panelSwipeProgress() < 0f) 0f else 1f
                             }
                         ) {
                             AxQQS(
@@ -725,6 +736,7 @@ internal fun ContentScope.AxQsMixedGrid(
                                 if (!headerInOverlay) {
                                     Spacer(Modifier.layoutHeight(spacing))
                                 }
+                                val mediaTopInRoot = remember { FloatArray(1) }
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .padding(
@@ -736,6 +748,15 @@ internal fun ContentScope.AxQsMixedGrid(
                                                 seekBarStyle,
                                             )
                                         )
+                                        .onPlaced { coordinates ->
+                                            if (coordinates.isAttached) {
+                                                mediaTopInRoot[0] = coordinates.positionInRoot().y
+                                            }
+                                        }
+                                        .lunarisQsPanelSwipeMotion(elementMotion) {
+                                            mediaTopInRoot[0] /
+                                                panelView.rootView.height.coerceAtLeast(1).toFloat()
+                                        }
                                         .onePlusQsRowOverScroll(elementMotion, 0)
                                         .miuiQsHeaderMotion(motion = miuiMotion, fadeOnly = false),
                                     contentAlignment = Alignment.Center,

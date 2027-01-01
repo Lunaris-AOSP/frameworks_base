@@ -1161,6 +1161,11 @@ constructor(
         val squishinessState =
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
+        val panelSwipeProgressProvider = remember { { currentPanelSwipeProgress } }
+        val panelSwipeOverscrollProvider = remember { { currentPanelSwipeOverscroll } }
+        val panelSwipeMidLagProvider = remember { { currentPanelSwipeMidLag } }
+        val panelSwipeTailLagProvider = remember { { currentPanelSwipeTailLag } }
+        val panelSwipeFromQsProvider = remember { { panelSwipeFromQs } }
 
         Column(modifier = modifier.sysuiResTag(ResIdTags.quickQsPanel)) {
             Box(
@@ -1239,6 +1244,11 @@ constructor(
                                         viewModel.containerViewModel.brightnessSliderViewModel,
                                     volumeSliderViewModel = volumeSliderViewModel,
                                     scrollState = scrollState,
+                                    panelSwipeProgress = panelSwipeProgressProvider,
+                                    panelSwipeOverscroll = panelSwipeOverscrollProvider,
+                                    panelSwipeMidLag = panelSwipeMidLagProvider,
+                                    panelSwipeTailLag = panelSwipeTailLagProvider,
+                                    panelSwipeFromQs = panelSwipeFromQsProvider,
                                     expansionFromLeft = { qsGestureFromLeft },
                                     animationResetSequence = { miuiAnimationResetSequence },
                                     modifier =

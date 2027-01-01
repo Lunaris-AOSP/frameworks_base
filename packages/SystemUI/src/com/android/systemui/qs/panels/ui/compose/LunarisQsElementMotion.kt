@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -165,5 +166,32 @@ internal fun Modifier.lunarisQsElementMotion(
         val stretch = motion.panelRowStretch(row)
         scaleX = LunarisQsMotion.panelJellyScaleX(stretch)
         scaleY = LunarisQsMotion.panelJellyScaleY(stretch)
+    }
+}
+
+internal fun Modifier.lunarisQsPanelSwipeMotion(
+    motion: LunarisQsElementMotion?,
+    depthProvider: () -> Float,
+): Modifier {
+    if (motion == null) return this
+    return graphicsLayer {
+        val midLag = motion.swipeMidLag()
+        val tailLag = motion.swipeTailLag()
+        val overscroll = motion.swipeOverscroll()
+        if (midLag == 0f && tailLag == 0f && overscroll == 0f) {
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+        } else {
+            val depth = depthProvider().coerceIn(0f, 1f)
+            translationX =
+                LunarisQsMotion.panelTileLagOffset(
+                    midLag, tailLag, overscroll, depth, motion.panelWidth(),
+                )
+            val stretch = LunarisQsMotion.panelJellyStretch(midLag, tailLag, overscroll, depth)
+            scaleX = LunarisQsMotion.panelJellyScaleX(stretch)
+            scaleY = LunarisQsMotion.panelJellyScaleY(stretch)
+            transformOrigin = TransformOrigin.Center
+        }
     }
 }
