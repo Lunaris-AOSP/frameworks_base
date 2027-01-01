@@ -70,6 +70,7 @@ constructor(
     private var liveness = 0f
     private var phase = 0f
     private var lastFrame = 0L
+    private val ambientRedraw = AmbientRedraw { invalidate() }
     private var shownProgress = Float.NaN
     private var lastMaximum = 0
     private var fadeAnimator: ValueAnimator? = null
@@ -295,7 +296,7 @@ constructor(
                 animate &&
                 (playing || fadeAnimator?.isStarted == true || shownProgress != target)
         ) {
-            postInvalidateOnAnimation()
+            ambientRedraw.schedule()
         }
     }
 

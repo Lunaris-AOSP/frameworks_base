@@ -74,6 +74,7 @@ constructor(
     private var amplitude = 0f
     private var phase = 0f
     private var lastFrame = 0L
+    private val ambientRedraw = AmbientRedraw { invalidate() }
     private var fadeAnimator: ValueAnimator? = null
     private var artwork: Drawable? = null
     @Volatile private var artworkGeneration = 0
@@ -271,7 +272,7 @@ constructor(
         }
 
         if (thumb.alpha > 0) drawThumb(canvas, head, centerY, fraction)
-        if (animate && playing && !isScrubbing) postInvalidateOnAnimation()
+        if (animate && playing && !isScrubbing) ambientRedraw.schedule()
     }
 
     private fun drawWave(canvas: Canvas, layer: Int, left: Float, head: Float, baseline: Float) {

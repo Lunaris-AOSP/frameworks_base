@@ -26,8 +26,8 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.util.AttributeSet
-import android.view.animation.LinearInterpolator
 import android.widget.SeekBar
 import com.android.systemui.media.MediaSessionManager
 import kotlin.math.*
@@ -77,7 +77,9 @@ class WaveformSeekBar @JvmOverloads constructor(
     
     private var wavePhase = 0f
     private var waveAmplitudeMultiplier = 0f
-    private var waveAnimator: ValueAnimator? = null
+    private var waveRunning = false
+    private var lastFrame = 0L
+    private val ambientRedraw = AmbientRedraw { invalidate() }
     private var fadeAnimator: ValueAnimator? = null
     private var aggregatedVisible = false
     private var wavePoints = FloatArray(0)
@@ -101,7 +103,9 @@ class WaveformSeekBar @JvmOverloads constructor(
             stopWaveAnimation(animate = false)
             return
         }
-        if (waveAnimator?.isRunning == true) return
+        if (waveRunning) return
+        waveRunning = true
+        lastFrame = 0L
 
         fadeAnimator?.cancel()
         fadeAnimator = ValueAnimator.ofFloat(waveAmplitudeMultiplier, 1f).apply {
@@ -112,18 +116,17 @@ class WaveformSeekBar @JvmOverloads constructor(
             }
             start()
         }
-        
-        waveAnimator?.cancel()
-        waveAnimator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 3500L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { 
-                wavePhase = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
+        invalidate()
+    }
+
+    private fun advanceWave() {
+        if (!waveRunning || !ValueAnimator.areAnimatorsEnabled()) return
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrame == 0L) 0f else min((now - lastFrame) / 1000f, 0.05f)
+        lastFrame = now
+        val fullTurn = 2f * PI.toFloat()
+        wavePhase = (wavePhase + fullTurn * dt / WAVE_PERIOD_SECONDS) % fullTurn
+        ambientRedraw.schedule()
     }
     
     fun stopWaveAnimation() {
@@ -134,8 +137,7 @@ class WaveformSeekBar @JvmOverloads constructor(
     }
 
     private fun stopWaveAnimation(animate: Boolean) {
-        waveAnimator?.cancel()
-        waveAnimator = null
+        waveRunning = false
         fadeAnimator?.cancel()
         fadeAnimator = null
         if (!animate || waveAmplitudeMultiplier == 0f) {
@@ -190,6 +192,7 @@ class WaveformSeekBar @JvmOverloads constructor(
         
         val drawWidth = width - pLeft - pRight
         if (drawWidth <= 0) return
+        advanceWave()
         
         val centerY = height / 2f
         val trackTop = centerY - trackHeight / 2f
@@ -339,6 +342,10 @@ class WaveformSeekBar @JvmOverloads constructor(
         invalidate()
     }
     
+    private companion object {
+        const val WAVE_PERIOD_SECONDS = 3.5f
+    }
+
     private class TransparentDrawable : Drawable() {
         override fun draw(canvas: Canvas) {}
         override fun setAlpha(alpha: Int) {}
