@@ -22,9 +22,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -37,6 +44,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -87,6 +96,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,12 +126,18 @@ import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.surfaceShape
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.phone.LyricsFetcher
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.SliderState
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val SplitMediaCardShape = RoundedCornerShape(32.dp)
-private val SplitMediaArtShape = RoundedCornerShape(26.dp)
+private val SplitMediaArtShape = RoundedCornerShape(24.dp)
+private const val SPLIT_LYRIC_GAP_MS = 4_000L
+private const val SPLIT_LYRIC_CLEAR_DELAY_MS = 700L
+private const val SPLIT_LYRIC_SYNC_DELAY_MS = 400L
+private const val SPLIT_LYRIC_SYNC_ATTEMPTS = 3
 
 @Composable
 internal fun LunarisSplitQsMediaPage(
@@ -129,6 +145,7 @@ internal fun LunarisSplitQsMediaPage(
     mediaViewModelFactory: MediaViewModel.Factory?,
     volumeSliderViewModel: AudioStreamSliderViewModel?,
     visible: Boolean,
+    selected: Boolean,
     playing: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -152,8 +169,8 @@ internal fun LunarisSplitQsMediaPage(
             modifier =
                 Modifier.fillMaxWidth()
                     .widthIn(max = 360.dp)
-                    .fillMaxHeight(0.66f)
-                    .heightIn(min = 472.dp, max = 560.dp),
+                    .fillMaxHeight(0.72f)
+                    .heightIn(min = 480.dp, max = 600.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (mediaViewModelFactory != null && sessions.size > 1) {
@@ -189,6 +206,7 @@ internal fun LunarisSplitQsMediaPage(
                             volumeSliderViewModel = volumeSliderViewModel,
                             motionArtVisible = visible && isCurrentCard,
                             motionArtAllowedToPlay = playing,
+                            lyricsActive = selected && isCurrentCard,
                             hasMultipleSessions = true,
                             modifier = cardModifier.fillMaxSize(),
                         )
@@ -213,6 +231,7 @@ internal fun LunarisSplitQsMediaPage(
                     volumeSliderViewModel = volumeSliderViewModel,
                     motionArtVisible = visible,
                     motionArtAllowedToPlay = playing,
+                    lyricsActive = selected,
                     hasMultipleSessions = false,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -229,6 +248,7 @@ private fun SplitQsMediaCard(
     volumeSliderViewModel: AudioStreamSliderViewModel?,
     motionArtVisible: Boolean,
     motionArtAllowedToPlay: Boolean,
+    lyricsActive: Boolean,
     hasMultipleSessions: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -245,12 +265,12 @@ private fun SplitQsMediaCard(
         if (tileBgGradient.enabled) tileBgGradient.contentColor
         else MaterialTheme.colorScheme.onSurface
 
-    val motionArtActive =
-        motionArtVisible &&
-            session?.state == MediaSessionState.Playing &&
-            keyguardState != KeyguardState.OFF &&
+    val screenAwake =
+        keyguardState != KeyguardState.OFF &&
             keyguardState != KeyguardState.DOZING &&
             keyguardState != KeyguardState.AOD
+    val isSessionPlaying = session?.state == MediaSessionState.Playing
+    val motionArtActive = motionArtVisible && isSessionPlaying && screenAwake
     val motionArtPlaying =
         motionArtEnabled && motionArtActive && motionArtAllowedToPlay && !isShadeInteracting
     val motionArt =
@@ -287,29 +307,12 @@ private fun SplitQsMediaCard(
                         shape = shape,
                     )
                     .padding(
-                        start = 22.dp,
-                        end = 22.dp,
-                        top = 18.dp,
-                        bottom = if (hasMultipleSessions) 30.dp else 20.dp,
+                        start = 18.dp,
+                        end = 18.dp,
+                        top = 16.dp,
+                        bottom = if (hasMultipleSessions) 28.dp else 18.dp,
                     )
         ) {
-            if (session != null) {
-                Box(
-                    modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(foreground.copy(alpha = 0.10f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MediaAppIcon(
-                        session = session,
-                        size = 22.dp,
-                        tint = Color.Unspecified,
-                    )
-                }
-            }
-
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -333,12 +336,19 @@ private fun SplitQsMediaCard(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     if (session != null) {
-                        SplitMediaArtworkHero(
-                            session = session,
-                            motionArt = motionArt,
-                            motionArtPlaying = motionArtPlaying,
-                            foreground = foreground,
-                        )
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val artSize = minOf(maxWidth, maxHeight)
+                            SplitMediaArtworkHero(
+                                session = session,
+                                motionArt = motionArt,
+                                motionArtPlaying = motionArtPlaying,
+                                foreground = foreground,
+                                size = artSize,
+                            )
+                        }
                         Spacer(Modifier.height(14.dp))
                         Text(
                             text = session.title,
@@ -357,18 +367,15 @@ private fun SplitQsMediaCard(
                                         iterations = if (motionArtAllowedToPlay) Int.MAX_VALUE else 0
                                     ),
                         )
-                        if (session.subtitle.isNotBlank()) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = session.subtitle,
-                                color = foreground.copy(alpha = 0.68f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        SplitMediaSubtitle(
+                            packageName = session.packageName,
+                            trackTitle = session.title,
+                            artist = session.subtitle,
+                            lyricsEnabled = lyricsActive && screenAwake && isSessionPlaying,
+                            foreground = foreground,
+                            marqueeEnabled = motionArtAllowedToPlay,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
                         MaterialIcon(
                             imageVector = Icons.Filled.MusicNote,
@@ -477,17 +484,143 @@ private fun SplitQsMediaCard(
     }
 }
 
+private data class SplitSubtitleLine(val text: String, val isLyric: Boolean)
+
+@Composable
+private fun SplitMediaSubtitle(
+    packageName: String,
+    trackTitle: String,
+    artist: String,
+    lyricsEnabled: Boolean,
+    foreground: Color,
+    marqueeEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rawLyric = rememberSplitMediaLyricLine(packageName = packageName, enabled = lyricsEnabled)
+    val lyricLine =
+        rememberSplitMediaSettledLyricLine(
+            line = rawLyric,
+            trackTitle = trackTitle,
+            artist = artist,
+            isPaused = !lyricsEnabled,
+        )
+    val line =
+        if (!lyricLine.isNullOrBlank()) SplitSubtitleLine(lyricLine, isLyric = true)
+        else SplitSubtitleLine(artist, isLyric = false)
+    if (line.text.isBlank()) return
+    Spacer(Modifier.height(2.dp))
+    AnimatedContent(
+        targetState = line,
+        transitionSpec = {
+            val transition =
+                if (initialState.isLyric && targetState.isLyric) {
+                    (fadeIn(tween(260, delayMillis = 60)) +
+                        slideInVertically(tween(320)) { it / 3 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutVertically(tween(320)) { -it / 3 })
+                } else {
+                    fadeIn(tween(260, delayMillis = 60)) togetherWith fadeOut(tween(160))
+                }
+            transition.using(sizeTransform = null)
+        },
+        contentAlignment = Alignment.Center,
+        label = "SplitMediaSubtitle",
+        modifier = modifier,
+    ) { current ->
+        Text(
+            text = current.text,
+            color = foreground.copy(alpha = 0.68f),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .basicMarquee(
+                        iterations = if (marqueeEnabled) Int.MAX_VALUE else 0
+                    ),
+        )
+    }
+}
+
+@Composable
+private fun rememberSplitMediaLyricLine(packageName: String, enabled: Boolean): String? {
+    if (!enabled) return null
+    val context = LocalContext.current
+    val fetcher = remember(context) { LyricsFetcher.getInstance(context) }
+    var line by remember(fetcher, packageName) { mutableStateOf<String?>(null) }
+    val callback =
+        remember(fetcher, packageName) {
+            object : LyricsFetcher.Callback {
+                override fun onLyricPosition(
+                    lines: List<LyricsFetcher.LyricLine>,
+                    index: Int,
+                    advance: Boolean,
+                ) {
+                    line =
+                        if (fetcher.isTracking(packageName)) {
+                            splitMediaLyricTextAt(lines, index)
+                        } else {
+                            null
+                        }
+                }
+
+                override fun onPlainLyricsAvailable(plainLyrics: String) {
+                    line = null
+                }
+
+                override fun onLyricsCleared() {
+                    line = null
+                }
+            }
+        }
+    DisposableEffect(fetcher, callback) {
+        fetcher.addCallback(callback)
+        onDispose { fetcher.removeCallback(callback) }
+    }
+    LaunchedEffect(fetcher, callback, packageName) {
+        repeat(SPLIT_LYRIC_SYNC_ATTEMPTS) {
+            delay(SPLIT_LYRIC_SYNC_DELAY_MS)
+            fetcher.syncPackage(packageName, callback)
+        }
+    }
+    return line
+}
+
+@Composable
+private fun rememberSplitMediaSettledLyricLine(
+    line: String?,
+    trackTitle: String,
+    artist: String,
+    isPaused: Boolean,
+): String? {
+    var settledLine by remember(trackTitle, artist) { mutableStateOf<String?>(null) }
+    LaunchedEffect(trackTitle, artist, line, isPaused) {
+        if (line == null && !isPaused) delay(SPLIT_LYRIC_CLEAR_DELAY_MS)
+        settledLine = line
+    }
+    return if (isPaused) null else line ?: settledLine
+}
+
+private fun splitMediaLyricTextAt(lines: List<LyricsFetcher.LyricLine>, index: Int): String? {
+    val current = lines.getOrNull(index) ?: return null
+    if (current.text.isNotBlank()) return current.text
+    val next = lines.getOrNull(index + 1) ?: return null
+    if (next.timestampMs - current.timestampMs > SPLIT_LYRIC_GAP_MS) return null
+    return lines.getOrNull(index - 1)?.text?.takeIf { it.isNotBlank() }
+}
+
 @Composable
 private fun SplitMediaArtworkHero(
     session: MediaSessionModel,
     motionArt: java.io.File?,
     motionArtPlaying: Boolean,
     foreground: Color,
+    size: Dp,
 ) {
-    val artwork = rememberAxMediaArtwork(session.background, maxDimension = 512).artwork
+    val artwork = rememberAxMediaArtwork(session.background).artwork
     Box(
         modifier =
-            Modifier.size(184.dp)
+            Modifier.size(size)
                 .clip(SplitMediaArtShape)
                 .background(foreground.copy(alpha = 0.12f))
                 .border(0.75.dp, foreground.copy(alpha = 0.16f), SplitMediaArtShape),
@@ -525,6 +658,21 @@ private fun SplitMediaArtworkHero(
             isPlaying = motionArtPlaying,
             modifier = Modifier.fillMaxSize(),
         )
+        Box(
+            modifier =
+                Modifier.align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.42f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MediaAppIcon(
+                session = session,
+                size = 22.dp,
+                tint = Color.Unspecified,
+            )
+        }
     }
 }
 

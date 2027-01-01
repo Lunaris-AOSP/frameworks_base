@@ -318,12 +318,17 @@ internal fun ContentScope.LunarisSplitQsPager(
                                 abs(pagerState.currentPage - LunarisSplitQsPage.MEDIA.index) <= 1
                         }
                     }
-                    val mediaPlaying by remember(viewModel, pagerState, axQsViewModel) {
+                    val mediaSelected by remember(viewModel, pagerState) {
                         derivedStateOf {
                             mediaVisible &&
+                                pagerState.currentPage == LunarisSplitQsPage.MEDIA.index
+                        }
+                    }
+                    val mediaPlaying by remember(viewModel, pagerState, axQsViewModel) {
+                        derivedStateOf {
+                            mediaSelected &&
                                 viewModel.panelExpansionFraction >= 1f &&
                                 currentPanelSwipeProgress() < 0f &&
-                                pagerState.currentPage == LunarisSplitQsPage.MEDIA.index &&
                                 !pagerState.isScrollInProgress &&
                                 !railPressed &&
                                 !axQsViewModel.isShadeBeingDragged
@@ -388,6 +393,7 @@ internal fun ContentScope.LunarisSplitQsPager(
                             mediaViewModelFactory = viewModel.mediaViewModelFactory,
                             volumeSliderViewModel = volumeSliderViewModel,
                             visible = mediaVisible,
+                            selected = mediaSelected,
                             playing = mediaPlaying,
                             modifier = Modifier.fillMaxSize(),
                         )
