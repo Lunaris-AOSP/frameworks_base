@@ -6,7 +6,6 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.animation.ValueAnimator
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
@@ -113,7 +112,6 @@ internal class MiuiQsPanelMotion(
     var headerY by mutableFloatStateOf(0f)
         private set
     var showing by mutableStateOf(visible() && expansion() >= 1f)
-    var showStartMillis = 0L
     var fromLeft by mutableStateOf(gestureFromLeft())
     private var interactionResetSequence by mutableStateOf<Int?>(null)
     var interactionCount by mutableIntStateOf(0)
@@ -345,9 +343,6 @@ internal fun rememberMiuiQsPanelMotion(
                 if (input.expansion <= 0f || (showing && !motion.showing)) {
                     motion.fromLeft = input.fromLeft
                 }
-                if (showing && !motion.showing) {
-                    motion.showStartMillis = SystemClock.uptimeMillis()
-                }
                 motion.showing = showing
             }
     }
@@ -524,23 +519,19 @@ private fun Modifier.miuiQsElementMotionLayer(
                         ) {
                             val threshold = MiuiQsMotion.revealThreshold(distance)
                             snapshotFlow { motion.expansion() >= threshold }.first { it }
-                            delay(
-                                MiuiQsMotion.revealDelayMillis(
-                                    distance,
-                                    SystemClock.uptimeMillis() - motion.showStartMillis,
-                                )
-                            )
                         }
                         appearanceProgress.animateTo(target, appearance)
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
                         horizontal.animateTo(
-                            target, MiuiQsMotion.horizontalSpring(distance, reveal).spec()
+                            target,
+                            MiuiQsMotion.horizontalSpring(distance, showing, reveal).spec(),
                         )
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
                         vertical.animateTo(
-                            target, MiuiQsMotion.verticalSpring(distance, reveal).spec()
+                            target,
+                            MiuiQsMotion.verticalSpring(distance, showing, reveal).spec(),
                         )
                     }
                 }
@@ -570,16 +561,18 @@ private fun Modifier.miuiQsElementMotionLayer(
             else 0f
         val stretch = rowStretch()
         val baseScale =
-            if (holdGeometry) 1f else MiuiQsMotion.scale(if (reveal) vValue else aValue, reveal)
+            if (holdGeometry) 1f
+            else MiuiQsMotion.scale(if (reveal) hValue else aValue, distance, reveal)
         scaleX = baseScale * com.android.systemui.qs.LunarisQsMotion.panelJellyScaleX(stretch)
         scaleY = baseScale * com.android.systemui.qs.LunarisQsMotion.panelJellyScaleY(stretch)
         transformOrigin = TransformOrigin.Center
         translationX =
             (if (holdGeometry) 0f
-            else MiuiQsMotion.translation(center.x, originX, hValue, reveal)) + rowTranslationX()
+            else MiuiQsMotion.translationX(center.x, originX, hValue, distance, reveal)) +
+                rowTranslationX()
         translationY =
             (if (holdGeometry) 0f
-            else MiuiQsMotion.translation(center.y, originY, vValue, reveal)) + rowTranslationY()
+            else MiuiQsMotion.translationY(center.y, originY, vValue, reveal)) + rowTranslationY()
     }
 }
 

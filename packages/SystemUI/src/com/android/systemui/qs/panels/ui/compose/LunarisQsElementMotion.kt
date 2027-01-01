@@ -91,7 +91,7 @@ internal fun rememberQsMiuiEntranceOverflowState(): State<Dp> {
             if (motion?.animationsRunning == true) {
                 val viewport = motion.viewportSize()
                 val bounds = motion.bounds
-                val fraction = if (motion.reveal) 0.15f else 0.5f
+                val fraction = if (motion.reveal) 0.3f else 0.5f
                 with(density) {
                     (maxOf(viewport.width, viewport.height, bounds.width, bounds.height) * fraction)
                         .toDp()

@@ -8,14 +8,20 @@ package com.android.systemui.qs;
 public final class MiuiQsMotion {
     public static final float START_SCALE = 0.65f;
     public static final float VISIBILITY_THRESHOLD = 0.001f;
-    private static final float REVEAL_START_SCALE = 0.88f;
-    private static final float REVEAL_STAGGER_MILLIS = 240f;
+    private static final float REVEAL_TOP_START_SCALE = 0.842f;
+    private static final float REVEAL_BOTTOM_START_SCALE = 0.39f;
+    private static final float REVEAL_VERTICAL_TRAVEL = 0.29f;
     private static final float REVEAL_EXPANSION_SPAN = 0.75f;
     private static final float REVEAL_REVERSAL_THRESHOLD = 0.02f;
     private static final float SPEED_MULTIPLIER = 1.2f;
     private static final float PROGRESS_EPSILON = 0.0001f;
 
-    private static final SpringParameters REVEAL_SPRING = new SpringParameters(1f, 0.24f);
+    private static final SpringParameters REVEAL_EXPANSION_SPRING =
+            new SpringParameters(1f, 0.24f);
+    private static final SpringParameters REVEAL_SHOW_ALPHA_SPRING =
+            new SpringParameters(1f, 0.468f);
+    private static final SpringParameters REVEAL_HIDE_ALPHA_SPRING =
+            new SpringParameters(1f, 0.218f);
 
     private MiuiQsMotion() {}
 
@@ -36,48 +42,64 @@ public final class MiuiQsMotion {
         return clamp(depth) * REVEAL_EXPANSION_SPAN;
     }
 
-    public static long revealDelayMillis(float depth, long elapsedMillis) {
-        return Math.max(0L, (long) (clamp(depth) * REVEAL_STAGGER_MILLIS) - elapsedMillis);
+    private static float startScale(float depth, boolean reveal) {
+        return reveal
+                ? lerp(clamp(depth), REVEAL_TOP_START_SCALE, REVEAL_BOTTOM_START_SCALE)
+                : START_SCALE;
     }
 
-    private static float startScale(boolean reveal) {
-        return reveal ? REVEAL_START_SCALE : START_SCALE;
+    public static float translationX(float center, float origin, float progress, float depth,
+            boolean reveal) {
+        return (origin - center) * (1f - startScale(depth, reveal)) * (1f - progress);
     }
 
-    public static float translation(float center, float origin, float progress, boolean reveal) {
-        return (origin - center) * (1f - startScale(reveal)) * (1f - progress);
+    public static float translationY(float center, float origin, float progress, boolean reveal) {
+        return (origin - center) * (reveal ? REVEAL_VERTICAL_TRAVEL : 1f - START_SCALE)
+                * (1f - progress);
     }
 
-    public static float scale(float progress, boolean reveal) {
-        float start = startScale(reveal);
-        return start + (1f - start) * clamp(progress);
+    public static float scale(float progress, float depth, boolean reveal) {
+        return lerp(reveal ? progress : clamp(progress), startScale(depth, reveal), 1f);
     }
 
-    public static float inversePosition(float position, float center, float origin,
-            float axisProgress, float scaleProgress, boolean reveal) {
-        return center + (position - translation(center, origin, axisProgress, reveal) - center)
-                / scale(scaleProgress, reveal);
+    public static float inversePosition(float position, float center, float translation,
+            float scale) {
+        return center + (position - translation - center) / scale;
     }
 
     public static long showDelayMillis(float distance) {
         return (long) (Math.max(0f, distance) * 100f / SPEED_MULTIPLIER);
     }
 
-    public static SpringParameters horizontalSpring(float distance, boolean reveal) {
-        if (reveal) return REVEAL_SPRING;
+    public static SpringParameters revealExpansionSpring() {
+        return REVEAL_EXPANSION_SPRING;
+    }
+
+    public static SpringParameters horizontalSpring(float distance, boolean showing,
+            boolean reveal) {
+        if (reveal) {
+            return showing
+                    ? new SpringParameters(0.85f, lerp(distance, 0.244f, 0.665f))
+                    : new SpringParameters(1f, lerp(distance, 0.223f, 0.613f));
+        }
         return new SpringParameters(lerp(distance, 0.8f, 0.95f),
                 lerp(distance, 0.3f, 0.55f));
     }
 
-    public static SpringParameters verticalSpring(float distance, boolean reveal) {
-        if (reveal) return REVEAL_SPRING;
+    public static SpringParameters verticalSpring(float distance, boolean showing,
+            boolean reveal) {
+        if (reveal) {
+            return showing
+                    ? new SpringParameters(0.91f, lerp(distance, 0.214f, 0.546f))
+                    : new SpringParameters(1f, lerp(distance, 0.094f, 0.393f));
+        }
         return new SpringParameters(lerp(distance, 0.6f, 0.95f),
                 lerp(distance, 0.35f, 0.45f));
     }
 
     public static SpringParameters appearanceSpring(float distance, boolean showing,
             boolean reveal) {
-        if (reveal) return REVEAL_SPRING;
+        if (reveal) return showing ? REVEAL_SHOW_ALPHA_SPRING : REVEAL_HIDE_ALPHA_SPRING;
         return showing
                 ? new SpringParameters(lerp(distance, 0.8f, 0.95f),
                         lerp(distance, 0.4f, 0.6f))

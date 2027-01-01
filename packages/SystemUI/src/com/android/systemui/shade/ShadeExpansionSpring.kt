@@ -52,7 +52,7 @@ internal object ShadeExpansionSpring {
             visibilityThreshold = 1f,
         )
     private val revealHeightSpring =
-        MiuiQsMotion.appearanceSpring(0f, true, true).let {
+        MiuiQsMotion.revealExpansionSpring().let {
             FloatSpringSpec(
                 dampingRatio = it.dampingRatio,
                 stiffness = it.stiffness,

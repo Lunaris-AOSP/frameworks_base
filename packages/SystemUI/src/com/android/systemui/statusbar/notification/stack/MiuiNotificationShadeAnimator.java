@@ -8,7 +8,6 @@ package com.android.systemui.statusbar.notification.stack;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.RectF;
-import android.os.SystemClock;
 import android.util.ArrayMap;
 import android.view.View;
 
@@ -29,7 +28,6 @@ final class MiuiNotificationShadeAnimator {
     private float mExpansion;
     private float mOriginX;
     private float mOriginY;
-    private long mShowStartMillis;
     private boolean mEnabled;
     private boolean mReveal;
     private boolean mShowing;
@@ -116,7 +114,6 @@ final class MiuiNotificationShadeAnimator {
                 mEnabled && visible, mSwiping, mReveal);
         if (!showing || mSwiping) mFinishedForInteraction = false;
         if (mExpansion <= 0f || (showing && !mShowing)) mFromLeft = fromLeft;
-        if (showing && !mShowing) mShowStartMillis = SystemClock.uptimeMillis();
         mShowing = showing;
         boolean inactive = !mEnabled || mExpansion <= 0f || mSwiping || !visible;
         boolean updatedAny = false;
@@ -219,13 +216,9 @@ final class MiuiNotificationShadeAnimator {
         if (item == null || !item.active || item.isAt(1f)) return -1;
         float centerX = item.bounds.centerX();
         float centerY = item.bounds.centerY();
-        float scale = MiuiQsMotion.scale(item.scaleProgress(), mReveal);
+        float scale = item.scale();
         int saveCount = canvas.save();
-        canvas.translate(
-                MiuiQsMotion.translation(
-                        centerX, mOriginX, item.horizontal.value.getValue(), mReveal),
-                MiuiQsMotion.translation(
-                        centerY, mOriginY, item.vertical.value.getValue(), mReveal));
+        canvas.translate(item.translationX(), item.translationY());
         canvas.scale(scale, scale, centerX, centerY);
         return saveCount;
     }
@@ -237,11 +230,11 @@ final class MiuiNotificationShadeAnimator {
                 || mFinishedForInteraction) return;
         ItemMotion item = mItems.get(child);
         if (item == null || !item.active || item.isAt(1f)) return;
-        float scaleProgress = item.scaleProgress();
-        out[0] = MiuiQsMotion.inversePosition(x, item.bounds.centerX(), mOriginX,
-                item.horizontal.value.getValue(), scaleProgress, mReveal);
-        out[1] = MiuiQsMotion.inversePosition(y, item.bounds.centerY(), mOriginY,
-                item.vertical.value.getValue(), scaleProgress, mReveal);
+        float scale = item.scale();
+        out[0] = MiuiQsMotion.inversePosition(
+                x, item.bounds.centerX(), item.translationX(), scale);
+        out[1] = MiuiQsMotion.inversePosition(
+                y, item.bounds.centerY(), item.translationY(), scale);
     }
 
     void remove(View child) {
@@ -284,8 +277,19 @@ final class MiuiNotificationShadeAnimator {
             vertical = new Progress(invalidate, initial);
         }
 
-        float scaleProgress() {
-            return (mReveal ? vertical : appearance).value.getValue();
+        float scale() {
+            return MiuiQsMotion.scale((mReveal ? horizontal : appearance).value.getValue(),
+                    distance, mReveal);
+        }
+
+        float translationX() {
+            return MiuiQsMotion.translationX(bounds.centerX(), mOriginX,
+                    horizontal.value.getValue(), distance, mReveal);
+        }
+
+        float translationY() {
+            return MiuiQsMotion.translationY(bounds.centerY(), mOriginY,
+                    vertical.value.getValue(), mReveal);
         }
 
         void applyAlpha(View child, float alpha) {
@@ -309,7 +313,11 @@ final class MiuiNotificationShadeAnimator {
                 return changed;
             }
             if (target == next) {
-                if (awaitingPull) revealWhenReached();
+                if (awaitingPull) {
+                    revealWhenReached();
+                } else if (mReveal && computeDistance && isAt(1f)) {
+                    distance = MiuiQsMotion.revealDepth(bounds.centerY(), mOriginY, panelHeight);
+                }
                 return false;
             }
             mHost.removeCallbacks(reveal);
@@ -337,10 +345,7 @@ final class MiuiNotificationShadeAnimator {
 
         void revealWhenReached() {
             awaitingPull = mExpansion < MiuiQsMotion.revealThreshold(distance);
-            if (awaitingPull) return;
-            delaying = true;
-            mHost.postDelayed(reveal, MiuiQsMotion.revealDelayMillis(
-                    distance, SystemClock.uptimeMillis() - mShowStartMillis));
+            if (!awaitingPull) animate();
         }
 
         void animate() {
@@ -351,8 +356,9 @@ final class MiuiNotificationShadeAnimator {
         }
 
         void animateGeometry() {
-            horizontal.animate(target, MiuiQsMotion.horizontalSpring(distance, mReveal));
-            vertical.animate(target, MiuiQsMotion.verticalSpring(distance, mReveal));
+            boolean showing = target == 1f;
+            horizontal.animate(target, MiuiQsMotion.horizontalSpring(distance, showing, mReveal));
+            vertical.animate(target, MiuiQsMotion.verticalSpring(distance, showing, mReveal));
         }
 
         void snap(float value) {
