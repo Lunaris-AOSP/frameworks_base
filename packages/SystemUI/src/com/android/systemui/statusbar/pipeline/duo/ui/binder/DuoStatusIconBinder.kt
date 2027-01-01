@@ -53,7 +53,7 @@ object DuoStatusIconBinder {
         val duoView = ComposeView(battery.context)
         duoView.setContent {
             val status by viewModel.status.collectAsStateWithLifecycle()
-            DuoStatusTransition(duo = status) { duo ->
+            DuoStatusTransition(duo = status, isDefaultVisible = false) { duo ->
                 if (duo != null) {
                     PlatformTheme {
                         val batteryViewModel =

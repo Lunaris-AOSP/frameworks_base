@@ -51,8 +51,13 @@ fun BatteryWithPercent(
     modifier: Modifier = Modifier,
     showPercent: Boolean = true,
     showEstimate: Boolean = false,
+    isBatteryVisible: Boolean = true,
 ) {
-    DuoStatusTransition(duo = viewModel.duoStatus, modifier = modifier) { duo ->
+    DuoStatusTransition(
+        duo = viewModel.duoStatus,
+        modifier = modifier,
+        isDefaultVisible = isBatteryVisible,
+    ) { duo ->
         BatteryWithPercentContent(
             viewModel = viewModel,
             duo = duo,

@@ -64,6 +64,7 @@ import com.android.systemui.statusbar.phone.ui.TintedIconManager
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBattery
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusIcon
+import com.android.systemui.statusbar.pipeline.duo.ui.composable.DuoStatusTransition
 import com.android.systemui.statusbar.pipeline.duo.ui.viewmodel.DuoStatusViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
@@ -271,19 +272,20 @@ private fun QuickSettingsChip(
             rememberViewModel("DesktopStatusBar.BatteryViewModel") {
                 viewModel.unifiedBatteryViewModel.create()
             }
-        val duo = batteryViewModel.duoStatus
-        if (duo != null) {
-            DuoStatusIcon(
-                viewModel = batteryViewModel,
-                duo = duo,
-                isDarkProvider = { viewModel.areaDark },
-            )
-        } else {
-            UnifiedBattery(
-                viewModel = batteryViewModel,
-                isDarkProvider = { viewModel.areaDark },
-                modifier = Modifier.height(batteryHeight),
-            )
+        DuoStatusTransition(duo = batteryViewModel.duoStatus) { duo ->
+            if (duo != null) {
+                DuoStatusIcon(
+                    viewModel = batteryViewModel,
+                    duo = duo,
+                    isDarkProvider = { viewModel.areaDark },
+                )
+            } else {
+                UnifiedBattery(
+                    viewModel = batteryViewModel,
+                    isDarkProvider = { viewModel.areaDark },
+                    modifier = Modifier.height(batteryHeight),
+                )
+            }
         }
     }
 }

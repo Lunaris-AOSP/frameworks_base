@@ -131,8 +131,6 @@ import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
 
 /** Factory to simplify the dependency management for [StatusBarRoot] */
@@ -408,11 +406,7 @@ fun StatusBarRoot(
                     DuoStatusIconBinder.bindIconContainer(statusIconContainer, duoStatusViewModel)
 
                     if (NewStatusBarIcons.isEnabled) {
-                        addBatteryComposable(
-                            phoneStatusBarView,
-                            statusBarViewModel,
-                            duoStatusViewModel,
-                        )
+                        addBatteryComposable(phoneStatusBarView, statusBarViewModel)
                         // Also adjust the paddings :)
                         SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
                             phoneStatusBarView.requireViewById(R.id.statusIcons)
@@ -628,17 +622,19 @@ private const val SLOT_BATTERY = "battery"
 private fun addBatteryComposable(
     phoneStatusBarView: PhoneStatusBarView,
     statusBarViewModel: HomeStatusBarViewModel,
-    duoStatusViewModel: DuoStatusViewModel,
 ) {
     val batteryComposeView =
         ComposeView(phoneStatusBarView.context).apply {
             setContent {
+                val blockedIcons by statusBarViewModel.iconBlockList.collectAsState(emptyList())
+                val isBatteryVisible = SLOT_BATTERY !in blockedIcons
                 if (RudimentaryBattery.isEnabled) {
                     BatteryWithChargeStatus(
                         viewModelFactory = statusBarViewModel.batteryNextToPercentViewModel,
                         isDarkProvider = { statusBarViewModel.areaDark },
                         showPercentMode = ShowPercentMode.FollowSetting,
                         modifier = Modifier.sysUiResTagContainer().wrapContentSize(),
+                        isBatteryVisible = isBatteryVisible,
                     )
                 } else {
                     val height =
@@ -655,22 +651,13 @@ private fun addBatteryComposable(
                         viewModel = viewModel,
                         isDarkProvider = { statusBarViewModel.areaDark },
                         showPercent = viewModel.isBatteryPercentSettingEnabled,
+                        isBatteryVisible = isBatteryVisible,
                     )
                 }
             }
         }
     phoneStatusBarView.findViewById<ViewGroup>(R.id.system_icons).apply {
         addView(batteryComposeView, getChildCount() - 1)
-    }
-
-    batteryComposeView.repeatWhenAttached {
-        combine(statusBarViewModel.iconBlockList, duoStatusViewModel.isEnabled) { blocked, isDuo ->
-                blocked.contains(SLOT_BATTERY) && !isDuo
-            }
-            .distinctUntilChanged()
-            .collect { isBlocked ->
-                batteryComposeView.visibility = if (isBlocked) View.GONE else View.VISIBLE
-            }
     }
 }
 

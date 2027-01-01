@@ -63,11 +63,16 @@ fun BatteryWithChargeStatus(
     isDarkProvider: () -> IsAreaDark,
     showPercentMode: ShowPercentMode,
     modifier: Modifier = Modifier,
+    isBatteryVisible: Boolean = true,
 ) {
     val viewModel =
         rememberViewModel(traceName = "BatteryWithPercent") { viewModelFactory.create() }
 
-    DuoStatusTransition(duo = viewModel.duoStatus, modifier = modifier) { duo ->
+    DuoStatusTransition(
+        duo = viewModel.duoStatus,
+        modifier = modifier,
+        isDefaultVisible = isBatteryVisible,
+    ) { duo ->
         BatteryWithChargeStatusContent(
             viewModel = viewModel,
             duo = duo,
