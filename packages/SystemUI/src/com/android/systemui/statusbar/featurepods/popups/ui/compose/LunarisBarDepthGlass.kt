@@ -163,7 +163,7 @@ private const val GLASS_TINT_SHADER =
         float2 extent = uSize * 0.5;
         float2 pos = xy - extent;
         float depth = max(-roundedBox(pos, extent, uRadius), 0.0) / uDensity;
-        float clear = smoothstep(0.57, 1.1, xy.y / uSize.y) * uReveal;
+        float clear = smoothstep(0.4, 1.1, xy.y / uSize.y) * uReveal;
         float tint = mix(1.0, 0.3, clear);
 
         float2 corner = max(abs(pos) - extent + uRadius, 0.0001);
