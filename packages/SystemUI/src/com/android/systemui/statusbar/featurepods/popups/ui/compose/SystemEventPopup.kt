@@ -31,6 +31,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1511,7 +1512,17 @@ private fun IosNotificationPopup(
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .clickable {
+                        .combinedClickable(
+                            onLongClickLabel = openAction?.label,
+                            onLongClick =
+                                openAction?.let { action ->
+                                    {
+                                        onDismiss()
+                                        action.onClick()
+                                    }
+                                },
+                            hapticFeedbackEnabled = settings.isHapticsEnabled,
+                        ) {
                             if (settings.isHapticsEnabled) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             }
